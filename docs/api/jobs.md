@@ -13,13 +13,14 @@ standard pagination.
 
 | Method | Path | Admin | Manager | LeadHand | Employee |
 | --- | --- | --- | --- | --- | --- |
-| GET | `jobs/` | all jobs | all jobs | jobs they are assigned to | jobs they are assigned to |
-| POST | `jobs/` | ✓ all fields | ✓ all fields | ✓ limited fields; becomes the job's LeadHand | 403 |
-| GET | `jobs/{id}/` | ✓ | ✓ | assigned jobs | assigned jobs |
+| GET | `jobs/` | all jobs | all jobs | all jobs | jobs they are assigned to, plus jobs they created |
+| POST | `jobs/` | ✓ all fields | ✓ all fields | ✓ limited fields; becomes the job's LeadHand | ✓ limited fields; not designated, not assigned |
+| GET | `jobs/{id}/` | ✓ | ✓ | ✓ | assigned or created jobs |
 | PATCH | `jobs/{id}/` | ✓ all fields | ✓ all fields | jobs they **manage**, limited fields | 403 |
 | PUT | `jobs/{id}/lead-hand/` | ✓ | ✓ | 403 | 403 |
 | GET | `jobs/{id}/assignments/` | ✓ | ✓ | jobs they manage | 403 |
 | POST | `jobs/{id}/assignments/` | ✓ | ✓ | 403 | 403 |
+| POST | `jobs/{id}/assignments/self/` | 403 | 403 | ✓ themselves only, as ordinary crew | 403 |
 | GET | `assignments/` | all | all | crew of jobs they manage, plus their own | their own |
 | GET | `assignments/mine/` | own | own | own | own |
 | GET | `assignments/{id}/` | ✓ | ✓ | as for the list | own only |
@@ -89,10 +90,15 @@ Results are ordered by job number.
   | Caller | May set |
   | --- | --- |
   | Admin, Manager | Every field, including `lead_hand_id` |
-  | LeadHand | Only `job_number`, `name`, `address`, `start_date` and `end_date` (Q3) |
+  | LeadHand, Employee | Only `job_number`, `name`, `address`, `start_date` and `end_date` (Q3) |
 
-  Any other field from a LeadHand gets **403** `field_not_editable`, listing
-  the fields.
+  Any other field from a LeadHand or Employee gets **403**
+  `field_not_editable`, listing the fields.
+- **An Employee who creates a job** (2026-11-21) is neither designated nor
+  assigned. The job starts with no LeadHand and no crew; a Manager or Admin
+  staffs it through designation and assignment. The Employee sees it in
+  `GET jobs/` (it is not returned by `assigned_to_me=true`) but cannot edit
+  it.
 - **A LeadHand who creates a job** automatically becomes its `lead_hand` and
   gets an active assignment to it, so they manage it straight away (Q1).
 - **`lead_hand_id`** designates a LeadHand and assigns them if needed (Q4).
@@ -175,6 +181,25 @@ Body: `{"employee_id": 7}`, or `{"employee_id": null}` to clear.
 
 Two requests assigning the same employee at the same moment create one
 assignment; the other request reports `already_assigned`.
+
+### Join a job: `POST jobs/{id}/assignments/self/` (LeadHand)
+
+Body: `{}` (no fields; any field, such as `employee_ids`, is a 400).
+Capability `assignments.self_assign`, LeadHands only (2026-11-21).
+
+- Creates a normal active assignment for the **caller only**, with no dates
+  and the caller as `assigned_by`.
+- It never designates the caller, never assigns their crew, and never
+  changes their designation on other jobs. Because a LeadHand manages a job
+  only when designated **and** assigned, joining grants no crew, editing or
+  attendance rights on that job.
+- The job must be `planned`, `active` or `on_hold` (**409**
+  `job_not_assignable`).
+- **201**, in the same shape as bulk assignment, with one result:
+  `assigned`, or `rejected` with `already_assigned` (the existing assignment
+  is returned) or `employee_inactive`.
+- The result list leaves room for a later option to bring the caller's crew;
+  that option is not implemented.
 
 ### List: `GET assignments/`, `GET jobs/{id}/assignments/`, `GET assignments/mine/`
 

@@ -1,22 +1,47 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { describeError } from '@/api/error-messages';
 import { CacheStatus } from '@/components/cache-status';
-import { Body, Button, Card, QueryState, Screen, Segmented, TextField } from '@/components/ui';
+import {
+  Body,
+  Button,
+  ListCard,
+  Heading,
+  ListRow,
+  QueryState,
+  Screen,
+  Segmented,
+  TextField,
+} from '@/components/ui';
+import { useAuth } from '@/features/auth/auth-provider';
 import { Capability, useCan, useRolePath } from '@/features/auth/capabilities';
+import { formatDateTime } from '@/lib/company-time';
 
 import { JobRow } from '../components/job-row';
-import { useAssignedJobs, useJobList } from '../hooks';
-import type { JobStatus } from '../schemas';
+import { useAssignedJobs, useJobList, useMyAssignmentHistory, useVisibleJobs } from '../hooks';
+import type { Job, JobStatus } from '../schemas';
 
 /**
- * Managers and Admins search every job. Employees and LeadHands see the jobs
- * they are assigned to, which are cached for offline use.
+ * - Managers and Admins: search every job.
+ * - LeadHands: every job (to find one to join), the jobs they are assigned to
+ *   or lead (cached offline), and their assignment history.
+ * - Employees: their assigned jobs and the jobs they created (cached offline).
  */
 export function JobsListScreen() {
   const can = useCan();
-  return can(Capability.jobsViewAny) ? <CompanyJobs /> : <AssignedJobs />;
+  if (can(Capability.assignmentsManage)) return <ManagerJobs />;
+  if (can(Capability.jobsViewAny)) return <LeadHandJobs />;
+  return <EmployeeJobs />;
+}
+
+function useRefreshJobs() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    void queryClient.invalidateQueries({ queryKey: ['assignments'] });
+  };
 }
 
 function NewJobButton() {
@@ -34,46 +59,162 @@ function NewJobButton() {
   );
 }
 
-function AssignedJobs() {
+function JobList({ jobs, showUnassigned = false }: { jobs: Job[]; showUnassigned?: boolean }) {
   const router = useRouter();
   const to = useRolePath();
-  const can = useCan();
-  const query = useAssignedJobs();
-  const [filter, setFilter] = useState<'all' | 'managed'>('all');
-  const leads = can(Capability.attendanceRecordCrew);
+  if (jobs.length === 0) return null;
+  return (
+    <ListCard>
+      {jobs.map((job) => (
+        <JobRow
+          key={job.id}
+          job={job}
+          showUnassigned={showUnassigned}
+          onPress={() => router.push(to(`/jobs/${job.id}`))}
+        />
+      ))}
+    </ListCard>
+  );
+}
 
-  const jobs = (query.data?.data ?? []).filter((job) => filter === 'all' || job.viewer.manages_job);
+function ManagerJobs() {
+  const refresh = useRefreshJobs();
+  return (
+    <Screen refreshing={false} onRefresh={refresh}>
+      <NewJobButton />
+      <CompanyJobs />
+    </Screen>
+  );
+}
+
+type LeadHandTab = 'all' | 'assigned' | 'lead' | 'history';
+
+function LeadHandJobs() {
+  const refresh = useRefreshJobs();
+  const [tab, setTab] = useState<LeadHandTab>('all');
+  return (
+    <Screen refreshing={false} onRefresh={refresh}>
+      <NewJobButton />
+      <Segmented
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'all', label: 'All jobs' },
+          { value: 'assigned', label: 'Assigned' },
+          { value: 'lead', label: 'I lead' },
+          { value: 'history', label: 'History' },
+        ]}
+      />
+      {tab === 'all' ? (
+        <>
+          <Body muted>Open a job to see its details or join it as a crew member.</Body>
+          <CompanyJobs showUnassigned />
+        </>
+      ) : null}
+      {tab === 'assigned' ? <AssignedJobs leadOnly={false} /> : null}
+      {tab === 'lead' ? <AssignedJobs leadOnly /> : null}
+      {tab === 'history' ? <AssignmentHistory /> : null}
+    </Screen>
+  );
+}
+
+function EmployeeJobs() {
+  const { user } = useAuth();
+  const refresh = useRefreshJobs();
+  const query = useVisibleJobs();
+  const jobs = query.data?.data ?? [];
+  const assigned = jobs.filter((job) => job.viewer.my_assignment_id !== null);
+  // Jobs an Employee creates have no LeadHand and no crew until a Manager staffs them.
+  const created = jobs.filter(
+    (job) => job.viewer.my_assignment_id === null && job.created_by?.id === user?.id,
+  );
 
   return (
-    <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
+    <Screen refreshing={query.isRefetching} onRefresh={refresh}>
       <CacheStatus cached={query.data} />
       <NewJobButton />
-      {leads ? (
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'Assigned to me' },
-            { value: 'managed', label: 'I lead' },
-          ]}
-        />
+      <QueryState
+        isLoading={query.isPending}
+        error={query.error && !query.data ? describeError(query.error) : null}
+      />
+      {query.data ? (
+        <>
+          <Heading>Assigned to you</Heading>
+          {assigned.length ? (
+            <JobList jobs={assigned} />
+          ) : (
+            <Body muted>You are not assigned to any jobs.</Body>
+          )}
+        </>
       ) : null}
+      {created.length ? (
+        <>
+          <Heading>Created by you</Heading>
+          <Body muted>
+            Not assigned to you. A Manager designates the LeadHand and assigns the crew.
+          </Body>
+          <JobList jobs={created} />
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+function AssignedJobs({ leadOnly }: { leadOnly: boolean }) {
+  const query = useAssignedJobs();
+  const jobs = (query.data?.data ?? []).filter((job) => !leadOnly || job.viewer.manages_job);
+  return (
+    <>
+      <CacheStatus cached={query.data} />
+      <QueryState
+        isLoading={query.isPending}
+        error={query.error && !query.data ? describeError(query.error) : null}
+        empty={query.isSuccess && jobs.length === 0}
+        emptyText={leadOnly ? 'You do not lead any jobs.' : 'You are not assigned to any jobs.'}
+      />
+      <JobList jobs={jobs} />
+    </>
+  );
+}
+
+const ASSIGNMENT_STATUS: Record<string, string> = {
+  active: 'Active',
+  ended: 'Ended',
+  cancelled: 'Cancelled',
+};
+
+function AssignmentHistory() {
+  const { user } = useAuth();
+  const query = useMyAssignmentHistory();
+  const assignments = query.data ?? [];
+  return (
+    <>
       <QueryState
         isLoading={query.isPending}
         error={query.error ? describeError(query.error) : null}
-        empty={query.isSuccess && jobs.length === 0}
-        emptyText={
-          filter === 'managed' ? 'You do not lead any jobs.' : 'You are not assigned to any jobs.'
-        }
+        empty={query.isSuccess && assignments.length === 0}
+        emptyText="No assignments yet."
       />
-      {jobs.length ? (
-        <Card>
-          {jobs.map((job) => (
-            <JobRow key={job.id} job={job} onPress={() => router.push(to(`/jobs/${job.id}`))} />
+      {assignments.length ? (
+        <ListCard>
+          {assignments.map((a) => (
+            <ListRow
+              key={a.id}
+              testID={`my-assignment-${a.id}`}
+              title={`${a.job.job_number} · ${a.job.name}`}
+              subtitle={[
+                ASSIGNMENT_STATUS[a.status] ?? a.status,
+                a.is_lead_hand ? 'LeadHand' : null,
+                `since ${formatDateTime(a.assigned_at)}`,
+                a.assigned_by?.id === user?.id ? 'joined yourself' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            />
           ))}
-        </Card>
+        </ListCard>
       ) : null}
-    </Screen>
+    </>
   );
 }
 
@@ -84,9 +225,8 @@ const STATUS_FILTERS: { value: JobStatus | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
 ];
 
-function CompanyJobs() {
-  const router = useRouter();
-  const to = useRolePath();
+/** Company-wide search (online only). */
+function CompanyJobs({ showUnassigned = false }: { showUnassigned?: boolean }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<JobStatus | 'all'>('active');
   const query = useJobList(
@@ -96,8 +236,7 @@ function CompanyJobs() {
   const jobs = query.data?.results ?? [];
 
   return (
-    <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
-      <NewJobButton />
+    <>
       <TextField
         label="Search"
         placeholder="Job number or name"
@@ -112,18 +251,12 @@ function CompanyJobs() {
         empty={query.isSuccess && jobs.length === 0}
         emptyText="No jobs match."
       />
-      {jobs.length ? (
-        <Card>
-          {jobs.map((job) => (
-            <JobRow key={job.id} job={job} onPress={() => router.push(to(`/jobs/${job.id}`))} />
-          ))}
-        </Card>
-      ) : null}
+      <JobList jobs={jobs} showUnassigned={showUnassigned} />
       {query.data && query.data.count > jobs.length ? (
         <Body muted>
           Showing {jobs.length} of {query.data.count}. Refine the search to narrow the list.
         </Body>
       ) : null}
-    </Screen>
+    </>
   );
 }

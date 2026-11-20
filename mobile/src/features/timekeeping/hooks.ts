@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useMemo } from 'react';
+import { z } from 'zod';
 
 import { useAuth } from '@/features/auth/auth-provider';
 import { UserFacingError } from '@/api/errors';
@@ -20,7 +21,14 @@ import { outboxQueryKey, useSync } from '@/offline/sync/sync-provider';
 import { getSessionOwner } from '@/offline/sync/sync-service';
 import { useCachedQuery } from '@/offline/use-cached-query';
 
-import { getAttendanceStatus, getCrew, getMySession, listMySessions, submitPunch } from './api';
+import {
+  getAttendanceStatus,
+  getCrew,
+  getMySession,
+  listMySessions,
+  listMySessionsBetween,
+  submitPunch,
+} from './api';
 import { deriveAttendance } from './attendance-state';
 import type { PunchPayload } from './punch-events';
 import { recordPunches } from './punch-service';
@@ -70,6 +78,16 @@ export function useMySessions(page: number) {
     queryKey: timekeepingKeys.sessions(page),
     fetcher: () => listMySessions(page),
     schema: paginatedSchema(sessionSchema),
+  });
+}
+
+/** This week's sessions (Monday to today, company time), cached offline. */
+export function useWeekSessions(from: string, to: string) {
+  return useCachedQuery({
+    cacheKey: `sessions.week.${from}`,
+    queryKey: ['timekeeping', 'sessions', 'week', from, to],
+    fetcher: () => listMySessionsBetween(from, to),
+    schema: z.array(sessionSchema),
   });
 }
 

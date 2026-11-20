@@ -131,26 +131,41 @@ class JobAssignmentsView(generics.ListAPIView):
             start_date=data.get("start_date"),
             end_date=data.get("end_date"),
         )
-        results = []
-        for outcome in outcomes:
-            assignment = outcome.assignment
-            if assignment is not None:
-                assignment = selectors.assignment_list(request.user, status=None).get(
-                    pk=assignment.pk
-                )
-            results.append(
-                {
-                    "employee_id": outcome.employee.pk,
-                    "status": "assigned" if outcome.assigned else "rejected",
-                    "code": outcome.code,
-                    "message": outcome.message,
-                    "assignment": s.assignment_data(assignment) if assignment else None,
-                }
-            )
-        return Response(
-            {"job": {"id": job.pk, "job_number": job.job_number}, "results": results},
-            status=status.HTTP_201_CREATED,
+        return _assignment_results(request, job, outcomes)
+
+
+class JobSelfAssignView(APIView):
+    """A LeadHand joins a job as an ordinary crew member (themselves only)."""
+
+    permission_classes = (requires(Capability.ASSIGNMENTS_SELF_ASSIGN),)
+
+    def post(self, request: Request, pk: int) -> Response:
+        job = _visible_job_or_404(request, pk)
+        _validated(s.EmptyBodySerializer, request.data)
+        outcomes = assignment_services.self_assign(actor=request.user, job=job)
+        return _assignment_results(request, job, outcomes)
+
+
+def _assignment_results(request: Request, job, outcomes) -> Response:
+    """One result per employee (Q10), shared by bulk assignment and self-assignment."""
+    results = []
+    for outcome in outcomes:
+        assignment = outcome.assignment
+        if assignment is not None:
+            assignment = selectors.assignment_list(request.user, status=None).get(pk=assignment.pk)
+        results.append(
+            {
+                "employee_id": outcome.employee.pk,
+                "status": "assigned" if outcome.assigned else "rejected",
+                "code": outcome.code,
+                "message": outcome.message,
+                "assignment": s.assignment_data(assignment) if assignment else None,
+            }
         )
+    return Response(
+        {"job": {"id": job.pk, "job_number": job.job_number}, "results": results},
+        status=status.HTTP_201_CREATED,
+    )
 
 
 # --- Assignments ------------------------------------------------------------------------

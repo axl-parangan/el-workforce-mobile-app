@@ -14,6 +14,9 @@ let mockView: AttendanceView;
 let mockAssignments = [makeAssignment(1), makeAssignment(2)];
 const mockJobs = [makeJob({ id: 1 }), makeJob({ id: 2 })];
 const mockPunch = jest.fn<Promise<PunchOutcome[]>, [PunchPayload[]]>();
+const mockPush = jest.fn();
+let mockRecent: { data?: unknown; isPending: boolean; isSuccess: boolean; error: null };
+let mockWeek: { data?: unknown };
 
 jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('@/lib/location', () => ({
@@ -43,7 +46,10 @@ jest.mock('../hooks', () => ({
     ready: true,
   }),
   usePunch: () => mockPunch,
+  useMySessions: () => mockRecent,
+  useWeekSessions: () => mockWeek,
 }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('../components/sync-status', () => ({ SyncStatus: () => null }));
 
 function accept(payload: PunchPayload): PunchOutcome {
@@ -52,8 +58,10 @@ function accept(payload: PunchPayload): PunchOutcome {
 
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
+  mockRecent = { data: undefined, isPending: false, isSuccess: true, error: null };
+  mockWeek = { data: undefined };
   mockUser = makeUser('worker');
-  mockView = { open: null, provisional: false };
+  mockView = { open: null, provisional: false, finished: null };
   mockAssignments = [makeAssignment(1), makeAssignment(2)];
   mockPunch.mockReset();
   mockPunch.mockImplementation(async (payloads) => payloads.map(accept));
@@ -120,6 +128,7 @@ it('switches jobs with one timestamp, clock-out first', async () => {
   mockView = {
     open: { jobId: 1, since: '2026-03-10T07:00:00-04:00', sessionId: 5 },
     provisional: false,
+    finished: null,
   };
   await render(<TimeScreen />);
   expect(screen.getByText('Clocked in')).toBeTruthy();
@@ -139,9 +148,10 @@ it('offers a manual clock-back-in when the new job refuses the clock-in (M8)', a
   mockView = {
     open: { jobId: 1, since: '2026-03-10T07:00:00-04:00', sessionId: 5 },
     provisional: false,
+    finished: null,
   };
   mockPunch.mockImplementationOnce(async ([out, into]) => {
-    mockView = { open: null, provisional: false };
+    mockView = { open: null, provisional: false, finished: null };
     return [
       accept(out!),
       {
@@ -174,6 +184,7 @@ it('clocks out of the open session’s job', async () => {
   mockView = {
     open: { jobId: 2, since: '2026-03-10T07:00:00-04:00', sessionId: null },
     provisional: true,
+    finished: null,
   };
   await render(<TimeScreen />);
   expect(screen.getByText(/not sent yet/)).toBeTruthy();
@@ -183,4 +194,148 @@ it('clocks out of the open session’s job', async () => {
   expect(mockPunch.mock.calls[0]![0]).toEqual([
     expect.objectContaining({ action_type: 'clock_out', job_id: 2 }),
   ]);
+});
+
+describe('finishing the workday', () => {
+  const openOnJob1 = {
+    open: { jobId: 1, since: '2026-03-10T07:00:00-04:00', sessionId: 5 },
+    provisional: false,
+    finished: null,
+  };
+
+  it('asks about lunch, with no default, and sends the explicit choice', async () => {
+    mockView = openOnJob1;
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('finish-workday'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    const [title, message, buttons] = alertSpy.mock.calls[0]!;
+    expect(title).toBe('Finish your workday?');
+    expect(message).toBe('Was your lunch paid or unpaid?');
+    expect((buttons as { text: string }[]).map((b) => b.text)).toEqual([
+      'Cancel',
+      'Unpaid lunch',
+      'Paid lunch',
+    ]);
+    expect(mockPunch.mock.calls[0]![0]).toEqual([
+      expect.objectContaining({
+        action_type: 'clock_out',
+        job_id: 1,
+        finish_workday: { lunch: 'paid' },
+      }),
+    ]);
+    expect(await screen.findByTestId('punch-notice')).toHaveTextContent(
+      /finished your workday \(paid lunch\)/,
+    );
+  });
+
+  it('records an unpaid lunch', async () => {
+    mockView = openOnJob1;
+    alertSpy.mockImplementation((_t, _m, buttons) => buttons?.[1]?.onPress?.());
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('finish-workday'));
+    await waitFor(() => expect(mockPunch).toHaveBeenCalled());
+    expect(mockPunch.mock.calls[0]![0][0]!.finish_workday).toEqual({ lunch: 'unpaid' });
+  });
+
+  it('records nothing when the lunch question is cancelled', async () => {
+    mockView = openOnJob1;
+    alertSpy.mockImplementation((_t, _m, buttons) => buttons?.[0]?.onPress?.());
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('finish-workday'));
+    expect(mockPunch).not.toHaveBeenCalled();
+  });
+
+  it('never asks about lunch when clocking out of one job or switching', async () => {
+    mockView = openOnJob1;
+    await render(<TimeScreen />);
+
+    await fireEvent.press(screen.getByTestId('clock-out'));
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    expect(mockPunch.mock.calls[0]![0][0]!.finish_workday).toBeUndefined();
+    expect(alertSpy).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId('switch-2'));
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(2));
+    const titles = alertSpy.mock.calls.map(([title]) => title);
+    expect(titles).not.toContain('Finish your workday?');
+    expect(mockPunch.mock.calls[1]![0].every((p) => p.finish_workday === undefined)).toBe(true);
+  });
+
+  it('shows a finished day and offers no clock-in', async () => {
+    mockView = {
+      open: null,
+      provisional: true,
+      finished: {
+        workDate: '2026-03-10',
+        lunch: 'unpaid',
+        at: '2026-03-10T17:00:00-04:00',
+        provisional: true,
+      },
+    };
+    await render(<TimeScreen />);
+
+    expect(screen.getByText('Workday finished')).toBeTruthy();
+    expect(screen.getByTestId('workday-finished')).toHaveTextContent(
+      'Finished at 17:00 · Unpaid lunch · not sent yet',
+    );
+    expect(screen.queryByTestId('clock-in-1')).toBeNull();
+    expect(screen.queryByTestId('clock-in-2')).toBeNull();
+  });
+});
+
+describe('Time Log summary', () => {
+  function session(id: number, workDate: string, seconds: number | null) {
+    return {
+      id,
+      work_date: workDate,
+      job: { id: 1, job_number: 'J-1', name: 'Job 1' },
+      duration_seconds: seconds,
+    };
+  }
+
+  it('shows a live elapsed time computed from the real clock-in', async () => {
+    const since = new Date(Date.now() - (3600 + 125) * 1000).toISOString();
+    mockView = { open: { jobId: 1, since, sessionId: 5 }, provisional: false, finished: null };
+    await render(<TimeScreen />);
+
+    expect(screen.getByTestId('today-card')).toHaveTextContent(/· 1:02:0\d/);
+  });
+
+  it('lists recent entries from the server and links to history', async () => {
+    mockRecent = {
+      data: {
+        data: {
+          count: 2,
+          next: null,
+          previous: null,
+          results: [session(7, '2026-11-20', 8 * 3600), session(6, '2026-11-19', 27000)],
+        },
+      },
+      isPending: false,
+      isSuccess: true,
+      error: null,
+    };
+    await render(<TimeScreen />);
+
+    expect(screen.getByTestId('recent-7')).toHaveTextContent(
+      /Friday · 2026-11-20.*J-1 · Job 1.*8\.0 h/,
+    );
+    expect(screen.getByTestId('recent-6')).toHaveTextContent(/7\.5 h/);
+    await fireEvent.press(screen.getByTestId('recent-7'));
+    expect(mockPush).toHaveBeenLastCalledWith('/worker/history/7');
+    await fireEvent.press(screen.getByTestId('see-all-history'));
+    expect(mockPush).toHaveBeenLastCalledWith('/worker/history');
+  });
+
+  it('totals this week’s actual hours, and shows a dash until they load', async () => {
+    await render(<TimeScreen />);
+    expect(screen.getByTestId('week-hours')).toHaveTextContent('—');
+
+    mockWeek = {
+      data: { data: [session(1, '2026-11-16', 8 * 3600), session(2, '2026-11-17', 3600 + 1800)] },
+    };
+    await render(<TimeScreen />);
+    expect(screen.getByTestId('week-hours')).toHaveTextContent('9.5 h');
+  });
 });

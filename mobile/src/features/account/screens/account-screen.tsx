@@ -1,7 +1,16 @@
 import { useState } from 'react';
 import { Alert } from 'react-native';
 
-import { Body, Button, Card, Heading, Screen } from '@/components/ui';
+import {
+  Avatar,
+  Banner,
+  Button,
+  ListCard,
+  ListRow,
+  Screen,
+  SectionHeader,
+  StatusBadge,
+} from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-provider';
 import { ROLE_LABELS } from '@/features/auth/schemas';
 import { SyncStatus } from '@/features/timekeeping/components/sync-status';
@@ -44,17 +53,27 @@ export function AccountScreen() {
     ]);
   }
 
+  const displayName = user.employee?.name ?? (fullName || user.email);
+
   return (
     <Screen>
-      <Card>
-        <Heading>{user.employee?.name ?? (fullName || user.email)}</Heading>
-        <Body muted>{user.email}</Body>
-        <Body>Role: {ROLE_LABELS[user.role]}</Body>
-        {user.employee ? null : (
-          <Body muted>No employee record is linked to this account, so you cannot clock in.</Body>
-        )}
-      </Card>
+      <ListCard>
+        <ListRow
+          testID="account-profile"
+          left={<Avatar name={displayName} />}
+          title={displayName}
+          subtitle={user.email}
+          right={<StatusBadge label={ROLE_LABELS[user.role]} tone="info" />}
+        />
+      </ListCard>
+      {user.employee ? null : (
+        <Banner tone="warning">
+          No employee record is linked to this account, so you cannot clock in.
+        </Banner>
+      )}
+      <SectionHeader>Sync</SectionHeader>
       <SyncStatus showWhenClear />
+      <SectionHeader>Session</SectionHeader>
       <Button
         label="Sign out"
         variant="secondary"

@@ -42,7 +42,13 @@ export function NewJobScreen() {
       </Screen>
     );
   }
-  return <JobForm mode="create" editsAllFields={can(Capability.jobsEditAny)} />;
+  return (
+    <JobForm
+      mode="create"
+      editsAllFields={can(Capability.jobsEditAny)}
+      creatorLeads={can(Capability.jobsLead)}
+    />
+  );
 }
 
 export function EditJobScreen() {
@@ -73,10 +79,13 @@ function JobForm({
   mode,
   job,
   editsAllFields,
+  creatorLeads = false,
 }: {
   mode: 'create' | 'edit';
   job?: Job;
   editsAllFields: boolean;
+  /** LeadHand creators lead the job they create (Q1); Employee creators do not. */
+  creatorLeads?: boolean;
 }) {
   const router = useRouter();
   const to = useRolePath();
@@ -145,9 +154,11 @@ function JobForm({
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {!editsAllFields ? (
         <Body muted>
-          {mode === 'create'
-            ? 'You will be the LeadHand of this job. A Manager can set its status and site location.'
-            : 'You can change the name, address and dates. A Manager can change the rest.'}
+          {mode === 'edit'
+            ? 'You can change the name, address and dates. A Manager can change the rest.'
+            : creatorLeads
+              ? 'You will be the LeadHand of this job. A Manager can set its status and site location.'
+              : 'You will not be assigned to this job automatically. A Manager designates its LeadHand, assigns the crew, and sets its status and site location.'}
         </Body>
       ) : null}
 

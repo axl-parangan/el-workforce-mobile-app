@@ -8,18 +8,22 @@ import {
   getJob,
   listAllAssignedJobs,
   listAllMyAssignments,
+  listAllVisibleJobs,
   listJobAssignments,
   listJobs,
+  listMyAssignmentHistory,
 } from './api';
 import { assignmentSchema, jobSchema } from './schemas';
 
 export const jobKeys = {
   all: ['jobs'] as const,
   assigned: ['jobs', 'assigned'] as const,
+  visible: ['jobs', 'visible'] as const,
   list: (params: object) => ['jobs', 'list', params] as const,
   detail: (id: number) => ['jobs', 'detail', id] as const,
   assignments: (jobId: number, status: string) => ['jobs', jobId, 'assignments', status] as const,
   myAssignments: ['assignments', 'mine'] as const,
+  myAssignmentHistory: ['assignments', 'mine', 'history'] as const,
 };
 
 /** The caller's active assignments: the offline source of jobs they can clock in to. */
@@ -39,6 +43,25 @@ export function useAssignedJobs() {
     queryKey: jobKeys.assigned,
     fetcher: listAllAssignedJobs,
     schema: z.array(jobSchema),
+  });
+}
+
+/** Every job the caller may see, cached offline (the Employee Jobs screen). */
+export function useVisibleJobs() {
+  return useCachedQuery({
+    cacheKey: CacheKeys.visibleJobs,
+    queryKey: jobKeys.visible,
+    fetcher: listAllVisibleJobs,
+    schema: z.array(jobSchema),
+  });
+}
+
+/** The caller's own assignments in every status (online). */
+export function useMyAssignmentHistory(enabled = true) {
+  return useQuery({
+    queryKey: jobKeys.myAssignmentHistory,
+    queryFn: listMyAssignmentHistory,
+    enabled,
   });
 }
 

@@ -1,14 +1,17 @@
 import { Capability, can } from '@/features/auth/capabilities';
 import type { CurrentUser } from '@/features/auth/schemas';
 
-import type { Job } from './schemas';
+import type { Job, JobStatus } from './schemas';
+
+/** Job statuses that accept new assignments (docs/api/jobs.md, Q8). */
+export const ASSIGNABLE_STATUSES: JobStatus[] = ['planned', 'active', 'on_hold'];
 
 /**
  * Which job actions to offer. Mirrors the server rules (docs/api/jobs.md);
  * the API still enforces every one of them. LeadHand rights apply only to
  * jobs they manage (`viewer.manages_job`).
  */
-export function jobPermissions(user: CurrentUser | null, job: Pick<Job, 'viewer'>) {
+export function jobPermissions(user: CurrentUser | null, job: Pick<Job, 'viewer' | 'status'>) {
   const manages = job.viewer.manages_job;
   const companyWide = can(user, Capability.jobsEditAny);
   return {
@@ -25,6 +28,11 @@ export function jobPermissions(user: CurrentUser | null, job: Pick<Job, 'viewer'
       (can(user, Capability.assignmentsViewCrew) && manages),
     canManageAssignments: can(user, Capability.assignmentsManage),
     canDesignateLeadHand: can(user, Capability.assignmentsManage),
+    /** LeadHands join a job as ordinary crew; this never grants its management. */
+    canSelfAssign:
+      can(user, Capability.assignmentsSelfAssign) &&
+      job.viewer.my_assignment_id === null &&
+      ASSIGNABLE_STATUSES.includes(job.status),
     canViewAttendance:
       can(user, Capability.attendanceViewAny) ||
       (can(user, Capability.attendanceViewCrew) && manages),

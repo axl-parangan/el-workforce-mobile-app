@@ -8,6 +8,9 @@ Rules (approved 2026-11-10):
       job number when creating). Managers and Admins may set every field.
 - Q4  Designating a LeadHand creates their assignment if needed; replacing a
       LeadHand leaves the previous one's assignment untouched.
+- An Employee who creates a job (2026-11-21) sets the same fields as a LeadHand
+  creator, but is neither designated nor assigned: the job starts with no
+  LeadHand and no crew, and Managers/Admins staff it through the usual flows.
 
 Who may act at all is a capability; which jobs is decided by scope selectors.
 """
@@ -28,6 +31,8 @@ from .assignments import ensure_active_assignment, require_assignable_job
 
 # Fields a LeadHand may edit on jobs they manage (Q3).
 MANAGED_EDIT_FIELDS = frozenset({"name", "address", "start_date", "end_date"})
+# Fields any job creator may set (LeadHands and Employees; Q3).
+CREATE_FIELDS = MANAGED_EDIT_FIELDS | {"job_number"}
 # Fields Managers and Admins may edit.
 ALL_EDIT_FIELDS = MANAGED_EDIT_FIELDS | {
     "job_number",
@@ -58,7 +63,7 @@ def editable_fields(user: User) -> frozenset[str]:
 def _require_fields_allowed(user: User, fields: set[str], *, creating: bool) -> None:
     allowed = editable_fields(user)
     if creating:
-        allowed = allowed | {"job_number"}
+        allowed = allowed | CREATE_FIELDS
     forbidden = sorted(fields - allowed)
     if forbidden:
         raise JobPermissionError(
@@ -79,6 +84,7 @@ def create_job(*, actor: User, data: dict, lead_hand: Employee | None = None) ->
         )
 
     # Q1: a LeadHand creator leads (and is assigned to) the job they create.
+    # Creators without ``jobs.lead`` (Employees, Managers, Admins) are not.
     creator_leads = has_capability(actor, Capability.JOBS_LEAD)
     creator_employee = None
     if creator_leads:

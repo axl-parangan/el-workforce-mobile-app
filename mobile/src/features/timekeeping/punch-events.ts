@@ -5,6 +5,25 @@ import type { PunchLocation } from '@/lib/location';
 
 import type { BatchResult } from './schemas';
 
+export const lunchSchema = z.enum(['paid', 'unpaid']);
+export type Lunch = z.infer<typeof lunchSchema>;
+
+export const LUNCH_LABELS: Record<Lunch, string> = { paid: 'Paid lunch', unpaid: 'Unpaid lunch' };
+
+/**
+ * Finishing the workday on a clock-out (approved 2026-11-21): one explicit
+ * lunch choice for a self punch, or one per selected employee for a group punch.
+ */
+export const finishWorkdaySchema = z.union([
+  z.object({ lunch: lunchSchema }).strict(),
+  z
+    .object({
+      employees: z.array(z.object({ employee_id: z.number().int(), lunch: lunchSchema })).min(1),
+    })
+    .strict(),
+]);
+export type FinishWorkday = z.infer<typeof finishWorkdaySchema>;
+
 /**
  * The payload stored in the offline outbox and sent to the API. Its `event_id`
  * is the outbox row id: the server's idempotency key (ADR 002).
@@ -25,6 +44,8 @@ export const punchPayloadSchema = z.object({
   /** Group punches only. Omitted for self punches (the server derives the employee). */
   employee_ids: z.array(z.number().int()).optional(),
   reason: z.string().optional(),
+  /** Clock-outs only. Absent in punches queued by older app versions. */
+  finish_workday: finishWorkdaySchema.optional(),
 });
 export type PunchPayload = z.infer<typeof punchPayloadSchema>;
 
@@ -42,7 +63,16 @@ export function toSyncEvent(payload: PunchPayload) {
     location: payload.location,
     ...(payload.employee_ids !== undefined ? { employee_ids: payload.employee_ids } : {}),
     ...(payload.reason ? { reason: payload.reason } : {}),
+    ...(payload.finish_workday ? { finish_workday: payload.finish_workday } : {}),
   };
+}
+
+/** The lunch choice with which this punch finishes ``employeeId``'s workday, if any. */
+export function finishLunchFor(payload: PunchPayload, employeeId: number | null): Lunch | null {
+  const finish = payload.finish_workday;
+  if (!finish) return null;
+  if ('lunch' in finish) return payload.employee_ids === undefined ? finish.lunch : null;
+  return finish.employees.find((e) => e.employee_id === employeeId)?.lunch ?? null;
 }
 
 export function toLocationPayload(location: PunchLocation): PunchPayload['location'] {

@@ -20,6 +20,7 @@ from apps.timekeeping.models import (
     ReviewStatus,
     SessionStatus,
     TimePunch,
+    WorkdayClosure,
     WorkSession,
     WorkSessionReview,
 )
@@ -41,14 +42,28 @@ def with_punch_times(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
     )
 
 
+def with_workday(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
+    """Annotate the closure of each session's work date (lunch, finish time, final session)."""
+    closure = WorkdayClosure.objects.filter(
+        employee=OuterRef("assignment__employee"), work_date=OuterRef("work_date")
+    )
+    return queryset.annotate(
+        workday_lunch=Subquery(closure.values("lunch")[:1]),
+        workday_finished_at=Subquery(closure.values("final_item__batch__captured_at")[:1]),
+        workday_final_session_id=Subquery(closure.values("final_item__time_punch__session_id")[:1]),
+    )
+
+
 def sessions_for_display(queryset: QuerySet[WorkSession] | None = None) -> QuerySet[WorkSession]:
     """Sessions with everything the API serializers read, in a fixed number of queries."""
     queryset = WorkSession.objects.all() if queryset is None else queryset
     punches = TimePunch.objects.select_related(
         "batch_item__batch__performed_by", "batch_item__batch__job"
     )
-    return with_punch_times(
-        queryset.select_related("assignment__employee", "assignment__job", "reviewed_by")
+    return with_workday(
+        with_punch_times(
+            queryset.select_related("assignment__employee", "assignment__job", "reviewed_by")
+        )
     ).prefetch_related(
         Prefetch("punches", queryset=punches),
         Prefetch("reviews", queryset=WorkSessionReview.objects.select_related("reviewed_by")),
@@ -200,7 +215,7 @@ def batch_with_items(batch_id: int) -> AttendanceBatch:
             Prefetch(
                 "items",
                 queryset=AttendanceBatchItem.objects.select_related(
-                    "employee", "time_punch"
+                    "employee", "time_punch", "workday_closure"
                 ).order_by("employee_id"),
             )
         )

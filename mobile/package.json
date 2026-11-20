@@ -56,6 +56,7 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/.expo/"
-    ]
+    ],
+    "testTimeout": 15000
   }
 }

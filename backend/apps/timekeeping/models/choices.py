@@ -49,6 +49,9 @@ class ItemResultCode(models.TextChoices):
     OPEN_SESSION_ON_OTHER_JOB = "open_session_on_other_job", "Clocked in to a different job"
     CLOCK_OUT_BEFORE_CLOCK_IN = "clock_out_before_clock_in", "Clock-out is before the clock-in"
     OVERLAPS_EXISTING_SESSION = "overlaps_existing_session", "Overlaps an existing session"
+    # Rejected: the workday was explicitly finished (WorkdayClosure)
+    WORKDAY_FINISHED = "workday_finished", "The workday has already been finished"
+    WORKDAY_ALREADY_FINISHED = "workday_already_finished", "The workday was already finished"
 
 
 ACCEPTED_RESULT_CODES = (ItemResultCode.CLOCKED_IN, ItemResultCode.CLOCKED_OUT)

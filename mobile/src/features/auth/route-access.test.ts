@@ -3,10 +3,15 @@
  * contains the screens that role may use (decision M2). The API enforces the
  * actual permissions.
  */
+import { dashboardItems } from '@/features/dashboard/menu';
+import { makeUser } from '@/test-utils/fixtures';
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const fs = require('node:fs') as {
   readdirSync: (path: string, options: { recursive: true }) => string[];
 };
+
+const GROUPS = ['worker', 'leadhand', 'manager', 'admin'] as const;
 
 function routes(group: string): string[] {
   return fs
@@ -16,7 +21,7 @@ function routes(group: string): string[] {
     .sort();
 }
 
-it('gives Employees only their own time, jobs, history and account', () => {
+it('gives Employees their dashboard, time, jobs (and job creation), history, payroll and account', () => {
   expect(routes('worker')).toEqual([
     'account.tsx',
     'history/[id].tsx',
@@ -24,10 +29,13 @@ it('gives Employees only their own time, jobs, history and account', () => {
     'index.tsx',
     'jobs/[id]/index.tsx',
     'jobs/index.tsx',
+    'jobs/new.tsx',
+    'payroll.tsx',
+    'time.tsx',
   ]);
 });
 
-it('gives LeadHands crew screens but not LeadHand designation', () => {
+it('gives LeadHands crew screens and Team, but not LeadHand designation, reports or invoicing', () => {
   const leadhand = routes('leadhand');
   expect(leadhand).toEqual(
     expect.arrayContaining([
@@ -37,11 +45,24 @@ it('gives LeadHands crew screens but not LeadHand designation', () => {
       'jobs/new.tsx',
       'attendance/index.tsx',
       'attendance/[id].tsx',
+      'team.tsx',
     ]),
   );
-  expect(leadhand).not.toContain('jobs/[id]/lead-hand.tsx');
+  for (const route of ['jobs/[id]/lead-hand.tsx', 'reports.tsx', 'invoicing.tsx']) {
+    expect(leadhand).not.toContain(route);
+  }
 });
 
 it.each(['manager', 'admin'])('gives %s every management screen', (group) => {
-  expect(routes(group)).toEqual([...routes('leadhand'), 'jobs/[id]/lead-hand.tsx'].sort());
+  expect(routes(group)).toEqual(
+    [...routes('leadhand'), 'jobs/[id]/lead-hand.tsx', 'reports.tsx', 'invoicing.tsx'].sort(),
+  );
+});
+
+it.each(GROUPS)('only offers %s dashboard items that exist in its route group', (group) => {
+  const files = routes(group);
+  for (const item of dashboardItems(makeUser(group))) {
+    const path = item.path.replace(/^\//, '');
+    expect([`${path}.tsx`, `${path}/index.tsx`].some((file) => files.includes(file))).toBe(true);
+  }
 });

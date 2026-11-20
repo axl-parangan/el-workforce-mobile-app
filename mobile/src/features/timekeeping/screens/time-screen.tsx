@@ -1,20 +1,61 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { describeError } from '@/api/error-messages';
 import { CacheStatus } from '@/components/cache-status';
-import { Banner, Body, Button, Card, Heading, ListRow, QueryState, Screen } from '@/components/ui';
+import {
+  Banner,
+  Body,
+  Button,
+  Card,
+  colors,
+  Heading,
+  KeyValue,
+  ListCard,
+  ListRow,
+  QueryState,
+  Screen,
+  SectionHeader,
+  StatusBadge,
+} from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-provider';
+import { useRolePath } from '@/features/auth/capabilities';
 import { useAssignedJobs, useMyAssignments } from '@/features/jobs/hooks';
 import { JOB_STATUS_LABELS, type Assignment } from '@/features/jobs/schemas';
-import { formatTime, nowIso, workDateFor } from '@/lib/company-time';
+import { useNow } from '@/hooks/use-now';
+import {
+  formatElapsed,
+  formatHours,
+  formatTime,
+  nowIso,
+  weekdayOf,
+  weekStart,
+  workDateFor,
+} from '@/lib/company-time';
 import { capturePunchLocation } from '@/lib/location';
 
 import { SyncStatus } from '../components/sync-status';
 import { clockInWarnings } from '../eligibility';
-import { newPunch, useAttendanceView, usePunch } from '../hooks';
-import { toLocationPayload } from '../punch-events';
+import { newPunch, useAttendanceView, useMySessions, usePunch, useWeekSessions } from '../hooks';
+import { LUNCH_LABELS, toLocationPayload, type Lunch } from '../punch-events';
 import { noticeForPunch, noticeForSwitch, type Notice } from '../punch-messages';
+
+/** Resolves with the explicit choice, or null when cancelled. */
+export function askLunch(): Promise<Lunch | null> {
+  return new Promise((resolve) =>
+    Alert.alert(
+      'Finish your workday?',
+      'Was your lunch paid or unpaid?',
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
+        { text: LUNCH_LABELS.unpaid, onPress: () => resolve('unpaid') },
+        { text: LUNCH_LABELS.paid, onPress: () => resolve('paid') },
+      ],
+      { cancelable: true, onDismiss: () => resolve(null) },
+    ),
+  );
+}
 
 function confirm(title: string, message: string, action: string): Promise<boolean> {
   return new Promise((resolve) =>
@@ -103,14 +144,27 @@ function TimeClock() {
     });
   }
 
-  async function clockOut(jobId: number) {
+  /** Ends the session. With ``lunch`` it also finishes the workday; without it, it never does. */
+  async function clockOut(jobId: number, lunch?: Lunch) {
     await run(async () => {
       const { capturedAt, location } = await capture();
       const [outcome] = await punch([
-        newPunch({ action_type: 'clock_out', job_id: jobId, captured_at: capturedAt, location }),
+        newPunch({
+          action_type: 'clock_out',
+          job_id: jobId,
+          captured_at: capturedAt,
+          location,
+          ...(lunch ? { finish_workday: { lunch } } : {}),
+        }),
       ]);
       return noticeForPunch(outcome!, label);
     });
+  }
+
+  /** The lunch question is asked only here, never for a job switch. No default. */
+  async function finishWorkday(jobId: number) {
+    const lunch = await askLunch();
+    if (lunch) await clockOut(jobId, lunch);
   }
 
   async function switchTo(fromJobId: number, toJobId: number) {
@@ -137,6 +191,7 @@ function TimeClock() {
   }
 
   const open = view.open;
+  const finished = open ? null : view.finished;
   const refreshing = assignments.isRefetching || status.isRefetching;
 
   return (
@@ -148,8 +203,70 @@ function TimeClock() {
         void status.refetch();
       }}
     >
-      <SyncStatus />
-      <CacheStatus cached={assignments.data} />
+      <Card testID="today-card">
+        <Heading>Today</Heading>
+        {!ready ? (
+          <QueryState isLoading error={null} />
+        ) : open ? (
+          <>
+            <View style={styles.clockRow}>
+              <View style={styles.clockState}>
+                <Text style={styles.clockLabel}>Clocked in</Text>
+                <Text style={styles.clockSub}>{label(open.jobId)}</Text>
+                <Text style={styles.clockSub}>
+                  Since {open.since ? formatTime(open.since) : 'unknown'}
+                  {open.since ? <Elapsed since={open.since} /> : null}
+                  {view.provisional ? ' · not sent yet' : ''}
+                </Text>
+              </View>
+              <StatusBadge label="On the clock" tone="success" />
+            </View>
+            <Button
+              label="Finish workday"
+              variant="danger"
+              testID="finish-workday"
+              busy={Boolean(busy)}
+              onPress={() => void finishWorkday(open.jobId)}
+            />
+            <Button
+              label="Clock out of this job only"
+              variant="secondary"
+              testID="clock-out"
+              busy={Boolean(busy)}
+              onPress={() => void clockOut(open.jobId)}
+            />
+            <Body muted>
+              Moving to another job? Use “Switch here” below, or clock out of this job only. Your
+              workday stays open and you are not asked about lunch.
+            </Body>
+          </>
+        ) : finished ? (
+          <>
+            <View style={styles.clockRow}>
+              <View style={styles.clockState}>
+                <Text style={styles.clockLabel}>Workday finished</Text>
+                <Body testID="workday-finished">
+                  Finished at {formatTime(finished.at)} · {LUNCH_LABELS[finished.lunch]}
+                  {finished.provisional ? ' · not sent yet' : ''}
+                </Body>
+              </View>
+              <StatusBadge label="Done" tone="neutral" />
+            </View>
+            <Body muted>
+              To work again today, ask a Manager: a finished workday can only be corrected by them.
+            </Body>
+          </>
+        ) : (
+          <View style={styles.clockState}>
+            <Text style={styles.clockLabel}>Not clocked in</Text>
+            <Text style={styles.clockSub}>Choose a job below to clock in.</Text>
+          </View>
+        )}
+        {status.error && !status.data ? (
+          <Body muted>Could not load your status: {describeError(status.error)}</Body>
+        ) : null}
+        {busy ? <Body muted>{busy}</Body> : null}
+      </Card>
 
       {notice ? (
         <Banner tone={notice.tone} testID="punch-notice">
@@ -165,46 +282,17 @@ function TimeClock() {
           onPress={() => void clockIn(notice.clockBackIn!.jobId)}
         />
       ) : null}
+      <SyncStatus />
+      <CacheStatus cached={assignments.data} />
 
-      <Card>
-        {!ready ? (
-          <QueryState isLoading error={null} />
-        ) : open ? (
-          <>
-            <Heading>Clocked in</Heading>
-            <Body>{label(open.jobId)}</Body>
-            <Body muted>
-              Since {open.since ? formatTime(open.since) : 'unknown'}
-              {view.provisional ? ' · not sent yet' : ''}
-            </Body>
-            <Button
-              label="Clock out"
-              variant="danger"
-              testID="clock-out"
-              busy={Boolean(busy)}
-              onPress={() => void clockOut(open.jobId)}
-            />
-          </>
-        ) : (
-          <>
-            <Heading>Not clocked in</Heading>
-            <Body muted>Choose a job below to clock in.</Body>
-          </>
-        )}
-        {status.error && !status.data ? (
-          <Body muted>Could not load your status: {describeError(status.error)}</Body>
-        ) : null}
-        {busy ? <Body muted>{busy}</Body> : null}
-      </Card>
-
-      <Card>
-        <Heading>Your jobs</Heading>
-        <QueryState
-          isLoading={assignments.isPending}
-          error={assignments.error && !assignments.data ? describeError(assignments.error) : null}
-          empty={assignments.isSuccess && active.length === 0}
-          emptyText="You are not assigned to any jobs. Ask your manager to assign you."
-        />
+      <SectionHeader>Your jobs</SectionHeader>
+      <QueryState
+        isLoading={assignments.isPending}
+        error={assignments.error && !assignments.data ? describeError(assignments.error) : null}
+        empty={assignments.isSuccess && active.length === 0}
+        emptyText="You are not assigned to any jobs. Ask your manager to assign you."
+      />
+      <ListCard>
         {active.map((assignment) => {
           const job = jobsById.get(assignment.job.id);
           const isCurrent = open?.jobId === assignment.job.id;
@@ -224,8 +312,8 @@ function TimeClock() {
               subtitle={details || undefined}
               right={
                 isCurrent ? (
-                  <Body muted>Current</Body>
-                ) : (
+                  <StatusBadge label="Current" tone="success" />
+                ) : finished ? null : (
                   <Button
                     compact
                     label={open ? 'Switch here' : 'Clock in'}
@@ -243,10 +331,98 @@ function TimeClock() {
             />
           );
         })}
-      </Card>
+      </ListCard>
+
+      <RecentAndWeek openSince={open?.since ?? null} />
     </Screen>
   );
 }
+
+/** Live elapsed time of the open session, computed from its real clock-in time. */
+function Elapsed({ since }: { since: string }) {
+  const now = useNow(1000);
+  return <Text style={styles.elapsed}> · {formatElapsed(now - Date.parse(since))}</Text>;
+}
+
+/** Recent sessions and this week's total, from the server (cached offline). */
+function RecentAndWeek({ openSince }: { openSince: string | null }) {
+  const router = useRouter();
+  const to = useRolePath();
+  const today = workDateFor(new Date());
+  const monday = weekStart(today);
+  const recent = useMySessions(1);
+  const week = useWeekSessions(monday, today);
+  const now = useNow(60_000);
+
+  const sessions = recent.data?.data.results.slice(0, 5) ?? [];
+  const weekSeconds =
+    (week.data?.data ?? []).reduce((sum, s) => sum + (s.duration_seconds ?? 0), 0) +
+    (openSince && workDateFor(new Date(openSince)) >= monday
+      ? Math.max(0, (now - Date.parse(openSince)) / 1000)
+      : 0);
+
+  return (
+    <>
+      <SectionHeader>Recent entries</SectionHeader>
+      <QueryState
+        isLoading={recent.isPending}
+        error={recent.error && !recent.data ? describeError(recent.error) : null}
+        empty={recent.isSuccess && sessions.length === 0}
+        emptyText="No attendance recorded yet."
+      />
+      <ListCard testID="recent-entries">
+        {sessions.map((session) => (
+          <ListRow
+            key={session.id}
+            testID={`recent-${session.id}`}
+            title={`${weekdayOf(session.work_date)} · ${session.work_date}`}
+            subtitle={`${session.job.job_number} · ${session.job.name}`}
+            onPress={() => router.push(to(`/history/${session.id}`))}
+            right={
+              <Text style={styles.value}>
+                {session.duration_seconds !== null ? formatHours(session.duration_seconds) : 'Open'}
+              </Text>
+            }
+          />
+        ))}
+        {sessions.length ? (
+          <ListRow
+            testID="see-all-history"
+            title="See all history"
+            onPress={() => router.push(to('/history'))}
+          />
+        ) : null}
+      </ListCard>
+
+      <SectionHeader>This week</SectionHeader>
+      <Card>
+        <KeyValue
+          label="Total hours logged"
+          value={week.data ? formatHours(weekSeconds) : '—'}
+          testID="week-hours"
+        />
+        <Body muted>
+          From {monday}: actual attendance, including an open session. Payable hours (with lunch)
+          are calculated by payroll.
+        </Body>
+      </Card>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  clockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  clockState: { flex: 1, gap: 2 },
+  clockLabel: { fontSize: 17, fontWeight: '700', color: colors.text },
+  clockSub: { fontSize: 13, color: colors.muted, fontWeight: '500' },
+  elapsed: { fontVariant: ['tabular-nums'], color: colors.text, fontWeight: '600' },
+  value: { fontSize: 14.5, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
+});
 
 function uniqueByJob(assignments: Assignment[]): Assignment[] {
   const seen = new Set<number>();

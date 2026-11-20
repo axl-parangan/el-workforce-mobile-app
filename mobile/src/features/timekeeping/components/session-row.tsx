@@ -1,6 +1,4 @@
-import { StyleSheet, Text } from 'react-native';
-
-import { colors, ListRow } from '@/components/ui';
+import { ListRow, StatusBadge } from '@/components/ui';
 import { formatDuration, formatTime } from '@/lib/company-time';
 
 import type { Session } from '../schemas';
@@ -39,18 +37,17 @@ export function SessionRow({
       title={title}
       subtitle={sessionTimes(session)}
       onPress={onPress}
+      chevron
       right={
-        <Text style={[styles.badge, flagged && styles.flagged]}>
-          {session.session_status === 'open'
-            ? 'Open'
-            : (REVIEW_LABELS[session.review_status] ?? session.review_status)}
-        </Text>
+        <StatusBadge
+          label={
+            session.session_status === 'open'
+              ? 'Open'
+              : (REVIEW_LABELS[session.review_status] ?? session.review_status)
+          }
+          tone={session.session_status === 'open' ? 'info' : flagged ? 'warning' : 'neutral'}
+        />
       }
     />
   );
 }
-
-const styles = StyleSheet.create({
-  badge: { fontSize: 13, color: colors.muted },
-  flagged: { color: colors.warning, fontWeight: '600' },
-});

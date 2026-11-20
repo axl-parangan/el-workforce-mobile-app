@@ -1,1 +1,1 @@
-export { TimeScreen as default } from '@/features/timekeeping/screens/time-screen';
+export { DashboardScreen as default } from '@/features/dashboard/screens/dashboard-screen';

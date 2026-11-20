@@ -157,6 +157,31 @@ def _assign_one(*, actor, job, employee, start, end) -> AssignmentOutcome:
     )
 
 
+def self_assign(*, actor: User, job: Job) -> list[AssignmentOutcome]:
+    """A LeadHand joins ``job`` as an ordinary crew member.
+
+    Creates a normal assignment for the actor's own employee record only. It
+    never designates them, never brings their crew, and never changes their
+    designation elsewhere, so it grants no management of ``job`` (a LeadHand
+    manages a job only when designated AND assigned).
+
+    Returns a list of outcomes, in the same shape as ``assign_employees``, so a
+    later option to bring the actor's crew can add outcomes without changing
+    callers.
+    """
+    if not has_capability(actor, Capability.ASSIGNMENTS_SELF_ASSIGN):
+        raise AssignmentPermissionError("You are not allowed to assign yourself to jobs.")
+    employee = Employee.objects.filter(user=actor).first()
+    if employee is None:
+        raise AssignmentPermissionError(
+            "Your account is not linked to an employee record.", code="no_employee_profile"
+        )
+    with transaction.atomic():
+        job = Job.objects.select_for_update().get(pk=job.pk)
+        require_assignable_job(job)
+        return [_assign_one(actor=actor, job=job, employee=employee, start=None, end=None)]
+
+
 # --- Change dates ----------------------------------------------------------------------
 
 _UNSET = object()

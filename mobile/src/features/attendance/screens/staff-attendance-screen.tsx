@@ -7,6 +7,7 @@ import {
   Body,
   Button,
   Card,
+  ListCard,
   ListRow,
   QueryState,
   Screen,
@@ -81,7 +82,7 @@ export function StaffAttendanceScreen() {
         emptyText={tab === 'exceptions' ? 'Nothing needs review.' : 'Nothing to show.'}
       />
       {tab !== 'rejected' && sessions.data?.results.length ? (
-        <Card>
+        <ListCard>
           {sessions.data.results.map((session) => (
             <SessionRow
               key={session.id}
@@ -90,10 +91,10 @@ export function StaffAttendanceScreen() {
               onPress={() => router.push(to(`/attendance/${session.id}`))}
             />
           ))}
-        </Card>
+        </ListCard>
       ) : null}
       {tab === 'rejected' && rejected.data?.results.length ? (
-        <Card>
+        <ListCard>
           {rejected.data.results.map((event) => (
             <ListRow
               key={event.id}
@@ -105,7 +106,7 @@ export function StaffAttendanceScreen() {
               }`}
             />
           ))}
-        </Card>
+        </ListCard>
       ) : null}
       {active.data && active.data.count > active.data.results.length ? (
         <Body muted>

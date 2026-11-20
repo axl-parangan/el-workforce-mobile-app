@@ -32,19 +32,26 @@ from apps.timekeeping.models import (
     WorkSession,
 )
 from apps.timekeeping.selectors.attendance import with_punch_times
+from apps.timekeeping.services import workdays
 from common.timezones import to_company_time, work_date_for
 
 
-def process_item(item: AttendanceBatchItem, *, exception_flags: Iterable[str] = ()) -> None:
+def process_item(
+    item: AttendanceBatchItem,
+    *,
+    exception_flags: Iterable[str] = (),
+    finish_lunch: str | None = None,
+) -> None:
     """Apply the batch's action to the item's employee and record the outcome on the item.
 
     ``exception_flags`` are batch-level review reasons (location, device time)
-    added to whichever session the punch lands in.
+    added to whichever session the punch lands in. ``finish_lunch`` (clock-out
+    only) also finishes the employee's workday with that lunch arrangement.
     """
     if item.batch.action_type == PunchType.CLOCK_IN:
         _clock_in(item, exception_flags=tuple(exception_flags))
     else:
-        _clock_out(item, exception_flags=tuple(exception_flags))
+        _clock_out(item, exception_flags=tuple(exception_flags), finish_lunch=finish_lunch)
 
 
 def add_exception_flags(session: WorkSession, flags: Iterable[str]) -> None:
@@ -89,6 +96,14 @@ def _clock_in(item: AttendanceBatchItem, *, exception_flags: tuple[str, ...]) ->
             f"The assignment to job {batch.job.job_number} is not in effect on {work_date}.",
         )
 
+    closure = workdays.closure_for(employee, work_date)
+    if workdays.blocks_clock_in(closure, at):
+        return _reject(
+            item,
+            ItemResultCode.WORKDAY_FINISHED,
+            f"The workday of {work_date} was finished at {_fmt(workdays.finished_at(closure))}.",
+        )
+
     open_session = _open_session(employee)
     if open_session is not None:
         return _reject(
@@ -117,7 +132,9 @@ def _clock_in(item: AttendanceBatchItem, *, exception_flags: tuple[str, ...]) ->
 # --- Clock-out ---------------------------------------------------------------------
 
 
-def _clock_out(item: AttendanceBatchItem, *, exception_flags: tuple[str, ...]) -> None:
+def _clock_out(
+    item: AttendanceBatchItem, *, exception_flags: tuple[str, ...], finish_lunch: str | None
+) -> None:
     batch, employee = item.batch, item.employee
     at = batch.captured_at
 
@@ -159,9 +176,29 @@ def _clock_out(item: AttendanceBatchItem, *, exception_flags: tuple[str, ...]) -
         )
         return add_exception_flags(session, [SessionExceptionFlag.CLOCK_OUT_REJECTED])
 
+    if finish_lunch is not None:
+        closure = workdays.closure_for(employee, session.work_date)
+        if closure is not None:
+            # Never finalised twice: the session stays open for a plain clock-out.
+            return _reject(
+                item,
+                ItemResultCode.WORKDAY_ALREADY_FINISHED,
+                f"The workday of {session.work_date} was already finished at "
+                f"{_fmt(workdays.finished_at(closure))}.",
+            )
+
     session.session_status = SessionStatus.CLOSED
     session.save(update_fields=["session_status", "updated_at"])
-    _accept(item, session, ItemResultCode.CLOCKED_OUT, f"Clocked out at {_fmt(at)}.")
+    if finish_lunch is None:
+        _accept(item, session, ItemResultCode.CLOCKED_OUT, f"Clocked out at {_fmt(at)}.")
+    else:
+        _accept(
+            item,
+            session,
+            ItemResultCode.CLOCKED_OUT,
+            f"Clocked out at {_fmt(at)} and finished the workday ({finish_lunch} lunch).",
+        )
+        workdays.finish_workday(item=item, session=session, lunch=finish_lunch)
     add_exception_flags(session, exception_flags)
 
 

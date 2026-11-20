@@ -29,11 +29,22 @@ def test_company_wide_roles_see_every_job(request, client_for, managed_job, othe
     assert client.get(url("jobs:detail", pk=other_job.pk)).status_code == 200
 
 
-def test_leadhand_sees_only_jobs_they_are_assigned_to(client_for, leadhand, managed_job, other_job):
+def test_leadhand_sees_every_job_but_manages_only_their_own(
+    client_for, leadhand, managed_job, other_job
+):
+    """2026-11-21: LeadHands see all jobs so they can join one; seeing grants nothing else."""
     client = client_for(leadhand.user)
 
-    assert job_numbers(client.get(url("jobs:list"))) == ["J-100"]
-    assert client.get(url("jobs:detail", pk=other_job.pk)).status_code == 404
+    assert job_numbers(client.get(url("jobs:list"))) == ["J-100", "J-900"]
+    other = client.get(url("jobs:detail", pk=other_job.pk)).json()
+    assert other["viewer"] == {
+        "manages_job": False,
+        "is_lead_hand": False,
+        "my_assignment_id": None,
+    }
+    # Their own job scopes are unchanged.
+    assert job_numbers(client.get(url("jobs:list"), {"managed_by_me": "true"})) == ["J-100"]
+    assert job_numbers(client.get(url("jobs:list"), {"assigned_to_me": "true"})) == ["J-100"]
 
 
 def test_employee_sees_only_active_assignments(
@@ -163,8 +174,11 @@ def test_leadhand_cannot_designate_someone_else(client_for, leadhand, make_emplo
     assert not Job.objects.filter(job_number="J-NEW").exists()
 
 
-def test_employees_cannot_create_jobs(client_for, worker):
-    response = client_for(worker.user).post(url("jobs:list"), NEW_JOB, format="json")
+def test_users_without_a_role_cannot_create_jobs(api_client, make_user):
+    user = make_user(role="contractor")  # unknown role: no capabilities
+    api_client.force_authenticate(user)
+
+    response = api_client.post(url("jobs:list"), NEW_JOB, format="json")
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "permission_denied"
@@ -243,7 +257,9 @@ def test_leadhand_cannot_edit_another_leadhands_job(client_for, leadhand, other_
         url("jobs:detail", pk=other_job.pk), {"name": "x"}, format="json"
     )
 
-    assert response.status_code == 404
+    # Visible (all jobs) but not editable.
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "job_not_editable"
 
 
 def test_designated_but_unassigned_leadhand_cannot_edit(client_for, leadhand, make_job):
@@ -253,7 +269,9 @@ def test_designated_but_unassigned_leadhand_cannot_edit(client_for, leadhand, ma
         url("jobs:detail", pk=job.pk), {"name": "x"}, format="json"
     )
 
-    assert response.status_code == 404  # not visible: not assigned
+    # Designated but not assigned: not managed, so not editable.
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "job_not_editable"
 
 
 @pytest.mark.parametrize("role", ["admin", "manager"])

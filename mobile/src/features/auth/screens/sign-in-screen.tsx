@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/error-messages';
-import { Banner, Body, Button, Screen, TextField } from '@/components/ui';
+import { BrandHeader } from '@/components/app-header';
+import { Banner, Body, Button, Heading, TextField } from '@/components/ui';
 import { useOutboxCounts } from '@/offline/hooks';
+import { colors, radii, shadows, spacing } from '@/theme/tokens';
 
 import { useAuth } from '../auth-provider';
 import { credentialsSchema } from '../schemas';
@@ -43,41 +46,64 @@ export function SignInScreen() {
   }
 
   return (
-    <Screen title="Sign in" topInset>
-      <Body muted>Use the email address your manager registered for you.</Body>
-      {waiting > 0 ? (
-        <Banner tone="info" testID="sign-in-waiting">
-          {waiting === 1 ? '1 punch' : `${waiting} punches`} on this phone{' '}
-          {waiting === 1 ? 'is' : 'are'} waiting to be sent. They are sent only after the account
-          that recorded them signs in again.
-        </Banner>
-      ) : null}
-      {error ? (
-        <Banner tone="danger" testID="sign-in-error">
-          {error}
-        </Banner>
-      ) : null}
-      <TextField
-        label="Email"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        autoComplete="email"
-        keyboardType="email-address"
-        textContentType="emailAddress"
-        error={fieldErrors.email}
-      />
-      <TextField
-        label="Password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        autoComplete="password"
-        textContentType="password"
-        error={fieldErrors.password}
-        onSubmitEditing={submit}
-      />
-      <Button label="Sign in" onPress={submit} busy={busy} testID="sign-in-submit" />
-    </Screen>
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      bounces={false}
+    >
+      <BrandHeader />
+      <View style={styles.card}>
+        <Heading>Sign in</Heading>
+        <Body muted>Use the email address your manager registered for you.</Body>
+        {waiting > 0 ? (
+          <Banner tone="info" testID="sign-in-waiting">
+            {waiting === 1 ? '1 punch' : `${waiting} punches`} on this phone{' '}
+            {waiting === 1 ? 'is' : 'are'} waiting to be sent. They are sent only after the account
+            that recorded them signs in again.
+          </Banner>
+        ) : null}
+        {error ? (
+          <Banner tone="danger" testID="sign-in-error">
+            {error}
+          </Banner>
+        ) : null}
+        <TextField
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoComplete="email"
+          keyboardType="email-address"
+          textContentType="emailAddress"
+          error={fieldErrors.email}
+        />
+        <TextField
+          label="Password"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoComplete="password"
+          textContentType="password"
+          error={fieldErrors.password}
+          onSubmitEditing={submit}
+        />
+        <Button label="Sign in" onPress={submit} busy={busy} testID="sign-in-submit" />
+      </View>
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.background },
+  content: { paddingBottom: spacing.xxxl },
+  card: {
+    marginTop: -42,
+    marginHorizontal: spacing.xl,
+    backgroundColor: colors.card,
+    borderRadius: radii.xxl,
+    padding: spacing.xl,
+    gap: spacing.md,
+    ...shadows.menu,
+  },
+});

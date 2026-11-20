@@ -23,6 +23,7 @@ def test_status_when_not_clocked_in(worker_client, worker):
         "employee": {"id": worker.pk, "name": "Wendy Worker"},
         "clocked_in": False,
         "open_session": None,
+        "finished_workday": None,
     }
 
 

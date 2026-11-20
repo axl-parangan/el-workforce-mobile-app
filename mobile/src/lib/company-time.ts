@@ -61,3 +61,33 @@ export function formatDuration(seconds: number): string {
   const minutes = Math.floor((seconds % 3600) / 60);
   return `${hours}h ${String(minutes).padStart(2, '0')}m`;
 }
+
+/** The Monday (YYYY-MM-DD) of the week containing ``workDate`` (YYYY-MM-DD). */
+export function weekStart(workDate: string): string {
+  const date = new Date(`${workDate}T00:00:00Z`);
+  const sinceMonday = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - sinceMonday);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Weekday label of a work date, e.g. "Friday". */
+export function weekdayOf(workDate: string): string {
+  return new Date(`${workDate}T12:00:00Z`).toLocaleDateString('en-CA', {
+    weekday: 'long',
+    timeZone: 'UTC',
+  });
+}
+
+/** Elapsed time as H:MM:SS (live session timer). */
+export function formatElapsed(milliseconds: number): string {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+/** Hours with one decimal, e.g. "8.0 h". */
+export function formatHours(seconds: number): string {
+  return `${(seconds / 3600).toFixed(1)} h`;
+}

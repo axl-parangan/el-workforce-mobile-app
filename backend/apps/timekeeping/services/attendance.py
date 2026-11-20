@@ -34,6 +34,7 @@ from apps.jobs.selectors.scope import can_record_attendance_for_others
 from apps.timekeeping.models import (
     AttendanceBatch,
     AttendanceBatchItem,
+    BatchItemResult,
     BatchSource,
     PunchType,
     SessionExceptionFlag,
@@ -89,10 +90,24 @@ class AttendanceEvent:
     accuracy_meters: object = None
     # Optional note, mainly for administrative entries.
     reason: str = ""
+    # Clock-outs only: also finish the workday (WorkdayClosure). A self punch
+    # carries one ``lunch``; a group punch carries one lunch per employee in
+    # ``lunches`` (employee id, lunch), covering every selected employee.
+    finish_workday: bool = False
+    lunch: str | None = None
+    lunches: tuple[tuple[int, str], ...] = ()
 
     @property
     def is_group(self) -> bool:
         return self.employees is not None
+
+    def lunch_for(self, employee_id: int) -> str | None:
+        """The lunch choice that finishes this employee's workday, or None (no finish)."""
+        if not self.finish_workday:
+            return None
+        if self.is_group:
+            return dict(self.lunches).get(employee_id)
+        return self.lunch
 
 
 @dataclass(frozen=True)
@@ -132,7 +147,7 @@ def record_attendance(
             for employee in locked.order_by("pk"):
                 item = AttendanceBatchItem.objects.create(batch=batch, employee=employee)
                 item.batch = batch
-                process_item(item, exception_flags=flags)
+                process_item(item, exception_flags=flags, finish_lunch=event.lunch_for(employee.pk))
     except IntegrityError:
         # Most likely a concurrent request with the same event_id committed first.
         existing = AttendanceBatch.objects.filter(idempotency_key=event.event_id).first()
@@ -219,6 +234,7 @@ def _replay(batch: AttendanceBatch, *, actor: User, event: AttendanceEvent) -> A
         and batch.action_type == event.action_type
         and batch.captured_at == event.captured_at
         and {item.employee_id for item in batch.items.all()} == expected_employees
+        and _same_workday_finish(batch, event)
     )
     if not same_event:
         raise IdempotencyConflictError(
@@ -226,6 +242,25 @@ def _replay(batch: AttendanceBatch, *, actor: User, event: AttendanceEvent) -> A
             details={"batch_id": batch.pk},
         )
     return AttendanceResult(batch=batch, replayed=True)
+
+
+def _same_workday_finish(batch: AttendanceBatch, event: AttendanceEvent) -> bool:
+    """A retry must ask for the same finish and lunch as the stored event.
+
+    Checked through the closures the event created: every accepted clock-out
+    item must have a closure exactly when (and with the lunch) the retry asks
+    for one. The intent of a rejected item is not stored, so a rejected
+    finishing clock-out replays its rejection whatever the retry asks;
+    nothing was finalised either way.
+    """
+    for item in batch.items.all():
+        if item.result_status != BatchItemResult.ACCEPTED:
+            continue
+        closure = getattr(item, "workday_closure", None)
+        stored = closure.lunch if closure is not None else None
+        if stored != event.lunch_for(item.employee_id):
+            return False
+    return True
 
 
 # --- Batch creation ------------------------------------------------------------------

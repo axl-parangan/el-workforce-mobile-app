@@ -2,7 +2,7 @@ import { ListRow } from '@/components/ui';
 import { formatDateTime } from '@/lib/company-time';
 import type { PendingEvent } from '@/offline/queue/pending-events';
 
-import { punchPayloadSchema } from '../punch-events';
+import { LUNCH_LABELS, punchPayloadSchema } from '../punch-events';
 
 /** One punch as recorded on this phone, with where it stands. */
 export function describeDeviceEvent(
@@ -13,9 +13,16 @@ export function describeDeviceEvent(
   if (!parsed.success) return { title: 'Unreadable punch', subtitle: event.lastError ?? '' };
   const payload = parsed.data;
   const action = payload.action_type === 'clock_in' ? 'Clock in' : 'Clock out';
-  const group = payload.employee_ids
-    ? `Group ${action.toLowerCase()} (${payload.employee_ids.length})`
-    : action;
+  const finish = payload.finish_workday;
+  const finishText = !finish
+    ? ''
+    : 'lunch' in finish
+      ? `, finish workday (${LUNCH_LABELS[finish.lunch].toLowerCase()})`
+      : ', finish workday';
+  const group =
+    (payload.employee_ids
+      ? `Group ${action.toLowerCase()} (${payload.employee_ids.length})`
+      : action) + finishText;
   const title = `${group} · ${jobLabel(payload.job_id)} · ${formatDateTime(payload.captured_at)}`;
 
   let subtitle: string;

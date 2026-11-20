@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { describeError } from '@/api/error-messages';
 import { CacheStatus } from '@/components/cache-status';
-import { Body, Button, Card, QueryState, Screen, Segmented } from '@/components/ui';
+import { Body, Button, ListCard, QueryState, Screen, Segmented } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useRolePath } from '@/features/auth/capabilities';
 import { useAssignedJobs } from '@/features/jobs/hooks';
@@ -53,7 +53,7 @@ function Sessions() {
         emptyText="No attendance recorded yet."
       />
       {sessions.length ? (
-        <Card>
+        <ListCard>
           {sessions.map((session) => (
             <SessionRow
               key={session.id}
@@ -61,7 +61,7 @@ function Sessions() {
               onPress={() => router.push(to(`/history/${session.id}`))}
             />
           ))}
-        </Card>
+        </ListCard>
       ) : null}
       {query.data?.data.next ? (
         <Button label="Older" variant="secondary" onPress={() => setPage((p) => p + 1)} />
@@ -89,11 +89,11 @@ function DeviceEvents() {
         emptyText="No punches recorded on this phone with your account."
       />
       {events.length ? (
-        <Card>
+        <ListCard>
           {events.map((event) => (
             <DeviceEventRow key={event.id} event={event} jobLabel={jobLabel} />
           ))}
-        </Card>
+        </ListCard>
       ) : null}
     </>
   );

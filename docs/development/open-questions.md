@@ -135,6 +135,40 @@ All confirmed as future work; nothing implemented yet.
 | MB3 | **Crew status after an offline group punch.** The LeadHand's cached roster does not reflect queued group punches until they sync. | The result message says so; the roster refreshes after sync. |
 | MB4 | **Offline access to another account's cached data.** Cached reference data is cleared at sign-out, so a user who signs in must be online. | Sign-in always needs the server. |
 
+## Job visibility and creation changes (2026-11-21)
+
+| # | Decision |
+| --- | --- |
+| F1 | LeadHands see every job (`jobs.view_any`) and may join one as ordinary crew (`assignments.self_assign`, `POST jobs/{id}/assignments/self/`). Joining never designates them or moves their crew, so it grants no management. Online only in the app. |
+| F2 | Employees may create jobs (`jobs.create`) with the LeadHand field set (number, name, address, dates). They are not designated or assigned, see the job through `Job.created_by`, and cannot edit it. No schema change. |
+
+### Raised by F1/F2 (open)
+
+| # | Question | Current behaviour |
+| --- | --- | --- |
+| F-a | Status of an Employee-created job | The model default (`active`), as for LeadHand creators. It accepts clock-ins once someone is assigned. |
+| F-b | A self-assigning LeadHand who is already the job's designated LeadHand (only possible through the superuser admin, J2) | Joining makes them manage it, by the designated-and-assigned rule |
+| F-c | Bringing the LeadHand's crew when joining | Not implemented; the response shape allows it later |
+
+## Finished workday and lunch (approved 2026-11-21)
+
+| # | Decision |
+| --- | --- |
+| W1 | New table `WorkdayClosure(employee, work_date, lunch, final_item, created_at)`, unique per employee and work date (migration `timekeeping/0004`). Existing tables unchanged. |
+| W2 | `payable = elapsed − min(1 h, elapsed) + (1 h if paid)`, once per workday; no closure → elapsed, no deduction; no minimum day length |
+| W3 | Employees finish their own day; LeadHands (managed jobs) and Managers/Admins finish others' days through group clock-out, with one lunch choice per employee |
+| W4 | Clock-in at or after the finish time on that work date → `workday_finished`; earlier late punches still processed; no automatic reopening |
+| W5 | A pure calculation function only; no payroll-run generation or per-day payroll storage yet |
+
+### Raised by the workday feature (open)
+
+| # | Question | Current behaviour |
+| --- | --- | --- |
+| W-a | **Correcting a finished workday** (wrong lunch, finished too early) | Not possible. Needs the future Manager/Admin correction workflow with a reason and audit trail. |
+| W-b | **Paid lunch on a day shorter than one hour** | The approved formula gives 1 payable hour (the fixed credit) |
+| W-c | **Where the daily deduction and credit are stored in payroll** | Decided with payroll-run generation |
+| W-d | **Retry of a rejected finishing clock-out with a different lunch** | Replays the rejection; the intent of rejected items is not stored |
+
 ## Resolved
 
 | Topic | Decision | Recorded in |

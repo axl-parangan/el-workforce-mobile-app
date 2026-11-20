@@ -57,14 +57,15 @@ The map:
 | `attendance.record_crew` | | ✓ | | |
 | `attendance.view_crew` | | ✓ | | |
 | `jobs.lead` (may be a job's `lead_hand`) | | ✓ | | |
-| `jobs.create` | | ✓ | ✓ | ✓ |
+| `jobs.create` (Employees: not designated or assigned; 2026-11-21) | ✓ | ✓ | ✓ | ✓ |
 | `jobs.edit_managed` (jobs they manage; name, address, dates only) | | ✓ | | |
 | `assignments.view_crew` (assignments on jobs they manage) | | ✓ | | |
+| `assignments.self_assign` (join a job as ordinary crew; 2026-11-21) | | ✓ | | |
 | `attendance.record_any` | | | ✓ | ✓ |
 | `attendance.view_any` | | | ✓ | ✓ |
 | `attendance.review` | | | ✓ | ✓ |
 | `jobs.edit_any` (any job, all fields) | | | ✓ | ✓ |
-| `jobs.view_any` | | | ✓ | ✓ |
+| `jobs.view_any` (LeadHands from 2026-11-21) | | ✓ | ✓ | ✓ |
 | `assignments.manage` | | | ✓ | ✓ |
 | `employees.view_any` (employee list without pay, for pickers) | | | ✓ | ✓ |
 | `accounts.manage_staff` (LeadHand and Employee accounts) | | | ✓ | ✓ |

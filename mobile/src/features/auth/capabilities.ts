@@ -10,17 +10,21 @@ import type { CurrentUser, Role } from './schemas';
  */
 export const Capability = {
   attendanceRecordSelf: 'attendance.record_self',
+  attendanceViewOwn: 'attendance.view_own',
   attendanceRecordCrew: 'attendance.record_crew',
   attendanceRecordAny: 'attendance.record_any',
   attendanceViewCrew: 'attendance.view_crew',
   attendanceViewAny: 'attendance.view_any',
   attendanceReview: 'attendance.review',
+  jobsViewAssigned: 'jobs.view_assigned',
   jobsViewAny: 'jobs.view_any',
   jobsCreate: 'jobs.create',
+  jobsLead: 'jobs.lead',
   jobsEditAny: 'jobs.edit_any',
   jobsEditManaged: 'jobs.edit_managed',
   assignmentsManage: 'assignments.manage',
   assignmentsViewCrew: 'assignments.view_crew',
+  assignmentsSelfAssign: 'assignments.self_assign',
   employeesViewAny: 'employees.view_any',
 } as const;
 export type CapabilityName = (typeof Capability)[keyof typeof Capability];

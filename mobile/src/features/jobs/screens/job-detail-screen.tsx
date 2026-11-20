@@ -1,12 +1,16 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 
 import { describeError } from '@/api/error-messages';
 import { CacheStatus } from '@/components/cache-status';
-import { Body, Button, Card, Heading, QueryState, Screen } from '@/components/ui';
+import { Banner, Body, Button, Card, Heading, QueryState, Screen } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useRolePath } from '@/features/auth/capabilities';
+import { useNetworkStatus } from '@/hooks/use-network-status';
 
-import { useAssignedJobs, useJob } from '../hooks';
+import { selfAssign } from '../api';
+import { jobKeys, useAssignedJobs, useJob } from '../hooks';
 import { jobPermissions } from '../permissions';
 import { JOB_STATUS_LABELS, type Job } from '../schemas';
 
@@ -64,6 +68,11 @@ function JobDetails({ job }: { job: Job }) {
           <Body>You lead this job.</Body>
         ) : job.viewer.my_assignment_id ? (
           <Body>You are assigned to this job.</Body>
+        ) : job.created_by?.id === user?.id ? (
+          <Body muted>
+            You created this job but are not assigned to it. A Manager designates the LeadHand and
+            assigns the crew.
+          </Body>
         ) : (
           <Body muted>You are not assigned to this job.</Body>
         )}
@@ -72,6 +81,7 @@ function JobDetails({ job }: { job: Job }) {
         ) : null}
       </Card>
 
+      {allowed.canSelfAssign ? <SelfAssign job={job} /> : null}
       {allowed.canRecordCrew ? (
         <Button
           label="Crew and group clock"
@@ -116,5 +126,59 @@ function JobDetails({ job }: { job: Job }) {
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * A LeadHand joins the job as an ordinary crew member. Online only, and never
+ * optimistic: the job shows as assigned only after the server accepts it.
+ */
+function SelfAssign({ job }: { job: Job }) {
+  const queryClient = useQueryClient();
+  const { isOnline } = useNetworkStatus();
+  const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const mutation = useMutation({
+    mutationFn: () => selfAssign(job.id),
+    onMutate: () => setMessage(null),
+    onSuccess: async ({ results }) => {
+      const [result] = results;
+      setMessage(
+        result?.status === 'assigned'
+          ? {
+              tone: 'success',
+              text: `You joined ${job.job_number} as a crew member. You can now clock in here.`,
+            }
+          : { tone: 'danger', text: result?.message ?? 'You were not assigned.' },
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: jobKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['assignments'] }),
+      ]);
+    },
+    onError: (error) => setMessage({ tone: 'danger', text: describeError(error) }),
+  });
+  const offline = isOnline === false;
+
+  return (
+    <Card>
+      <Heading>Join this job</Heading>
+      <Body muted>
+        You are added as a crew member only. Your crew is not moved, and you do not become the
+        LeadHand of this job.
+      </Body>
+      {message ? (
+        <Banner tone={message.tone} testID="self-assign-result">
+          {message.text}
+        </Banner>
+      ) : null}
+      {offline ? <Body muted>Joining a job needs an internet connection.</Body> : null}
+      <Button
+        label="Assign myself to this job"
+        testID="self-assign"
+        busy={mutation.isPending}
+        disabled={offline}
+        onPress={() => mutation.mutate()}
+      />
+    </Card>
   );
 }

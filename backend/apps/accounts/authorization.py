@@ -31,6 +31,9 @@ class Capability(StrEnum):
     # Future correction workflow: an employee asks a Manager/Admin to fix a punch.
     ATTENDANCE_REQUEST_CORRECTION = "attendance.request_correction"
     JOBS_VIEW_ASSIGNED = "jobs.view_assigned"
+    # Create a job. An Employee creator is neither designated nor assigned; a
+    # LeadHand creator leads it (Q1). Fields are limited by apps/jobs/services/jobs.py.
+    JOBS_CREATE = "jobs.create"
 
     # --- Crew: limited to jobs the user manages as LeadHand -------------------------
     ATTENDANCE_RECORD_CREW = "attendance.record_crew"
@@ -41,14 +44,17 @@ class Capability(StrEnum):
     JOBS_EDIT_MANAGED = "jobs.edit_managed"
     # See assignments (crew and history) on the jobs they manage.
     ASSIGNMENTS_VIEW_CREW = "assignments.view_crew"
+    # Join any assignable job as an ordinary crew member (themselves only).
+    # Grants no management of that job: see apps/jobs/selectors/scope.py.
+    ASSIGNMENTS_SELF_ASSIGN = "assignments.self_assign"
 
     # --- Company-wide operations --------------------------------------------------------
     ATTENDANCE_RECORD_ANY = "attendance.record_any"
     ATTENDANCE_VIEW_ANY = "attendance.view_any"
     ATTENDANCE_REVIEW = "attendance.review"
-    JOBS_CREATE = "jobs.create"
     # Edit any job, all fields.
     JOBS_EDIT_ANY = "jobs.edit_any"
+    # See every job (also granted to LeadHands, so they can find jobs to join).
     JOBS_VIEW_ANY = "jobs.view_any"
     ASSIGNMENTS_MANAGE = "assignments.manage"
     # List employees (no pay data), e.g. to assign them or designate LeadHands.
@@ -65,6 +71,7 @@ _EMPLOYEE = frozenset(
         Capability.ATTENDANCE_VIEW_OWN,
         Capability.ATTENDANCE_REQUEST_CORRECTION,
         Capability.JOBS_VIEW_ASSIGNED,
+        Capability.JOBS_CREATE,
     }
 )
 
@@ -73,9 +80,10 @@ _LEADHAND = _EMPLOYEE | {
     Capability.ATTENDANCE_RECORD_CREW,
     Capability.ATTENDANCE_VIEW_CREW,
     Capability.JOBS_LEAD,
-    Capability.JOBS_CREATE,
     Capability.JOBS_EDIT_MANAGED,
+    Capability.JOBS_VIEW_ANY,
     Capability.ASSIGNMENTS_VIEW_CREW,
+    Capability.ASSIGNMENTS_SELF_ASSIGN,
 }
 
 # Manager: company-wide operations. Still an employee who clocks in themselves.
@@ -83,7 +91,6 @@ _MANAGER = _EMPLOYEE | {
     Capability.ATTENDANCE_RECORD_ANY,
     Capability.ATTENDANCE_VIEW_ANY,
     Capability.ATTENDANCE_REVIEW,
-    Capability.JOBS_CREATE,
     Capability.JOBS_EDIT_ANY,
     Capability.JOBS_VIEW_ANY,
     Capability.ASSIGNMENTS_MANAGE,

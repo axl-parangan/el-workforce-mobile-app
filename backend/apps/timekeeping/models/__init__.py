@@ -12,6 +12,7 @@ from .choices import (
     SessionStatus,
 )
 from .sessions import TimePunch, WorkSession, WorkSessionReview
+from .workdays import LunchType, WorkdayClosure
 
 __all__ = [
     "ACCEPTED_RESULT_CODES",
@@ -21,6 +22,7 @@ __all__ = [
     "BatchSource",
     "ItemResultCode",
     "LocationStatus",
+    "LunchType",
     "PunchType",
     "ReviewDecision",
     "ReviewStatus",
@@ -29,4 +31,5 @@ __all__ = [
     "TimePunch",
     "WorkSession",
     "WorkSessionReview",
+    "WorkdayClosure",
 ]

@@ -7,7 +7,8 @@ import { useAuth } from '@/features/auth/auth-provider';
 export default function RootLayout() {
   return (
     <AppProviders>
-      <StatusBar style="dark" />
+      {/* Light text on the blue brand and section headers. */}
+      <StatusBar style="light" />
       <RootNavigator />
     </AppProviders>
   );

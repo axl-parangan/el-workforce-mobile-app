@@ -9,6 +9,7 @@ import {
   Body,
   Button,
   Card,
+  ListCard,
   Heading,
   ListRow,
   QueryState,
@@ -124,7 +125,7 @@ function Assignments({ jobId, manage }: { jobId: number; manage: boolean }) {
         emptyText={status === 'active' ? 'No one is assigned.' : 'No assignments yet.'}
       />
       {assignments.length ? (
-        <Card>
+        <ListCard>
           {assignments.map((assignment) => (
             <AssignmentItem
               key={assignment.id}
@@ -135,7 +136,7 @@ function Assignments({ jobId, manage }: { jobId: number; manage: boolean }) {
               onChanged={refresh}
             />
           ))}
-        </Card>
+        </ListCard>
       ) : null}
     </Screen>
   );

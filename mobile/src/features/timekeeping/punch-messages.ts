@@ -1,5 +1,6 @@
 import { formatTime } from '@/lib/company-time';
 
+import { finishLunchFor, LUNCH_LABELS } from './punch-events';
 import type { PunchOutcome } from './punch-service';
 
 export type Notice = {
@@ -17,11 +18,13 @@ export function noticeForPunch(outcome: PunchOutcome, label: Label): Notice {
   const job = label(outcome.payload.job_id);
   const at = formatTime(outcome.payload.captured_at);
   const verb = outcome.payload.action_type === 'clock_in' ? 'Clocked in to' : 'Clocked out of';
+  const lunch = finishLunchFor(outcome.payload, null);
+  const finished = lunch ? ` and finished your workday (${LUNCH_LABELS[lunch].toLowerCase()})` : '';
   switch (outcome.kind) {
     case 'accepted':
-      return { tone: 'success', text: `${verb} ${job} at ${at}.` };
+      return { tone: 'success', text: `${verb} ${job} at ${at}${finished}.` };
     case 'queued':
-      return { tone: 'info', text: `${verb} ${job} at ${at}. ${QUEUED}` };
+      return { tone: 'info', text: `${verb} ${job} at ${at}${finished}. ${QUEUED}` };
     case 'rejected':
       return { tone: 'danger', text: `Not recorded: ${outcome.message}` };
   }

@@ -186,7 +186,8 @@ make mobile-test              # Jest: unit, screen and SQLite outbox tests
 
 Mobile tests that talk to a running backend are skipped unless
 `LIVE_API_URL` is set, e.g. `LIVE_API_URL=http://localhost:8000/api/v1 npx
-jest live` from `mobile/`. They use the demo accounts listed in
+jest --runInBand live` from `mobile/`. Run them in band: they share the demo
+accounts, so parallel files can interfere. They use the demo accounts listed in
 `docs/development/mobile-qa-checklist.md`.
 
 CI (`.github/workflows/ci.yml`) runs the same checks on every push and pull

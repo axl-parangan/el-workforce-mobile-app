@@ -1,15 +1,23 @@
-import { Tabs } from 'expo-router';
+import { Stack } from 'expo-router';
 
-import { tabScreenOptions } from '@/components/navigation';
+import { screen, stackScreenOptions } from '@/components/navigation';
 
-/** Employee home. Each tab with sub-pages owns a stack and its headers. */
-export default function WorkerTabsLayout() {
+/** Employee home: the dashboard, with each section pushed on a native stack. */
+export default function WorkerLayout() {
   return (
-    <Tabs screenOptions={tabScreenOptions}>
-      <Tabs.Screen name="index" options={{ title: 'Time', headerShown: true }} />
-      <Tabs.Screen name="jobs" options={{ title: 'Jobs', headerShown: false }} />
-      <Tabs.Screen name="history" options={{ title: 'History', headerShown: false }} />
-      <Tabs.Screen name="account" options={{ title: 'Account', headerShown: true }} />
-    </Tabs>
+    <Stack screenOptions={stackScreenOptions}>
+      <Stack.Screen name="index" options={{ headerShown: false, title: 'Home' }} />
+      <Stack.Screen name="time" options={screen('Time Log', 'Track shifts and hours on site.')} />
+      <Stack.Screen
+        name="payroll"
+        options={screen('Payroll', 'Pay periods, gross and net at a glance.')}
+      />
+      <Stack.Screen
+        name="account"
+        options={screen('My Account', 'Profile, sync status and sign-out.')}
+      />
+      <Stack.Screen name="jobs" options={{ headerShown: false }} />
+      <Stack.Screen name="history" options={{ headerShown: false }} />
+    </Stack>
   );
 }

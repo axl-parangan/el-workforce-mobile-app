@@ -1,7 +1,8 @@
 /**
- * Minimal shared UI building blocks (React Native primitives only, no UI library).
+ * Shared UI building blocks (React Native primitives only, no UI library),
+ * styled with the EL WorkForce design tokens (src/theme/tokens.ts).
  */
-import type { ReactNode } from 'react';
+import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -15,21 +16,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-export const colors = {
-  text: '#1b1b1f',
-  muted: '#5f6368',
-  border: '#d9dce1',
-  background: '#f6f7f9',
-  card: '#ffffff',
-  primary: '#1f5fbf',
-  danger: '#b3261e',
-  warning: '#8a5a00',
-  warningBg: '#fff4d6',
-  infoBg: '#e8f0fe',
-  dangerBg: '#fdecea',
-  success: '#1e7a3c',
-  successBg: '#e6f4ea',
-};
+import { avatarColors, colors, palette, radii, shadows, spacing, typography } from '@/theme/tokens';
+
+import { Icon } from './icon';
+
+export { colors };
 
 export function Screen({
   title,
@@ -55,7 +46,11 @@ export function Screen({
         keyboardShouldPersistTaps="handled"
         refreshControl={
           onRefresh ? (
-            <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} />
+            <RefreshControl
+              refreshing={Boolean(refreshing)}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+            />
           ) : undefined
         }
       >
@@ -66,16 +61,58 @@ export function Screen({
   );
 }
 
-export function Card({ children }: { children: ReactNode }) {
-  return <View style={styles.card}>{children}</View>;
+/** White rounded content card. */
+export function Card({ children, testID }: { children: ReactNode; testID?: string }) {
+  return (
+    <View testID={testID} style={styles.card}>
+      {children}
+    </View>
+  );
+}
+
+/** A card of rows separated by hairlines (rows supply their own padding). */
+export function ListCard({ children, testID }: { children: ReactNode; testID?: string }) {
+  const items = Children.toArray(children).filter(isValidElement);
+  if (items.length === 0) return null;
+  return (
+    <View testID={testID} style={styles.listCard}>
+      {items.map((child, index) => (
+        <Fragment key={child.key ?? index}>
+          {index > 0 ? <View style={styles.separator} /> : null}
+          {child}
+        </Fragment>
+      ))}
+    </View>
+  );
 }
 
 export function Heading({ children }: { children: ReactNode }) {
   return <Text style={styles.heading}>{children}</Text>;
 }
 
-export function Body({ children, muted }: { children: ReactNode; muted?: boolean }) {
-  return <Text style={[styles.body, muted && styles.muted]}>{children}</Text>;
+/** Uppercase section label between cards, as in the design reference. */
+export function SectionHeader({ children }: { children: ReactNode }) {
+  return (
+    <Text accessibilityRole="header" style={styles.sectionLabel}>
+      {children}
+    </Text>
+  );
+}
+
+export function Body({
+  children,
+  muted,
+  testID,
+}: {
+  children: ReactNode;
+  muted?: boolean;
+  testID?: string;
+}) {
+  return (
+    <Text testID={testID} style={[styles.body, muted && styles.muted]}>
+      {children}
+    </Text>
+  );
 }
 
 export function Button({
@@ -102,20 +139,28 @@ export function Button({
       accessibilityRole="button"
       accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(busy) }}
       testID={testID}
+      disabled={Boolean(inactive)}
       onPress={inactive ? undefined : onPress}
       style={({ pressed }) => [
         styles.button,
-        compact && styles.buttonCompact,
+        variant === 'primary' && [styles.buttonPrimary, !inactive && shadows.button],
         variant === 'secondary' && styles.buttonSecondary,
-        variant === 'danger' && styles.buttonDanger,
+        variant === 'danger' && [styles.buttonDanger, !inactive && shadows.dangerButton],
+        compact && styles.buttonCompact,
         inactive && styles.buttonDisabled,
         pressed && !inactive && styles.buttonPressed,
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={variant === 'secondary' ? colors.primary : '#fff'} />
+        <ActivityIndicator color={variant === 'secondary' ? colors.primary : colors.onPrimary} />
       ) : (
-        <Text style={[styles.buttonText, variant === 'secondary' && styles.buttonTextSecondary]}>
+        <Text
+          style={[
+            styles.buttonText,
+            compact && styles.buttonTextCompact,
+            variant === 'secondary' && styles.buttonTextSecondary,
+          ]}
+        >
           {label}
         </Text>
       )}
@@ -133,7 +178,7 @@ export function TextField({
       <Text style={styles.label}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={colors.faint}
         style={[styles.input, error ? styles.inputError : null]}
         {...props}
       />
@@ -142,24 +187,78 @@ export function TextField({
   );
 }
 
+type Tone = 'info' | 'warning' | 'danger' | 'success';
+
+const TONES: Record<Tone | 'neutral', { bg: string; fg: string }> = {
+  info: { bg: colors.infoBg, fg: colors.primary },
+  warning: { bg: colors.warningBg, fg: colors.warning },
+  danger: { bg: colors.dangerBg, fg: colors.danger },
+  success: { bg: colors.successBg, fg: colors.success },
+  neutral: { bg: palette.tint, fg: colors.muted },
+};
+
 export function Banner({
   tone = 'info',
   children,
   testID,
 }: {
-  tone?: 'info' | 'warning' | 'danger' | 'success';
+  tone?: Tone;
   children: ReactNode;
   testID?: string;
 }) {
-  const background = {
-    info: colors.infoBg,
-    warning: colors.warningBg,
-    danger: colors.dangerBg,
-    success: colors.successBg,
-  }[tone];
   return (
-    <View testID={testID} style={[styles.banner, { backgroundColor: background }]}>
+    <View
+      testID={testID}
+      style={[styles.banner, { backgroundColor: TONES[tone].bg, borderLeftColor: TONES[tone].fg }]}
+    >
       <Text style={styles.body}>{children}</Text>
+    </View>
+  );
+}
+
+/** Small rounded status pill (e.g. Assigned, Needs review, Coming soon). */
+export function StatusBadge({
+  label,
+  tone = 'neutral',
+  testID,
+}: {
+  label: string;
+  tone?: Tone | 'neutral';
+  testID?: string;
+}) {
+  return (
+    <Text
+      testID={testID}
+      style={[styles.pill, { backgroundColor: TONES[tone].bg, color: TONES[tone].fg }]}
+    >
+      {label}
+    </Text>
+  );
+}
+
+/** Green when on, grey when off (on site / clocked in). */
+export function StatusDot({ on, label }: { on: boolean; label: string }) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={label}
+      style={[styles.dot, { backgroundColor: on ? palette.greenDot : palette.offDot }]}
+    />
+  );
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts.length > 1 ? [parts[0]![0], parts[parts.length - 1]![0]] : [name[0]];
+  return letters.join('').toUpperCase();
+}
+
+export function Avatar({ name }: { name: string }) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return (
+    <View style={[styles.avatar, { backgroundColor: avatarColors[hash % avatarColors.length] }]}>
+      <Text style={styles.avatarText}>{initials(name)}</Text>
     </View>
   );
 }
@@ -167,30 +266,104 @@ export function Banner({
 export function ListRow({
   title,
   subtitle,
+  left,
   right,
   onPress,
   testID,
+  chevron,
 }: {
   title: string;
   subtitle?: string;
+  left?: ReactNode;
   right?: ReactNode;
   onPress?: () => void;
   testID?: string;
+  /** Show a chevron (defaults to true for pressable rows without a right element). */
+  chevron?: boolean;
 }) {
+  const showChevron = chevron ?? (Boolean(onPress) && !right);
   const content = (
     <View style={styles.row}>
+      {left}
       <View style={styles.rowText}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        {subtitle ? <Text style={styles.muted}>{subtitle}</Text> : null}
+        <Text style={styles.rowTitle} numberOfLines={2}>
+          {title}
+        </Text>
+        {subtitle ? <Text style={styles.rowSub}>{subtitle}</Text> : null}
       </View>
       {right}
+      {showChevron ? <Icon name="chevron-right" size={18} color={palette.chevron} /> : null}
     </View>
   );
   if (!onPress) return <View testID={testID}>{content}</View>;
   return (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress}>
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => pressed && styles.rowPressed}
+    >
       {content}
     </Pressable>
+  );
+}
+
+/** A label and value on one line inside a card (e.g. "Total hours logged  38.0 h"). */
+export function KeyValue({
+  label,
+  value,
+  testID,
+}: {
+  label: string;
+  value: string;
+  testID?: string;
+}) {
+  return (
+    <View style={styles.keyValue}>
+      <Text style={styles.muted}>{label}</Text>
+      <Text testID={testID} style={styles.bigValue}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+/** A statistic tile; ``value`` null renders an explicit "not available" dash. */
+export function StatCard({
+  value,
+  label,
+  testID,
+}: {
+  value: string | number | null;
+  label: string;
+  testID?: string;
+}) {
+  return (
+    <View style={styles.stat} testID={testID}>
+      <Text style={styles.statValue}>{value ?? '—'}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+export function StatRow({ children }: { children: ReactNode }) {
+  return <View style={styles.statRow}>{children}</View>;
+}
+
+export function EmptyState({
+  title,
+  message,
+  testID,
+}: {
+  title: string;
+  message?: string;
+  testID?: string;
+}) {
+  return (
+    <View style={styles.empty} testID={testID}>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {message ? <Text style={styles.emptyText}>{message}</Text> : null}
+    </View>
   );
 }
 
@@ -205,19 +378,22 @@ export function Segmented<T extends string>({
 }) {
   return (
     <View style={styles.segmented}>
-      {options.map((option) => (
-        <Pressable
-          key={option.value}
-          accessibilityRole="button"
-          accessibilityState={{ selected: option.value === value }}
-          onPress={() => onChange(option.value)}
-          style={[styles.segment, option.value === value && styles.segmentActive]}
-        >
-          <Text style={option.value === value ? styles.segmentTextActive : styles.body}>
-            {option.label}
-          </Text>
-        </Pressable>
-      ))}
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(option.value)}
+            style={[styles.segment, selected && styles.segmentActive]}
+          >
+            <Text style={selected ? styles.segmentTextActive : styles.segmentText}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -233,78 +409,137 @@ export function QueryState({
   empty?: boolean;
   emptyText?: string;
 }) {
-  if (isLoading) return <ActivityIndicator style={styles.spinner} />;
+  if (isLoading) return <ActivityIndicator style={styles.spinner} color={colors.primary} />;
   if (error) return <Banner tone="danger">{error}</Banner>;
   if (empty) return <Body muted>{emptyText}</Body>;
   return null;
 }
 
+const cardBase = {
+  backgroundColor: colors.card,
+  borderRadius: radii.xl,
+  borderWidth: 1,
+  borderColor: colors.border,
+  ...shadows.card,
+};
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, gap: 12, paddingBottom: 48 },
-  title: { fontSize: 26, fontWeight: '700', color: colors.text },
-  heading: { fontSize: 18, fontWeight: '600', color: colors.text },
-  body: { fontSize: 15, color: colors.text },
-  muted: { color: colors.muted, fontSize: 14 },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    padding: 16,
-    gap: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
+  content: { padding: spacing.xl, paddingTop: 18, gap: spacing.md, paddingBottom: 44 },
+  title: { ...typography.title, color: colors.text },
+  heading: { ...typography.heading, color: colors.text },
+  sectionLabel: { ...typography.label, color: colors.faint, marginTop: spacing.sm, marginLeft: 2 },
+  body: { ...typography.body, color: colors.text },
+  muted: { color: colors.muted, fontSize: 13.5 },
+  card: { ...cardBase, padding: spacing.lg, gap: spacing.sm },
+  listCard: { ...cardBase, overflow: 'hidden' },
+  separator: { height: 1, backgroundColor: colors.border },
   button: {
-    backgroundColor: colors.primary,
-    borderRadius: 10,
-    paddingVertical: 14,
+    borderRadius: radii.lg,
+    minHeight: 48,
+    paddingHorizontal: 22,
     alignItems: 'center',
+    justifyContent: 'center',
   },
+  buttonPrimary: { backgroundColor: colors.primary },
   buttonSecondary: {
-    backgroundColor: 'transparent',
+    backgroundColor: palette.tint,
     borderWidth: 1,
-    borderColor: colors.primary,
+    borderColor: '#D3E1F8',
   },
-  buttonCompact: { paddingVertical: 8, paddingHorizontal: 14 },
   buttonDanger: { backgroundColor: colors.danger },
-  buttonDisabled: { opacity: 0.5 },
-  buttonPressed: { opacity: 0.8 },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  buttonCompact: { minHeight: 36, paddingHorizontal: 14, borderRadius: 10 },
+  buttonDisabled: { opacity: 0.45 },
+  buttonPressed: { transform: [{ scale: 0.97 }] },
+  buttonText: { color: colors.onPrimary, fontSize: 15, fontWeight: '700' },
+  buttonTextCompact: { fontSize: 14 },
   buttonTextSecondary: { color: colors.primary },
-  field: { gap: 4 },
-  label: { fontSize: 14, color: colors.muted },
+  field: { gap: spacing.xs },
+  label: { ...typography.small, color: colors.muted },
   input: {
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     fontSize: 16,
     color: colors.text,
   },
   inputError: { borderColor: colors.danger },
   errorText: { color: colors.danger, fontSize: 13 },
-  banner: { borderRadius: 10, padding: 12 },
+  banner: { borderRadius: radii.lg, padding: 14, borderLeftWidth: 4 },
+  pill: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    overflow: 'hidden',
+    letterSpacing: 0.2,
+  },
+  dot: { width: 9, height: 9, borderRadius: 5 },
+  avatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: colors.onPrimary, fontSize: 14, fontWeight: '700' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    gap: 8,
+    gap: spacing.md,
+    paddingVertical: 13,
+    paddingHorizontal: spacing.lg,
+    minHeight: 56,
   },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: { fontSize: 16, color: colors.text },
+  rowPressed: { backgroundColor: palette.tint },
+  rowText: { flex: 1, gap: 1 },
+  rowTitle: { ...typography.rowTitle, color: colors.text },
+  rowSub: { ...typography.caption, color: colors.muted },
+  keyValue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  bigValue: { ...typography.value, fontSize: 17, color: colors.text },
+  statRow: { flexDirection: 'row', gap: 10 },
+  stat: {
+    ...cardBase,
+    flex: 1,
+    borderRadius: 16,
+    padding: 14,
+    alignItems: 'center',
+  },
+  statValue: { ...typography.stat, color: colors.text },
+  statLabel: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: colors.muted,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  empty: {
+    ...cardBase,
+    padding: spacing.xxl,
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  emptyTitle: { ...typography.heading, color: colors.text, textAlign: 'center' },
+  emptyText: { ...typography.small, color: colors.muted, textAlign: 'center' },
   segmented: {
     flexDirection: 'row',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
+    borderRadius: radii.md,
+    backgroundColor: '#DFE4EB',
+    padding: 3,
+    gap: 3,
   },
-  segment: { flex: 1, paddingVertical: 8, alignItems: 'center', backgroundColor: colors.card },
-  segmentActive: { backgroundColor: colors.primary },
-  segmentTextActive: { color: '#fff', fontSize: 15 },
-  spinner: { marginVertical: 24 },
+  segment: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 10 },
+  segmentActive: { backgroundColor: colors.card, ...shadows.card },
+  segmentText: { fontSize: 14, color: colors.muted, fontWeight: '600' },
+  segmentTextActive: { fontSize: 14, color: colors.primary, fontWeight: '700' },
+  spinner: { marginVertical: spacing.xxl },
 });

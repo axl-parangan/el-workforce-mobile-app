@@ -7,15 +7,17 @@ const EMPLOYEE = [
   'attendance.request_correction',
   'attendance.view_own',
   'jobs.view_assigned',
+  'jobs.create',
 ];
 const LEADHAND = [
   ...EMPLOYEE,
+  'assignments.self_assign',
   'assignments.view_crew',
   'attendance.record_crew',
   'attendance.view_crew',
-  'jobs.create',
   'jobs.edit_managed',
   'jobs.lead',
+  'jobs.view_any',
 ];
 const MANAGER = [
   ...EMPLOYEE,
@@ -25,7 +27,6 @@ const MANAGER = [
   'attendance.review',
   'attendance.view_any',
   'employees.view_any',
-  'jobs.create',
   'jobs.edit_any',
   'jobs.view_any',
 ];

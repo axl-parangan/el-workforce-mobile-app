@@ -48,6 +48,7 @@ erDiagram
 | WORK_SESSION | `WorkSession` | timekeeping |
 | TIME_PUNCH | `TimePunch` | timekeeping |
 | *(added 2026-11-06, Phase 1)* WORK_SESSION_REVIEW | `WorkSessionReview` | timekeeping |
+| *(added 2026-11-21, approved)* WORKDAY_CLOSURE | `WorkdayClosure` | timekeeping |
 | PAYROLL_RUN | `PayrollRun` | payroll |
 | PAYROLL_LINE | `PayrollLine` | payroll |
 | JOB_NOTE | `JobNote` | team_notes |
@@ -100,6 +101,7 @@ Each addition is backed by an earlier accepted decision.
 | JobNote | Content is not empty; `deleted_at` and `deleted_by` set together |
 | CompanySettings | Exactly one row (`id = 1`) |
 | WorkSessionReview | The reason must not be blank. Rows are append-only: model `save()` and `delete()` refuse to change existing rows, and the admin is read-only. |
+| WorkdayClosure | One per employee and work date (`timekeeping_workday_one_closure_per_day`); `final_item` is one-to-one with the accepted clock-out item that finished the day. Lunch is required (`paid`/`unpaid`), with no default. |
 
 Every foreign key uses `PROTECT`, so attendance and payroll history can't be
 deleted from under its references. The one exception is

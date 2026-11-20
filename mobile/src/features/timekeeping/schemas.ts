@@ -14,6 +14,8 @@ export const locationResultSchema = z.object({
   distance_meters: z.string().nullable(),
 });
 
+const lunchValue = z.enum(['paid', 'unpaid']);
+
 export const itemResultSchema = z.object({
   employee: z.object({ id: z.number().int(), name: z.string() }),
   status: z.enum(['pending', 'accepted', 'rejected']),
@@ -22,6 +24,8 @@ export const itemResultSchema = z.object({
   session_id: z.number().int().nullable(),
   punch_id: z.number().int().nullable(),
   processed_at: z.string().nullable(),
+  // The workday this clock-out finished. Missing from older servers.
+  workday: z.object({ work_date: z.string(), lunch: lunchValue }).nullable().catch(null),
 });
 export type ItemResult = z.infer<typeof itemResultSchema>;
 
@@ -66,6 +70,16 @@ export const sessionSchema = z.object({
   duration_seconds: z.number().int().nullable(),
   reviewed_by: userRef,
   reviewed_at: z.string().nullable(),
+  // The finished workday this session belongs to, if any.
+  workday: z
+    .object({
+      finished: z.boolean(),
+      lunch: lunchValue,
+      finished_at: z.string().nullable(),
+      is_final_session: z.boolean(),
+    })
+    .nullable()
+    .catch(null),
 });
 export type Session = z.infer<typeof sessionSchema>;
 
@@ -86,6 +100,11 @@ export const statusSchema = z.object({
   employee: z.object({ id: z.number().int(), name: z.string() }),
   clocked_in: z.boolean(),
   open_session: sessionSchema.nullable(),
+  // Today's (company time) explicitly finished workday.
+  finished_workday: z
+    .object({ work_date: z.string(), lunch: lunchValue, finished_at: z.string() })
+    .nullable()
+    .catch(null),
 });
 export type AttendanceStatus = z.infer<typeof statusSchema>;
 

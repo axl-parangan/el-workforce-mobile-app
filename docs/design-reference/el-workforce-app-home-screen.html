@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>EL WorkForce App — Home Screen</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --page-bg: #eceef1;
+        --blue: #0b63e5;
+        --blue-deep: #084bb5;
+        --navy: #1b2a4a;
+        --ink-soft: #5b6b8c;
+        --line: #e7ecf4;
+        --tile-hover: #f2f6fd;
+        --green: #1a9e54;
+        --amber: #b97a0c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root { --page-bg: #17191d; }
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: var(--page-bg);
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+
+      /* ---------- Stage / scaler ---------- */
+      .stage { position: relative; }
+      .scaler { transform-origin: top left; }
+
+      /* ---------- Phone frame ---------- */
+      .phone {
+        width: 413px;
+        height: 872px;
+        background: #0c0d10;
+        border-radius: 58px;
+        padding: 10px;
+        box-shadow:
+          0 30px 70px rgba(15, 23, 42, 0.35),
+          0 4px 16px rgba(15, 23, 42, 0.25),
+          inset 0 0 0 2px #2a2d33;
+      }
+      .screen {
+        position: relative;
+        width: 393px;
+        height: 852px;
+        background: #fbfcfe;
+        border-radius: 48px;
+        overflow: hidden;
+      }
+
+      /* ---------- Status bar + Dynamic Island ---------- */
+      .statusbar {
+        position: absolute;
+        top: 0; left: 0; right: 0;
+        height: 54px;
+        z-index: 40;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        padding: 18px 32px 0 34px;
+        color: #fff;
+        pointer-events: none;
+      }
+      .statusbar .time { font-size: 15px; font-weight: 600; letter-spacing: 0.2px; line-height: 1; }
+      .statusbar .glyphs { display: flex; align-items: center; gap: 6px; }
+      .island {
+        position: absolute;
+        top: 11px; left: 50%;
+        transform: translateX(-50%);
+        width: 112px; height: 30px;
+        background: #000;
+        border-radius: 20px;
+        z-index: 41;
+      }
+      .island::after {
+        content: "";
+        position: absolute;
+        right: 10px; top: 50%;
+        transform: translateY(-50%);
+        width: 8px; height: 8px;
+        border-radius: 50%;
+        background: #1c2733;
+        box-shadow: inset 0 0 2px 1px #0a2a4a;
+      }
+      .home-indicator {
+        position: absolute;
+        bottom: 8px; left: 50%;
+        transform: translateX(-50%);
+        width: 134px; height: 5px;
+        border-radius: 3px;
+        background: #14181f;
+        opacity: 0.85;
+        z-index: 40;
+        pointer-events: none;
+      }
+
+      /* ---------- Views ---------- */
+      .view {
+        position: absolute;
+        inset: 0;
+        background: #fbfcfe;
+        display: flex;
+        flex-direction: column;
+        transition: transform 0.38s cubic-bezier(0.32, 0.72, 0.24, 1);
+        will-change: transform;
+      }
+      .view.home { z-index: 1; }
+      .view.detail {
+        z-index: 10;
+        display: none;
+        transform: translateX(103%);
+        box-shadow: -18px 0 40px rgba(15, 35, 80, 0.18);
+      }
+      .view.detail.shown { display: flex; }
+      .view.detail.open { transform: translateX(0); }
+      .view.home.behind { transform: translateX(-14%); }
+
+      /* ---------- Home header ---------- */
+      .home-header {
+        flex: 0 0 302px;
+        background: linear-gradient(180deg, var(--blue) 0%, var(--blue-deep) 100%);
+        padding: 106px 26px 0;
+        text-align: center;
+      }
+      .lockup { color: #fff; user-select: none; display: flex; flex-direction: column; align-items: center; }
+      .lockup .el {
+        font-size: 78px;
+        font-weight: 800;
+        line-height: 0.95;
+        letter-spacing: 1px;
+      }
+      .lockup .wf {
+        margin-top: 11px;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 7px;
+        margin-right: -7px;
+      }
+
+      /* ---------- Menu card ---------- */
+      .menu-card {
+        margin: -42px 20px 0;
+        background: #fff;
+        border-radius: 24px;
+        box-shadow: 0 14px 34px rgba(13, 42, 99, 0.14), 0 2px 6px rgba(13, 42, 99, 0.06);
+        padding: 10px;
+        position: relative;
+        z-index: 2;
+      }
+      .menu-row {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        width: 100%;
+        min-height: 68px;
+        padding: 10px 12px 10px 10px;
+        border: 0;
+        border-radius: 16px;
+        background: transparent;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      .menu-row:hover, .menu-row:active { background: var(--tile-hover); }
+      .menu-row:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+      .tile {
+        flex: 0 0 48px;
+        width: 48px; height: 48px;
+        border-radius: 12px;
+        background: linear-gradient(160deg, #1270ee 0%, var(--blue-deep) 130%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .tile svg { width: 24px; height: 24px; display: block; }
+      .menu-label { flex: 1; font-size: 17px; font-weight: 600; color: var(--navy); letter-spacing: -0.1px; }
+      .chev { flex: 0 0 auto; color: #c3ccd9; display: flex; }
+      .chev svg { width: 18px; height: 18px; display: block; }
+
+      .home-foot {
+        flex: 1;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding-bottom: 34px;
+      }
+      .home-foot p { margin: 0; font-size: 12px; color: #9aa7bd; font-weight: 500; letter-spacing: 0.2px; }
+
+      /* ---------- Detail screens ---------- */
+      .detail-header {
+        flex: 0 0 auto;
+        background: linear-gradient(180deg, var(--blue) 0%, var(--blue-deep) 100%);
+        padding: 64px 18px 20px;
+        color: #fff;
+      }
+      .detail-nav { display: flex; align-items: center; gap: 6px; }
+      .back-btn {
+        display: flex; align-items: center; justify-content: center;
+        width: 40px; height: 40px;
+        margin-left: -8px;
+        border: 0; border-radius: 50%;
+        background: transparent;
+        color: #fff;
+        cursor: pointer;
+      }
+      .back-btn:hover, .back-btn:active { background: rgba(255,255,255,0.16); }
+      .back-btn:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+      .back-btn svg { width: 24px; height: 24px; display: block; }
+      .detail-title { font-size: 24px; font-weight: 700; letter-spacing: -0.2px; }
+      .detail-sub { margin: 8px 0 0 4px; font-size: 13.5px; color: rgba(255,255,255,0.82); font-weight: 500; }
+
+      .detail-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 18px 20px 44px;
+        scrollbar-width: none;
+      }
+      .detail-body::-webkit-scrollbar { display: none; }
+
+      .card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 16px;
+        box-shadow: 0 4px 14px rgba(13, 42, 99, 0.05);
+      }
+      .card + .card, .list-card { margin-top: 14px; }
+      .card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: var(--navy); }
+      .card .muted { font-size: 13px; color: var(--ink-soft); }
+      .section-label {
+        margin: 20px 2px 8px;
+        font-size: 12px; font-weight: 700;
+        letter-spacing: 1.4px;
+        color: #8b99b5;
+        text-transform: uppercase;
+      }
+
+      /* Clock in */
+      .clock-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .clock-state { font-size: 13px; color: var(--ink-soft); font-weight: 500; }
+      .clock-state strong { display: block; font-size: 17px; color: var(--navy); font-weight: 700; margin-bottom: 2px; }
+      .clock-elapsed { font-variant-numeric: tabular-nums; }
+      .clock-btn {
+        flex: 0 0 auto;
+        border: 0; cursor: pointer;
+        font: inherit; font-size: 15px; font-weight: 700;
+        color: #fff;
+        background: var(--blue);
+        padding: 0 22px;
+        height: 48px;
+        border-radius: 14px;
+        box-shadow: 0 6px 14px rgba(11, 99, 229, 0.3);
+        transition: background 0.15s ease, transform 0.1s ease;
+      }
+      .clock-btn:active { transform: scale(0.97); }
+      .clock-btn.out { background: #d64545; box-shadow: 0 6px 14px rgba(214, 69, 69, 0.28); }
+
+      /* Lists */
+      .list-card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: 0 4px 14px rgba(13, 42, 99, 0.05);
+      }
+      .list-row {
+        display: flex; align-items: center; gap: 12px;
+        padding: 13px 16px;
+        min-height: 56px;
+      }
+      .list-row + .list-row { border-top: 1px solid var(--line); }
+      .list-main { flex: 1; min-width: 0; }
+      .list-title { font-size: 14.5px; font-weight: 600; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .list-sub { font-size: 12.5px; color: var(--ink-soft); margin-top: 1px; }
+      .list-value { font-size: 14.5px; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+      .pill {
+        flex: 0 0 auto;
+        font-size: 11.5px; font-weight: 700;
+        padding: 4px 10px;
+        border-radius: 999px;
+        letter-spacing: 0.2px;
+      }
+      .pill.paid { background: #e5f6ec; color: var(--green); }
+      .pill.pending { background: #fdf1dc; color: var(--amber); }
+
+      /* Payroll summary */
+      .pay-grid { display: flex; gap: 10px; margin-top: 12px; }
+      .pay-cell { flex: 1; background: var(--tile-hover); border-radius: 12px; padding: 12px; }
+      .pay-cell .k { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); letter-spacing: 0.4px; text-transform: uppercase; }
+      .pay-cell .v { font-size: 19px; font-weight: 800; color: var(--navy); margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+      /* Reports chart */
+      .chart {
+        display: flex; align-items: flex-end; gap: 10px;
+        height: 150px;
+        padding: 14px 4px 0;
+      }
+      .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 7px; height: 100%; justify-content: flex-end; }
+      .bar {
+        width: 100%; max-width: 34px;
+        border-radius: 7px 7px 3px 3px;
+        background: linear-gradient(180deg, #2f7df0, var(--blue-deep));
+      }
+      .bar-col .bl { font-size: 11px; font-weight: 600; color: var(--ink-soft); }
+      .bar-col .bv { font-size: 11.5px; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
+      .stat-row { display: flex; gap: 10px; margin-top: 14px; }
+      .stat-cell { flex: 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; text-align: center; box-shadow: 0 4px 14px rgba(13,42,99,0.05); }
+      .stat-cell .v { font-size: 21px; font-weight: 800; color: var(--navy); font-variant-numeric: tabular-nums; }
+      .stat-cell .k { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); margin-top: 2px; }
+
+      /* Team */
+      .avatar {
+        flex: 0 0 42px;
+        width: 42px; height: 42px;
+        border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 14px; font-weight: 700; color: #fff;
+        background: var(--blue);
+      }
+      .avatar.a2 { background: #0e8a6d; }
+      .avatar.a3 { background: #7a5af8; }
+      .avatar.a4 { background: #d97706; }
+      .avatar.a5 { background: #c2417a; }
+      .avatar.a6 { background: #0f766e; }
+      .dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: #22b573; }
+      .dot.off { background: #cbd5e4; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .view { transition: none; }
+        .menu-row, .clock-btn { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage" id="stage">
+      <div class="scaler" id="scaler">
+        <div class="phone">
+          <div class="screen" id="screen">
+
+            <!-- Status bar -->
+            <div class="statusbar" aria-hidden="true">
+              <span class="time">9:41</span>
+              <span class="glyphs">
+                <svg width="17" height="11" viewBox="0 0 17 11" fill="#fff"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>
+                <svg width="16" height="11" viewBox="0 0 16 12" fill="#fff"><path d="M8 9.6a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8Z" transform="translate(0 -1.6)"/><path d="M8 5.4c1.9 0 3.6.7 4.9 2l-1.8 1.8A4.6 4.6 0 0 0 8 8.4c-1.2 0-2.3.3-3.1.8L3.1 7.4a7.3 7.3 0 0 1 4.9-2Z" transform="translate(0 -1.6)"/><path d="M8 .8c2.9 0 5.6 1.1 7.6 3L13.8 5.6A8.2 8.2 0 0 0 8 3.6c-2.2 0-4.2.7-5.8 2L.4 3.8A10.6 10.6 0 0 1 8 .8Z" transform="translate(0 -0.4)"/></svg>
+                <svg width="27" height="12" viewBox="0 0 27 12"><rect x="0.5" y="0.5" width="22" height="11" rx="3.5" fill="none" stroke="#fff" stroke-opacity="0.5"/><rect x="2.2" y="2.2" width="16" height="7.6" rx="2" fill="#fff"/><path d="M24.8 4v4a2.2 2.2 0 0 0 0-4Z" fill="#fff" fill-opacity="0.6"/></svg>
+              </span>
+            </div>
+            <div class="island" aria-hidden="true"></div>
+
+            <!-- ============ HOME ============ -->
+            <section class="view home" id="view-home" aria-label="Home">
+              <div class="home-header">
+                <div class="lockup">
+                  <div class="el">EL</div>
+                  <div class="wf">WORKFORCE</div>
+                </div>
+              </div>
+
+              <nav class="menu-card" aria-label="Main menu">
+                <button class="menu-row" data-open="timelog">
+                  <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>
+                  <span class="menu-label">Time Log</span>
+                  <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+                </button>
+                <button class="menu-row" data-open="payroll">
+                  <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M16.5 6.5c-.8-1-2.5-1.6-4.5-1.6-2.8 0-4.7 1.3-4.7 3.3 0 4.4 9.6 2.4 9.6 6.7 0 2-2 3.2-4.9 3.2-2.1 0-3.9-.7-4.8-1.8"/></svg></span>
+                  <span class="menu-label">Payroll</span>
+                  <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+                </button>
+                <button class="menu-row" data-open="invoicing">
+                  <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></span>
+                  <span class="menu-label">Invoicing</span>
+                  <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+                </button>
+                <button class="menu-row" data-open="reports">
+                  <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M5 20v-6"/><path d="M10 20V5"/><path d="M15 20v-9"/><path d="M20 20v-13"/></svg></span>
+                  <span class="menu-label">Reports</span>
+                  <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+                </button>
+                <button class="menu-row" data-open="team">
+                  <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.8 20c.7-3.2 3.1-5 6.2-5s5.5 1.8 6.2 5"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4"/><path d="M17.8 15.3c1.9.6 3.1 2.1 3.6 4.7"/></svg></span>
+                  <span class="menu-label">Team</span>
+                  <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+                </button>
+              </nav>
+
+              <div class="home-foot"></div>
+            </section>
+
+            <!-- ============ TIME LOG ============ -->
+            <section class="view detail" id="view-timelog" aria-label="Time Log">
+              <div class="detail-header">
+                <div class="detail-nav">
+                  <button class="back-btn" data-back aria-label="Back to home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+                  <span class="detail-title">Time Log</span>
+                </div>
+                <p class="detail-sub">Track shifts and hours on site.</p>
+              </div>
+              <div class="detail-body">
+                <div class="card">
+                  <h3>Today</h3>
+                  <div class="clock-row" style="margin-top:10px;">
+                    <div class="clock-state">
+                      <strong id="clockStateLabel">Not clocked in</strong>
+                      <span id="clockStateSub">Downtown site · Shift starts 7:00 AM</span>
+                      <span class="clock-elapsed" id="clockElapsed" hidden> · <span id="clockTimer">0:00:00</span></span>
+                    </div>
+                    <button class="clock-btn" id="clockBtn">Clock In</button>
+                  </div>
+                </div>
+
+                <p class="section-label">Recent entries</p>
+                <div class="list-card" style="margin-top:0;">
+                  <div class="list-row"><div class="list-main"><div class="list-title">Friday</div><div class="list-sub">Downtown site</div></div><span class="list-value">8.0 h</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">Thursday</div><div class="list-sub">North depot</div></div><span class="list-value">7.5 h</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">Wednesday</div><div class="list-sub">Downtown site</div></div><span class="list-value">8.0 h</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">Tuesday</div><div class="list-sub">East yard</div></div><span class="list-value">6.5 h</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">Monday</div><div class="list-sub">North depot</div></div><span class="list-value">8.0 h</span></div>
+                </div>
+                <p class="section-label">This week</p>
+                <div class="card">
+                  <div class="clock-row">
+                    <span class="muted">Total hours logged</span>
+                    <span class="list-value" style="font-size:17px;">38.0 h</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- ============ PAYROLL ============ -->
+            <section class="view detail" id="view-payroll" aria-label="Payroll">
+              <div class="detail-header">
+                <div class="detail-nav">
+                  <button class="back-btn" data-back aria-label="Back to home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+                  <span class="detail-title">Payroll</span>
+                </div>
+                <p class="detail-sub">Pay periods, gross and net at a glance.</p>
+              </div>
+              <div class="detail-body">
+                <div class="card">
+                  <h3>Current period</h3>
+                  <p class="muted">Nov 3 – Nov 16 · Pays Nov 21</p>
+                  <div class="pay-grid">
+                    <div class="pay-cell"><div class="k">Hours</div><div class="v">76.5</div></div>
+                    <div class="pay-cell"><div class="k">Gross</div><div class="v">$1,912</div></div>
+                    <div class="pay-cell"><div class="k">Net</div><div class="v">$1,538</div></div>
+                  </div>
+                </div>
+
+                <p class="section-label">Recent pay periods</p>
+                <div class="list-card" style="margin-top:0;">
+                  <div class="list-row"><div class="list-main"><div class="list-title">Oct 20 – Nov 2</div><div class="list-sub">80.0 h · Paid Nov 7</div></div><span class="list-value">$1,614</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">Oct 6 – Oct 19</div><div class="list-sub">78.5 h · Paid Oct 24</div></div><span class="list-value">$1,577</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">Sep 22 – Oct 5</div><div class="list-sub">80.0 h · Paid Oct 10</div></div><span class="list-value">$1,609</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">Sep 8 – Sep 21</div><div class="list-sub">72.0 h · Paid Sep 26</div></div><span class="list-value">$1,441</span></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- ============ INVOICING ============ -->
+            <section class="view detail" id="view-invoicing" aria-label="Invoicing">
+              <div class="detail-header">
+                <div class="detail-nav">
+                  <button class="back-btn" data-back aria-label="Back to home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+                  <span class="detail-title">Invoicing</span>
+                </div>
+                <p class="detail-sub">Invoices sent and their status.</p>
+              </div>
+              <div class="detail-body">
+                <div class="list-card" style="margin-top:0;">
+                  <div class="list-row"><div class="list-main"><div class="list-title">INV-1042</div><div class="list-sub">Issued Nov 12 · Labour — Week 45</div></div><span class="list-value">$8,240</span><span class="pill pending">Pending</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">INV-1041</div><div class="list-sub">Issued Nov 5 · Labour — Week 44</div></div><span class="list-value">$7,915</span><span class="pill paid">Paid</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">INV-1040</div><div class="list-sub">Issued Oct 29 · Labour — Week 43</div></div><span class="list-value">$8,460</span><span class="pill paid">Paid</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">INV-1039</div><div class="list-sub">Issued Oct 22 · Labour — Week 42</div></div><span class="list-value">$6,730</span><span class="pill paid">Paid</span></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">INV-1038</div><div class="list-sub">Issued Oct 15 · Labour — Week 41</div></div><span class="list-value">$7,105</span><span class="pill pending">Pending</span></div>
+                </div>
+                <div class="card">
+                  <div class="clock-row">
+                    <span class="muted">Outstanding balance</span>
+                    <span class="list-value" style="font-size:17px;">$15,345</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- ============ REPORTS ============ -->
+            <section class="view detail" id="view-reports" aria-label="Reports">
+              <div class="detail-header">
+                <div class="detail-nav">
+                  <button class="back-btn" data-back aria-label="Back to home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+                  <span class="detail-title">Reports</span>
+                </div>
+                <p class="detail-sub">Hours and activity across the crew.</p>
+              </div>
+              <div class="detail-body">
+                <div class="card">
+                  <h3>Hours per week</h3>
+                  <p class="muted">Total crew hours, last 6 weeks</p>
+                  <div class="chart" role="img" aria-label="Bar chart of crew hours per week: 212, 238, 225, 254, 241, 268 hours">
+                    <div class="bar-col"><span class="bv">212</span><div class="bar" style="height:62%"></div><span class="bl">W41</span></div>
+                    <div class="bar-col"><span class="bv">238</span><div class="bar" style="height:72%"></div><span class="bl">W42</span></div>
+                    <div class="bar-col"><span class="bv">225</span><div class="bar" style="height:67%"></div><span class="bl">W43</span></div>
+                    <div class="bar-col"><span class="bv">254</span><div class="bar" style="height:79%"></div><span class="bl">W44</span></div>
+                    <div class="bar-col"><span class="bv">241</span><div class="bar" style="height:74%"></div><span class="bl">W45</span></div>
+                    <div class="bar-col"><span class="bv">268</span><div class="bar" style="height:86%"></div><span class="bl">W46</span></div>
+                  </div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-cell"><div class="v">1,438</div><div class="k">Hours · 6 weeks</div></div>
+                  <div class="stat-cell"><div class="v">14</div><div class="k">Active workers</div></div>
+                  <div class="stat-cell"><div class="v">6</div><div class="k">Active sites</div></div>
+                </div>
+                <p class="section-label">Highlights</p>
+                <div class="list-card" style="margin-top:0;">
+                  <div class="list-row"><div class="list-main"><div class="list-title">Hours up 11% vs. last period</div><div class="list-sub">Driven by two new site starts</div></div></div>
+                  <div class="list-row"><div class="list-main"><div class="list-title">Overtime: 32 h this week</div><div class="list-sub">Across 5 workers</div></div></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- ============ TEAM ============ -->
+            <section class="view detail" id="view-team" aria-label="Team">
+              <div class="detail-header">
+                <div class="detail-nav">
+                  <button class="back-btn" data-back aria-label="Back to home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+                  <span class="detail-title">Team</span>
+                </div>
+                <p class="detail-sub">Crew on the roster today.</p>
+              </div>
+              <div class="detail-body">
+                <div class="list-card" style="margin-top:0;">
+                  <div class="list-row"><span class="avatar">MT</span><div class="list-main"><div class="list-title">Marcus T.</div><div class="list-sub">Crew Lead · Downtown site</div></div><span class="dot" title="On site"></span></div>
+                  <div class="list-row"><span class="avatar a2">PS</span><div class="list-main"><div class="list-title">Priya S.</div><div class="list-sub">General Labour · North depot</div></div><span class="dot" title="On site"></span></div>
+                  <div class="list-row"><span class="avatar a3">JO</span><div class="list-main"><div class="list-title">Jordan O.</div><div class="list-sub">Equipment Operator · East yard</div></div><span class="dot" title="On site"></span></div>
+                  <div class="list-row"><span class="avatar a4">AK</span><div class="list-main"><div class="list-title">Amara K.</div><div class="list-sub">General Labour · Downtown site</div></div><span class="dot" title="On site"></span></div>
+                  <div class="list-row"><span class="avatar a5">DL</span><div class="list-main"><div class="list-title">Diego L.</div><div class="list-sub">Driver · North depot</div></div><span class="dot off" title="Off today"></span></div>
+                  <div class="list-row"><span class="avatar a6">SR</span><div class="list-main"><div class="list-title">Sofia R.</div><div class="list-sub">Site Supervisor · East yard</div></div><span class="dot" title="On site"></span></div>
+                </div>
+                <div class="card">
+                  <div class="clock-row">
+                    <span class="muted">On site now</span>
+                    <span class="list-value" style="font-size:17px;">5 of 6</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <div class="home-indicator" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Fit the 413x872 phone into the viewport, keeping proportions.
+      (function () {
+        var stage = document.getElementById('stage');
+        var scaler = document.getElementById('scaler');
+        var W = 413, H = 872;
+        function fit() {
+          var s = Math.min(1, (window.innerWidth - 16) / W, (window.innerHeight - 16) / H);
+          scaler.style.transform = 'scale(' + s + ')';
+          stage.style.width = (W * s) + 'px';
+          stage.style.height = (H * s) + 'px';
+        }
+        window.addEventListener('resize', fit);
+        fit();
+      })();
+
+      // Slide navigation between home and section screens.
+      (function () {
+        var home = document.getElementById('view-home');
+        var openView = null;
+        document.querySelectorAll('[data-open]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var view = document.getElementById('view-' + btn.getAttribute('data-open'));
+            if (!view) return;
+            openView = view;
+            home.classList.add('behind');
+            view.classList.add('shown');
+            // Force layout so the slide-in transition runs from off-screen.
+            void view.offsetWidth;
+            view.classList.add('open');
+            var body = view.querySelector('.detail-body');
+            if (body) body.scrollTop = 0;
+          });
+        });
+        document.querySelectorAll('[data-back]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var view = openView;
+            if (!view) return;
+            view.classList.remove('open');
+            home.classList.remove('behind');
+            openView = null;
+            setTimeout(function () { view.classList.remove('shown'); }, 420);
+          });
+        });
+      })();
+
+      // Clock In / Clock Out toggle with a running elapsed timer.
+      (function () {
+        var btn = document.getElementById('clockBtn');
+        var label = document.getElementById('clockStateLabel');
+        var sub = document.getElementById('clockStateSub');
+        var elapsed = document.getElementById('clockElapsed');
+        var timerEl = document.getElementById('clockTimer');
+        var start = null, tick = null;
+
+        function fmt(ms) {
+          var s = Math.floor(ms / 1000);
+          var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+          function p(n) { return (n < 10 ? '0' : '') + n; }
+          return h + ':' + p(m) + ':' + p(sec);
+        }
+        btn.addEventListener('click', function () {
+          if (start === null) {
+            start = Date.now();
+            btn.textContent = 'Clock Out';
+            btn.classList.add('out');
+            label.textContent = 'Clocked in';
+            sub.textContent = 'Downtown site · Started just now';
+            elapsed.hidden = false;
+            timerEl.textContent = '0:00:00';
+            tick = setInterval(function () { timerEl.textContent = fmt(Date.now() - start); }, 1000);
+          } else {
+            clearInterval(tick);
+            var worked = fmt(Date.now() - start);
+            start = null;
+            btn.textContent = 'Clock In';
+            btn.classList.remove('out');
+            label.textContent = 'Shift complete';
+            sub.textContent = 'Downtown site · Worked ' + worked + ' this session';
+            elapsed.hidden = true;
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

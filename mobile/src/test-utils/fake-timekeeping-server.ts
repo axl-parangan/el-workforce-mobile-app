@@ -2,10 +2,17 @@
  * An in-memory model of the timekeeping API rules the app depends on
  * (docs/api/timekeeping.md): device-time ordering with clock-outs first on
  * ties (Q13), idempotent replay by event_id, conflicts across accounts, one
- * open session per employee, and per-employee results for group punches.
+ * open session per employee, per-employee results for group punches, and
+ * finished workdays (one closure per employee and work date; no clock-in at
+ * or after the finish time).
  */
 import { ApiError, NetworkError } from '@/api/errors';
-import { compareByProcessingOrder, type PunchPayload } from '@/features/timekeeping/punch-events';
+import {
+  compareByProcessingOrder,
+  finishLunchFor,
+  type PunchPayload,
+} from '@/features/timekeeping/punch-events';
+import { workDateFor } from '@/lib/company-time';
 import type { BatchResult, ItemResult, SyncResponse } from '@/features/timekeeping/schemas';
 
 export type FakeSession = { employeeId: number; jobId: number; in: string; out: string | null };
@@ -20,6 +27,8 @@ export function createFakeServer({
   assigned?: (employeeId: number, jobId: number) => boolean;
 } = {}) {
   const sessions: FakeSession[] = [];
+  /** `${employeeId}|${workDate}` → the finished workday. */
+  const closures = new Map<string, { lunch: string; at: string; eventId: string }>();
   const stored = new Map<string, Stored>();
   let nextId = 1;
   /** Requests received, with the account whose token was used. */
@@ -27,10 +36,11 @@ export function createFakeServer({
   let online = true;
   let loseNextResponse = false;
 
-  function itemFor(employeeId: number, payload: PunchPayload): ItemResult {
+  function itemFor(employeeId: number, payload: PunchPayload, selfPunch: boolean): ItemResult {
     const base = {
       employee: { id: employeeId, name: `Employee ${employeeId}` },
       processed_at: payload.captured_at,
+      workday: null,
     };
     const reject = (code: string, message: string): ItemResult => ({
       ...base,
@@ -44,6 +54,10 @@ export function createFakeServer({
     if (payload.action_type === 'clock_in') {
       if (!assigned(employeeId, payload.job_id)) {
         return reject('no_active_assignment', 'No active assignment to this job.');
+      }
+      const closure = closures.get(`${employeeId}|${workDateFor(new Date(payload.captured_at))}`);
+      if (closure && Date.parse(payload.captured_at) >= Date.parse(closure.at)) {
+        return reject('workday_finished', 'The workday was already finished.');
       }
       if (open) return reject('already_clocked_in', `Already clocked in to job ${open.jobId}.`);
       sessions.push({ employeeId, jobId: payload.job_id, in: payload.captured_at, out: null });
@@ -60,9 +74,20 @@ export function createFakeServer({
     if (open.jobId !== payload.job_id) {
       return reject('open_session_on_other_job', 'The open session is on another job.');
     }
+    const lunch = finishLunchFor(payload, selfPunch ? null : employeeId);
+    const key = `${employeeId}|${workDateFor(new Date(open.in))}`;
+    if (lunch && closures.has(key)) {
+      return reject('workday_already_finished', 'The workday was already finished.');
+    }
     open.out = payload.captured_at;
+    let workday: ItemResult['workday'] = null;
+    if (lunch) {
+      closures.set(key, { lunch, at: payload.captured_at, eventId: payload.event_id });
+      workday = { work_date: key.split('|')[1]!, lunch: lunch };
+    }
     return {
       ...base,
+      workday,
       status: 'accepted',
       code: 'clocked_out',
       message: 'Clocked out.',
@@ -100,7 +125,9 @@ export function createFakeServer({
         accuracy_meters: null,
         distance_meters: null,
       },
-      results: employees.map((employeeId) => itemFor(employeeId, payload)),
+      results: employees.map((employeeId) =>
+        itemFor(employeeId, payload, payload.employee_ids === undefined),
+      ),
       replayed: false,
     };
     stored.set(payload.event_id, { userId, fingerprint, batch });
@@ -116,6 +143,7 @@ export function createFakeServer({
 
   return {
     sessions,
+    closures,
     requests,
     setOnline(value: boolean) {
       online = value;

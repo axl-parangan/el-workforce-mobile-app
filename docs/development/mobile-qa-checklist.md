@@ -17,11 +17,19 @@ server afterwards: the staff attendance screen, or the Django admin.
 
 - [ ] Wrong password shows "Email or password is incorrect."
 - [ ] An email with a trailing space (from autocomplete) still signs in.
-- [ ] Each role lands on its own tabs:
-  - Employee: Time, Jobs, History, Account
-  - LeadHand, Manager, Admin: Time, Jobs, Attendance, History, Account
-- [ ] Kill and reopen the app while offline: still signed in, Time screen
+- [ ] Each role lands on the EL WorkForce dashboard with its own menu:
+  - Employee: Time Log, Jobs, Payroll (coming soon), My Account
+  - LeadHand: Time Log, Jobs, Payroll (coming soon), Team, Attendance, My Account
+  - Manager, Admin: Time Log, Jobs, Payroll and Invoicing (coming soon),
+    Reports, Team, Attendance, My Account
+- [ ] Sections slide in natively; the header back arrow and the Android back
+  gesture return to the dashboard. History opens from Time Log.
+- [ ] Headers sit below the status bar and notch on both platforms; the
+  status bar text is light on the blue header.
+- [ ] Kill and reopen the app while offline: still signed in, Time Log
   shows the cached jobs and status.
+- [ ] Time Log: the elapsed timer keeps counting after leaving and returning
+  to the screen, and after backgrounding the app.
 
 ## 2. Employee attendance (online)
 

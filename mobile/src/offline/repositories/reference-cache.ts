@@ -6,6 +6,7 @@ export type Snapshot = { payload: unknown; fetchedAt: string };
 export const CacheKeys = {
   myAssignments: 'assignments.mine',
   assignedJobs: 'jobs.assigned',
+  visibleJobs: 'jobs.visible',
   attendanceStatus: 'timekeeping.status',
   crew: (jobId: number) => `crew.${jobId}`,
   job: (jobId: number) => `job.${jobId}`,

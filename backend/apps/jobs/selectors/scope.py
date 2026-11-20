@@ -49,11 +49,17 @@ def assigned_jobs(user: User) -> QuerySet[Job]:
 
 
 def jobs_visible_to(user: User) -> QuerySet[Job]:
-    """Jobs a user may see: all (company-wide) or their assigned jobs."""
+    """Jobs a user may see.
+
+    - ``jobs.view_any`` (Managers, Admins, LeadHands): every job. Seeing a job
+      grants nothing else; managing it still needs both conditions above.
+    - ``jobs.view_assigned`` (Employees): their assigned jobs, plus the jobs they
+      created (``Job.created_by``), which have no assignment of their own.
+    """
     if has_capability(user, Capability.JOBS_VIEW_ANY):
         return Job.objects.all()
     if has_capability(user, Capability.JOBS_VIEW_ASSIGNED):
-        return assigned_jobs(user)
+        return Job.objects.filter(Q(pk__in=assigned_jobs(user).values("pk")) | Q(created_by=user))
     return Job.objects.none()
 
 

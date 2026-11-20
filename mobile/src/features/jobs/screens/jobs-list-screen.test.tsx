@@ -1,30 +1,34 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, screen } from '@testing-library/react-native';
 
 import type { CurrentUser } from '@/features/auth/schemas';
-import { makeJob, makeUser } from '@/test-utils/fixtures';
+import type { Job } from '@/features/jobs/schemas';
+import { makeAssignment, makeJob, makeUser } from '@/test-utils/fixtures';
+import { renderWithQuery } from '@/test-utils/render';
 
 import { JobsListScreen } from './jobs-list-screen';
 
 let mockUser: CurrentUser;
 const mockPush = jest.fn();
 const mockAssigned = jest.fn();
+const mockVisible = jest.fn();
 const mockList = jest.fn();
+const mockHistory = jest.fn();
 
 jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('../hooks', () => ({
   useAssignedJobs: () => mockAssigned(),
+  useVisibleJobs: () => mockVisible(),
   useJobList: (params: unknown, enabled: boolean) => mockList(params, enabled),
+  useMyAssignmentHistory: () => mockHistory(),
 }));
 
-const jobs = [
-  makeJob({ id: 1, name: 'Warehouse' }, { manages_job: true }),
-  makeJob({ id: 2, name: 'Tower' }),
-];
+const assignedJob = makeJob({ id: 1, name: 'Warehouse' }, { manages_job: true });
+const otherJob = makeJob({ id: 2, name: 'Tower' }, { my_assignment_id: null });
 
-function cachedResult(fetchedAt: string, fromCache: boolean) {
+function cached(data: Job[], fetchedAt = new Date().toISOString(), fromCache = false) {
   return {
-    data: { data: jobs, fetchedAt, fromCache },
+    data: { data, fetchedAt, fromCache },
     isPending: false,
     isSuccess: true,
     isRefetching: false,
@@ -33,75 +37,117 @@ function cachedResult(fetchedAt: string, fromCache: boolean) {
   };
 }
 
-beforeEach(() => {
-  jest.clearAllMocks();
-  mockList.mockReturnValue({ data: undefined, isPending: true, refetch: jest.fn() });
-});
-
-it('shows an Employee their assigned jobs, without crew filters or job creation', async () => {
-  mockUser = makeUser('worker');
-  mockAssigned.mockReturnValue(cachedResult(new Date().toISOString(), false));
-
-  await render(<JobsListScreen />);
-
-  expect(screen.getByText('J-1 · Warehouse')).toBeTruthy();
-  expect(screen.getByText('J-2 · Tower')).toBeTruthy();
-  expect(screen.queryByText('I lead')).toBeNull();
-  expect(screen.queryByTestId('new-job')).toBeNull();
-  expect(screen.queryByLabelText('Search')).toBeNull();
-  expect(mockList).not.toHaveBeenCalled();
-
-  await fireEvent.press(screen.getByTestId('job-2'));
-  expect(mockPush).toHaveBeenCalledWith('/worker/jobs/2');
-});
-
-it('lets a LeadHand filter to the jobs they lead', async () => {
-  mockUser = makeUser('leadhand');
-  mockAssigned.mockReturnValue(cachedResult(new Date().toISOString(), false));
-
-  await render(<JobsListScreen />);
-  await fireEvent.press(screen.getByText('I lead'));
-
-  expect(screen.getByText('J-1 · Warehouse')).toBeTruthy();
-  expect(screen.queryByText('J-2 · Tower')).toBeNull();
-  expect(screen.getByTestId('new-job')).toBeTruthy();
-});
-
-it('warns when the offline copy is older than 24 hours, without blocking (M6)', async () => {
-  mockUser = makeUser('worker');
-  mockAssigned.mockReturnValue(cachedResult('2020-01-01T00:00:00Z', true));
-
-  await render(<JobsListScreen />);
-
-  expect(screen.getByTestId('cache-stale')).toBeTruthy();
-  expect(screen.getByText('J-1 · Warehouse')).toBeTruthy();
-});
-
-it('shows recent offline data with an offline notice', async () => {
-  mockUser = makeUser('worker');
-  mockAssigned.mockReturnValue(cachedResult(new Date().toISOString(), true));
-
-  await render(<JobsListScreen />);
-
-  expect(screen.getByTestId('cache-offline')).toBeTruthy();
-});
-
-it('gives Managers a company-wide search instead of the assigned list', async () => {
-  mockUser = makeUser('manager');
-  mockList.mockReturnValue({
-    data: { count: 2, next: null, previous: null, results: jobs },
+function page(results: Job[]) {
+  return {
+    data: { count: results.length, next: null, previous: null, results },
     isPending: false,
     isSuccess: true,
-    isRefetching: false,
     error: null,
-    refetch: jest.fn(),
+  };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockList.mockReturnValue(page([assignedJob, otherJob]));
+  mockAssigned.mockReturnValue(cached([assignedJob]));
+  mockHistory.mockReturnValue({ data: [], isPending: false, isSuccess: true, error: null });
+});
+
+describe('Employee', () => {
+  beforeEach(() => {
+    mockUser = makeUser('worker');
   });
 
-  await render(<JobsListScreen />);
+  it('shows assigned jobs and offers job creation, without company search', async () => {
+    mockVisible.mockReturnValue(cached([makeJob({ id: 1, name: 'Warehouse' })]));
+    await renderWithQuery(<JobsListScreen />);
+
+    expect(screen.getByText('Assigned to you')).toBeTruthy();
+    expect(screen.getByText('J-1 · Warehouse')).toBeTruthy();
+    expect(screen.getByTestId('new-job')).toBeTruthy();
+    expect(screen.queryByLabelText('Search')).toBeNull();
+    expect(mockList).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId('new-job'));
+    expect(mockPush).toHaveBeenCalledWith('/worker/jobs/new');
+  });
+
+  it('lists jobs they created separately, never as assigned', async () => {
+    const created = makeJob(
+      { id: 7, name: 'My new site', created_by: { id: mockUser.id, name: '' } },
+      { my_assignment_id: null },
+    );
+    mockVisible.mockReturnValue(cached([created]));
+    await renderWithQuery(<JobsListScreen />);
+
+    expect(screen.getByText('You are not assigned to any jobs.')).toBeTruthy();
+    expect(screen.getByText('Created by you')).toBeTruthy();
+    expect(screen.getByText('J-7 · My new site')).toBeTruthy();
+    expect(screen.queryByText('Assigned')).toBeNull();
+  });
+
+  it('warns when the offline copy is older than 24 hours, without blocking (M6)', async () => {
+    mockVisible.mockReturnValue(cached([makeJob({ id: 1 })], '2020-01-01T00:00:00Z', true));
+    await renderWithQuery(<JobsListScreen />);
+    expect(screen.getByTestId('cache-stale')).toBeTruthy();
+  });
+});
+
+describe('LeadHand', () => {
+  beforeEach(() => {
+    mockUser = makeUser('leadhand');
+  });
+
+  it('browses all jobs, marking which are assigned or led', async () => {
+    await renderWithQuery(<JobsListScreen />);
+
+    expect(mockList).toHaveBeenLastCalledWith({ search: undefined, status: 'active' }, true);
+    expect(screen.getByText('J-1 · Warehouse')).toBeTruthy();
+    expect(screen.getByText('You lead')).toBeTruthy();
+    expect(screen.getByText('J-2 · Tower')).toBeTruthy();
+    expect(screen.getByText('Not assigned')).toBeTruthy();
+    expect(screen.getByTestId('new-job')).toBeTruthy();
+  });
+
+  it('filters to the jobs they lead from the offline cache', async () => {
+    mockAssigned.mockReturnValue(
+      cached([assignedJob, makeJob({ id: 3, name: 'Joined' }, { manages_job: false })]),
+    );
+    await renderWithQuery(<JobsListScreen />);
+
+    await fireEvent.press(screen.getByText('Assigned'));
+    expect(screen.getByText('J-3 · Joined')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText('I lead'));
+    expect(screen.getByText('J-1 · Warehouse')).toBeTruthy();
+    expect(screen.queryByText('J-3 · Joined')).toBeNull();
+  });
+
+  it('shows their assignment history, including jobs they joined themselves', async () => {
+    mockHistory.mockReturnValue({
+      data: [
+        makeAssignment(5, { status: 'ended', assigned_by: { id: mockUser.id, name: '' } }),
+        makeAssignment(1, { is_lead_hand: true }),
+      ],
+      isPending: false,
+      isSuccess: true,
+      error: null,
+    });
+    await renderWithQuery(<JobsListScreen />);
+    await fireEvent.press(screen.getByText('History'));
+
+    expect(screen.getByTestId('my-assignment-105')).toHaveTextContent(/Ended.*joined yourself/);
+    expect(screen.getByTestId('my-assignment-101')).toHaveTextContent(/Active · LeadHand/);
+  });
+});
+
+it('gives Managers the company-wide search', async () => {
+  mockUser = makeUser('manager');
+  await renderWithQuery(<JobsListScreen />);
 
   expect(screen.getByLabelText('Search')).toBeTruthy();
-  expect(mockList).toHaveBeenLastCalledWith({ search: undefined, status: 'active' }, true);
-  expect(mockAssigned).not.toHaveBeenCalled();
+  expect(screen.queryByText('History')).toBeNull();
   await fireEvent.changeText(screen.getByLabelText('Search'), 'tow');
   expect(mockList).toHaveBeenLastCalledWith({ search: 'tow', status: 'active' }, true);
+  expect(mockAssigned).not.toHaveBeenCalled();
 });

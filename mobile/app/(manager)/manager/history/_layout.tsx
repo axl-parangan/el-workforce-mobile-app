@@ -1,9 +1,14 @@
 import { Stack } from 'expo-router';
 
+import { screen, stackScreenOptions } from '@/components/navigation';
+
 export default function HistoryLayout() {
   return (
-    <Stack>
-      <Stack.Screen name="index" options={{ title: 'History' }} />
+    <Stack screenOptions={stackScreenOptions}>
+      <Stack.Screen
+        name="index"
+        options={screen('History', 'Your sessions and punches on this phone.')}
+      />
       <Stack.Screen name="[id]" options={{ title: 'Session' }} />
     </Stack>
   );

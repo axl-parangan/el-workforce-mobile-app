@@ -201,4 +201,69 @@ live('job and assignment management against the live backend', () => {
       });
     }
   });
+
+  it('lets a LeadHand join any job as crew, and an Employee create an unstaffed job', async () => {
+    // The Employee creates a job: no LeadHand, no assignment, not shown as assigned.
+    const create = validateJobForm(
+      { ...EMPTY_JOB_FORM, job_number: `QA-EMP-${suffix}`, name: 'Employee QA site' },
+      editableFields('create', false),
+    );
+    const created = await request('POST', '/jobs/', { token: worker.token, body: create.input });
+    expect(created.status).toBe(201);
+    const job = jobSchema.parse(created.json);
+    expect(job.lead_hand).toBeNull();
+    expect(job.viewer).toEqual({ manages_job: false, is_lead_hand: false, my_assignment_id: null });
+    expect(Object.values(jobPermissions(users.worker!, job)).some(Boolean)).toBe(false);
+    const workerAssigned = await get(worker, '/jobs/?assigned_to_me=true');
+    expect(workerAssigned.results.map((j: { id: number }) => j.id)).not.toContain(job.id);
+    const workerVisible = await get(worker, '/jobs/');
+    expect(workerVisible.results.map((j: { id: number }) => j.id)).toContain(job.id);
+
+    // The LeadHand sees it among all jobs and joins it as crew only.
+    const leadView = jobSchema.parse(await get(lead, `/jobs/${job.id}/`));
+    expect(jobPermissions(users.lead!, leadView).canSelfAssign).toBe(true);
+    const joined = assignResponseSchema.parse(
+      (await request('POST', `/jobs/${job.id}/assignments/self/`, { token: lead.token, body: {} }))
+        .json,
+    );
+    expect(joined.results).toMatchObject([
+      { employee_id: lead.employeeId, status: 'assigned', assignment: { is_lead_hand: false } },
+    ]);
+    const after = jobSchema.parse(await get(lead, `/jobs/${job.id}/`));
+    expect(after.lead_hand).toBeNull();
+    expect(after.viewer.manages_job).toBe(false);
+    expect(jobPermissions(users.lead!, after)).toMatchObject({
+      canSelfAssign: false,
+      canRecordCrew: false,
+      canEdit: false,
+    });
+    expect(
+      (await request('GET', `/timekeeping/jobs/${job.id}/crew/`, { token: lead.token })).status,
+    ).toBe(404);
+    // A second attempt is refused, not duplicated.
+    const again = assignResponseSchema.parse(
+      (await request('POST', `/jobs/${job.id}/assignments/self/`, { token: lead.token, body: {} }))
+        .json,
+    );
+    expect(again.results[0]).toMatchObject({ status: 'rejected', code: 'already_assigned' });
+    // Employees cannot self-assign.
+    expect(
+      (
+        await request('POST', `/jobs/${job.id}/assignments/self/`, {
+          token: worker.token,
+          body: {},
+        })
+      ).status,
+    ).toBe(403);
+
+    // Tidy up: cancel the LeadHand's assignment and the job.
+    await request('POST', `/assignments/${joined.results[0]!.assignment!.id}/cancel/`, {
+      token: manager.token,
+      body: {},
+    });
+    await request('PATCH', `/jobs/${job.id}/`, {
+      token: manager.token,
+      body: { status: 'cancelled' },
+    });
+  });
 });

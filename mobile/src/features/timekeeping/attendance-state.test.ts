@@ -71,7 +71,9 @@ const openOnJob1: AttendanceStatus = {
     duration_seconds: null,
     reviewed_by: null,
     reviewed_at: null,
+    workday: null,
   },
+  finished_workday: null,
 };
 const notClockedIn: AttendanceStatus = { ...openOnJob1, clocked_in: false, open_session: null };
 
@@ -82,6 +84,7 @@ describe('deriveAttendance', () => {
     expect(deriveAttendance({ ...base, status: openOnJob1, events: [] })).toEqual({
       open: { jobId: 1, since: '2026-03-10T07:00:00-04:00', sessionId: 5 },
       provisional: false,
+      finished: null,
     });
   });
 
@@ -94,6 +97,7 @@ describe('deriveAttendance', () => {
     expect(view).toEqual({
       open: { jobId: 2, since: '2026-03-10T08:00:00-04:00', sessionId: null },
       provisional: true,
+      finished: null,
     });
   });
 
@@ -134,7 +138,7 @@ describe('deriveAttendance', () => {
         }),
       ],
     });
-    expect(after).toEqual({ open: null, provisional: false });
+    expect(after).toEqual({ open: null, provisional: false, finished: null });
 
     const before = deriveAttendance({
       ...base,

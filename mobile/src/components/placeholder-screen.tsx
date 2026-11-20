@@ -1,26 +1,29 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScrollView, StyleSheet, View } from 'react-native';
+
+import { colors, spacing } from '@/theme/tokens';
+
+import { BrandHeader } from './app-header';
+import { EmptyState } from './ui';
 
 type Props = {
   title: string;
   description?: string;
 };
 
-/** Temporary stand-in used by routes whose screens have not been built yet. */
+/** A full-screen message on the brand header (e.g. an unsupported account role). */
 export function PlaceholderScreen({ title, description }: Props) {
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        <Text style={styles.title}>{title}</Text>
-        {description ? <Text style={styles.description}>{description}</Text> : null}
+    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+      <BrandHeader />
+      <View style={styles.body}>
+        <EmptyState title={title} message={description} />
       </View>
-    </SafeAreaView>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  content: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
-  title: { fontSize: 22, fontWeight: '600' },
-  description: { fontSize: 15, color: '#555', textAlign: 'center' },
+  page: { flex: 1, backgroundColor: colors.background },
+  content: { paddingBottom: spacing.xxxl },
+  body: { marginTop: -42, marginHorizontal: spacing.xl },
 });

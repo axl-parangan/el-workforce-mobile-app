@@ -22,7 +22,12 @@ import { jobPermissions } from '@/features/jobs/permissions';
 import { submitPunch } from '@/features/timekeeping/api';
 import { SyncStatus } from '@/features/timekeeping/components/sync-status';
 import { newPunch, timekeepingKeys, useCrew, usePunch } from '@/features/timekeeping/hooks';
-import { toLocationPayload, type PunchPayload } from '@/features/timekeeping/punch-events';
+import {
+  LUNCH_LABELS,
+  toLocationPayload,
+  type Lunch,
+  type PunchPayload,
+} from '@/features/timekeeping/punch-events';
 import { submitOnlineOnly, type PunchOutcome } from '@/features/timekeeping/punch-service';
 import type { BatchResult, Crew } from '@/features/timekeeping/schemas';
 import { formatTime, nowIso } from '@/lib/company-time';
@@ -77,12 +82,14 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
   const [result, setResult] = useState<Result | null>(null);
   // M7: an online-only punch that failed to send is retried with the same event id.
   const [unsent, setUnsent] = useState<PunchPayload | null>(null);
+  const [finishing, setFinishing] = useState(false);
 
   const members = crew.data?.data.crew ?? [];
   const picked = members.filter((m) => selected.has(m.employee.id));
 
   function toggle(employeeId: number) {
     setUnsent(null);
+    setFinishing(false);
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(employeeId)) next.delete(employeeId);
@@ -126,20 +133,30 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
     }
   }
 
-  async function record(action: PunchPayload['action_type']) {
+  /** ``lunches`` (clock-out only) finishes each employee's workday with their own choice. */
+  async function record(action: PunchPayload['action_type'], lunches?: Map<number, Lunch>) {
     const capturedAt = nowIso();
     setBusy('Getting your location…');
     const location = toLocationPayload(await capturePunchLocation());
+    const ids = picked.map((m) => m.employee.id);
     await send(
       newPunch({
         action_type: action,
         job_id: jobId,
         captured_at: capturedAt,
         location,
-        employee_ids: picked.map((m) => m.employee.id),
+        employee_ids: ids,
         ...(onlineOnly && reason.trim() ? { reason: reason.trim() } : {}),
+        ...(lunches
+          ? {
+              finish_workday: {
+                employees: ids.map((id) => ({ employee_id: id, lunch: lunches.get(id)! })),
+              },
+            }
+          : {}),
       }),
     );
+    setFinishing(false);
   }
 
   return (
@@ -223,13 +240,34 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
             onPress={() => void record('clock_in')}
           />
           <Button
-            label={`Clock out selected (${picked.length})`}
-            variant="danger"
+            label={`Clock out of this job (${picked.length})`}
+            variant="secondary"
             testID="crew-clock-out"
-            disabled={picked.length === 0}
+            disabled={picked.length === 0 || finishing}
             busy={Boolean(busy)}
             onPress={() => void record('clock_out')}
           />
+          {finishing ? (
+            <FinishWorkdayPanel
+              members={picked}
+              busy={Boolean(busy)}
+              onCancel={() => setFinishing(false)}
+              onConfirm={(lunches) => void record('clock_out', lunches)}
+            />
+          ) : (
+            <Button
+              label={`Finish workday (${picked.length})`}
+              variant="danger"
+              testID="crew-finish-workday"
+              disabled={picked.length === 0}
+              busy={Boolean(busy)}
+              onPress={() => setFinishing(true)}
+            />
+          )}
+          <Body muted>
+            Clock out of this job when the crew moves to another job: their workday stays open.
+            Finish workday when they are done for the day; you will choose each person&apos;s lunch.
+          </Body>
         </>
       )}
 
@@ -240,6 +278,66 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
       ) : null}
       {result?.kind === 'batch' ? <BatchResults batch={result.batch} /> : null}
     </Screen>
+  );
+}
+
+/**
+ * One explicit lunch choice per employee: nothing is preselected, and the
+ * bulk buttons only fill in the individual choices.
+ */
+export function FinishWorkdayPanel({
+  members,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  members: Member[];
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (lunches: Map<number, Lunch>) => void;
+}) {
+  const [lunches, setLunches] = useState<Map<number, Lunch>>(new Map());
+  const setAll = (lunch: Lunch) => setLunches(new Map(members.map((m) => [m.employee.id, lunch])));
+  const choose = (employeeId: number, lunch: Lunch) =>
+    setLunches((current) => new Map(current).set(employeeId, lunch));
+  const complete = members.every((m) => lunches.has(m.employee.id));
+
+  return (
+    <Card>
+      <Heading>Finish workday</Heading>
+      <Body>Was each person&apos;s lunch paid or unpaid?</Body>
+      <View style={styles.row}>
+        <Button compact variant="secondary" label="All paid" onPress={() => setAll('paid')} />
+        <Button compact variant="secondary" label="All unpaid" onPress={() => setAll('unpaid')} />
+      </View>
+      {members.map((member) => {
+        const chosen = lunches.get(member.employee.id);
+        return (
+          <View key={member.employee.id} style={styles.lunchRow}>
+            <Text style={[styles.name, styles.grow]}>{member.employee.name}</Text>
+            {(['paid', 'unpaid'] as const).map((lunch) => (
+              <Button
+                key={lunch}
+                compact
+                testID={`lunch-${member.employee.id}-${lunch}`}
+                variant={chosen === lunch ? 'primary' : 'secondary'}
+                label={LUNCH_LABELS[lunch].replace(' lunch', '')}
+                onPress={() => choose(member.employee.id, lunch)}
+              />
+            ))}
+          </View>
+        );
+      })}
+      <Button
+        label={complete ? `Finish workday (${members.length})` : 'Choose a lunch for everyone'}
+        variant="danger"
+        testID="crew-finish-confirm"
+        disabled={!complete}
+        busy={busy}
+        onPress={() => complete && onConfirm(lunches)}
+      />
+      <Button label="Cancel" variant="secondary" onPress={onCancel} />
+    </Card>
   );
 }
 
@@ -307,6 +405,7 @@ export function BatchResults({ batch }: { batch: BatchResult }) {
       {batch.results.map((r) => (
         <Body key={r.employee.id}>
           {r.status === 'accepted' ? '✓' : '✕'} {r.employee.name}: {r.message}
+          {r.workday ? ` Workday finished (${LUNCH_LABELS[r.workday.lunch].toLowerCase()}).` : ''}
         </Body>
       ))}
     </Card>
@@ -315,6 +414,8 @@ export function BatchResults({ batch }: { batch: BatchResult }) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  grow: { flex: 1 },
+  lunchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
   member: {
     flexDirection: 'row',
     alignItems: 'center',

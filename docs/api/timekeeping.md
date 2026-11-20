@@ -65,6 +65,7 @@ The same fields are used by every punch endpoint and by each sync event.
 | `employee_ids` | Group and sync events only: 1–100 unique employee ids. Individual endpoints **ignore** it, because the employee always comes from the token. |
 | `action_type` | Sync events only: `clock_in` or `clock_out`. |
 | `reason` | Group and sync events only. Optional, at most 500 characters, and stored as `entry_reason`. It is mainly for administrative entries. |
+| `finish_workday` | Clock-outs only, optional (see *Finishing the workday*). Self punch: `{"lunch": "paid"\|"unpaid"}`. Group punch: `{"employees": [{"employee_id": 4, "lunch": "paid"}, …]}` with exactly one choice per `employee_ids` entry. Never defaulted; anything else is a 400. |
 
 A request is rejected with **400** only when it is structurally invalid:
 - a missing or malformed `event_id`
@@ -131,6 +132,8 @@ apart from `replayed`.
 | `open_session_on_other_job` | rejected | The open session is on a different job |
 | `clock_out_before_clock_in` | rejected | The clock-out time is before the session's clock-in time. The session is flagged `clock_out_rejected`. |
 | `overlaps_existing_session` | rejected | The punch would overlap one of the employee's other sessions. On a clock-out, the session is flagged `clock_out_rejected`. |
+| `workday_finished` | rejected | A clock-in at or after the finish time of that work date's finished workday |
+| `workday_already_finished` | rejected | A finishing clock-out on a work date that is already finished. The session stays open; a plain clock-out still closes it. |
 
 ## Individual clock-in and clock-out
 
@@ -297,6 +300,42 @@ in at A at 07:00, clock out of A and into B at 10:30, clock out of B at
   can be in any order, and equal times are handled by the ordering rule
   above. Retries replay stored results and never create duplicate sessions
   or punches.
+
+## Finishing the workday
+
+Approved 2026-11-21. A clock-out that moves the employee to another job is a
+plain clock-out. Only a clock-out that sends `finish_workday` finishes the
+workday and records the lunch arrangement.
+
+- **Who.** Employees finish their own workday with a self clock-out.
+  LeadHands (jobs they manage) and Managers/Admins finish other employees'
+  workdays with a group clock-out, giving **each** employee their own lunch
+  choice. This covers employees without app accounts. Group permissions are
+  unchanged.
+- **Stored** as one `WorkdayClosure` per employee and work date, created only
+  when the clock-out is accepted. Its work date is the closed session's
+  work date. Punch and session times are never changed.
+- **Responses.** Each result has `workday`: `{"work_date", "lunch"}` when
+  that clock-out finished the day, otherwise `null`. Sessions have
+  `workday`: `{"finished", "lunch", "finished_at", "is_final_session"}` or
+  `null`. `GET timekeeping/status/` has `finished_workday`:
+  `{"work_date", "lunch", "finished_at"}` for today (company time), or `null`.
+- **After finishing.** A clock-in at or after the finish time on that work
+  date is rejected `workday_finished`. Earlier punches uploaded later are
+  processed by the normal rules. A second finish is rejected
+  `workday_already_finished`. Nothing reopens a finished day; corrections
+  are a future Manager/Admin workflow.
+- **Idempotency.** `finish_workday` is part of the event. A retry with the
+  same choice replays; the same `event_id` with a different or missing
+  choice is `idempotency_key_conflict`. The intent of a *rejected* finishing
+  clock-out is not stored, so its retry replays the rejection either way;
+  nothing was finalised.
+- **Payroll** (`apps/payroll/services/calculations.py:
+  calculate_workday_hours`): `payable = elapsed − min(1 h, elapsed) + (1 h if
+  lunch is paid)`, once per workday across all sessions and jobs. Days
+  without a closure keep elapsed time with no deduction. Elapsed, worked
+  hours and the paid-lunch credit stay separate.
+- **Older app versions** never send `finish_workday` and are unaffected.
 
 ## Location flags
 

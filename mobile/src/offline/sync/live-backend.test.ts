@@ -50,6 +50,19 @@ live('sync against the live backend', () => {
     lead = await signIn('demo.lead@example.com', 'Demo-lead-2026');
     const mine = await get(worker, '/assignments/mine/');
     jobId = mine.results[0].job.id;
+    // These scenarios add past sessions; an open session would make every punch collide.
+    for (const [name, account] of [
+      ['demo.worker', worker],
+      ['demo.lead', lead],
+    ] as const) {
+      const status = await get(account, '/timekeeping/status/');
+      if (status.clocked_in) {
+        throw new Error(
+          `${name} has an open session (id ${status.open_session.id}, since ` +
+            `${status.open_session.clock_in?.at}). Clock it out before running the live sync tests.`,
+        );
+      }
+    }
   });
 
   beforeEach(async () => {

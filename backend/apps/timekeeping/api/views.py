@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django.http import Http404
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -17,7 +18,9 @@ from apps.timekeeping.services.attendance import (
 )
 from apps.timekeeping.services.review import review_session
 from apps.timekeeping.services.sync import sync_attendance_events
+from apps.timekeeping.services.workdays import closure_for
 from common.exceptions import ApplicationError
+from common.timezones import work_date_for
 
 from . import serializers as s
 from .permissions import (
@@ -67,7 +70,9 @@ class _SelfPunchView(APIView):
     action_type: str
 
     def post(self, request: Request) -> Response:
-        serializer = s.SelfPunchSerializer(data=request.data)
+        serializer = s.SelfPunchSerializer(
+            data=request.data, context={"action_type": self.action_type}
+        )
         serializer.is_valid(raise_exception=True)
         result = record_attendance(
             actor=request.user, event=serializer.to_event(action_type=self.action_type)
@@ -96,7 +101,9 @@ class _GroupPunchView(APIView):
     action_type: str
 
     def post(self, request: Request) -> Response:
-        serializer = s.GroupPunchSerializer(data=request.data)
+        serializer = s.GroupPunchSerializer(
+            data=request.data, context={"action_type": self.action_type}
+        )
         serializer.is_valid(raise_exception=True)
         result = record_attendance(
             actor=request.user, event=serializer.to_event(action_type=self.action_type)
@@ -171,11 +178,14 @@ class StatusView(APIView):
     def get(self, request: Request) -> Response:
         employee = _employee_or_403(request.user)
         session = selectors.open_session_for_employee(employee)
+        finished = closure_for(employee, work_date_for(timezone.now()))
         return Response(
             {
                 "employee": {"id": employee.pk, "name": employee.name},
                 "clocked_in": session is not None,
                 "open_session": s.WorkSessionSerializer(session).data if session else None,
+                # Today's (company time) explicitly finished workday, if any.
+                "finished_workday": s.finished_workday_data(finished),
             }
         )
 

@@ -44,6 +44,17 @@ rate-history table.
 - Approved runs are never recalculated in place. Corrections go through
   `adjustment_amount`.
 
+### Lunch (added 2026-11-21)
+
+- An explicitly finished workday (`WorkdayClosure`) records a paid or unpaid
+  lunch. `calculate_workday_hours` gives, once per employee and workday
+  across all sessions and jobs: elapsed hours, a lunch deduction of
+  `min(1 h, elapsed)`, worked hours, a paid-lunch credit (1 h if paid), and
+  `payable = worked + credit`.
+- Days without a closure keep elapsed time with no deduction.
+- Where the daily deduction and credit are persisted is decided with
+  payroll-run generation; `PayrollLine` is unchanged.
+
 ## Deferred (requires schema additions when needed)
 
 - **Rate history** (effective-dated) and **compensation types** (daily,

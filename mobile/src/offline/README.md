@@ -59,6 +59,12 @@ sync triggers: sign-in or launch, network regained, app foregrounded, after queu
      network error / 5xx / missing result                     → retry (attempts + 1)
 ```
 
+**Finishing the workday** (2026-11-21) is a clock-out whose payload carries
+`finish_workday` (`{"lunch"}` for a self punch, one lunch per employee for a
+group punch). It travels through the same outbox and sync runner, keeping its
+event id, time and owner. No local migration was needed: payloads are JSON,
+and punches queued by older versions simply lack the field.
+
 Manager and Admin group punches are online-only (decision M7). They never
 enter the outbox; a retry reuses the same `event_id`.
 

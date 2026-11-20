@@ -23,6 +23,7 @@ EXPECTED = {
         C.ATTENDANCE_VIEW_OWN,
         C.ATTENDANCE_REQUEST_CORRECTION,
         C.JOBS_VIEW_ASSIGNED,
+        C.JOBS_CREATE,  # 2026-11-21: Employees create jobs (not designated, not assigned)
     },
     Role.LEADHAND: {
         C.ATTENDANCE_RECORD_SELF,
@@ -35,6 +36,9 @@ EXPECTED = {
         C.JOBS_CREATE,
         C.JOBS_EDIT_MANAGED,
         C.ASSIGNMENTS_VIEW_CREW,
+        # 2026-11-21: see every job and join one as an ordinary crew member.
+        C.JOBS_VIEW_ANY,
+        C.ASSIGNMENTS_SELF_ASSIGN,
     },
     Role.MANAGER: {
         C.ATTENDANCE_RECORD_SELF,
@@ -73,10 +77,35 @@ def test_leadhand_is_not_a_junior_manager():
         C.ASSIGNMENTS_MANAGE,
         C.ACCOUNTS_MANAGE_STAFF,
         C.JOBS_EDIT_ANY,
-        C.JOBS_VIEW_ANY,
         C.EMPLOYEES_VIEW_ANY,
     ):
         assert company_wide not in leadhand
+    # jobs.view_any is shared with LeadHands (2026-11-21); it only widens what they see.
+
+
+def test_employees_get_job_creation_and_nothing_else_new():
+    worker = ROLE_CAPABILITIES[Role.WORKER]
+    for forbidden in (
+        C.JOBS_EDIT_MANAGED,
+        C.JOBS_EDIT_ANY,
+        C.JOBS_VIEW_ANY,
+        C.JOBS_LEAD,
+        C.ASSIGNMENTS_MANAGE,
+        C.ASSIGNMENTS_VIEW_CREW,
+        C.ASSIGNMENTS_SELF_ASSIGN,
+        C.ATTENDANCE_RECORD_CREW,
+        C.ATTENDANCE_VIEW_CREW,
+        C.ATTENDANCE_VIEW_ANY,
+        C.EMPLOYEES_VIEW_ANY,
+    ):
+        assert forbidden not in worker
+
+
+def test_self_assignment_is_leadhand_only():
+    holders = {
+        role for role, caps in ROLE_CAPABILITIES.items() if C.ASSIGNMENTS_SELF_ASSIGN in caps
+    }
+    assert holders == {Role.LEADHAND}
 
 
 def test_managers_cannot_lead_jobs_or_manage_managers():

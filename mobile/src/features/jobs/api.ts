@@ -22,6 +22,11 @@ export function listJobs(params: {
   return apiRequest(withQuery('/jobs/', params), { schema: paginatedSchema(jobSchema) });
 }
 
+/** Every job the user may see (Employees: assigned plus the ones they created). */
+export function listAllVisibleJobs() {
+  return fetchAllPages('/jobs/', jobSchema);
+}
+
 /** All jobs the user is actively assigned to (cached offline). */
 export function listAllAssignedJobs() {
   return fetchAllPages('/jobs/', jobSchema, { assigned_to_me: true });
@@ -69,6 +74,18 @@ export function assignEmployees(
   return apiRequest(`/jobs/${jobId}/assignments/`, {
     method: 'POST',
     body,
+    schema: assignResponseSchema,
+  });
+}
+
+/**
+ * A LeadHand joins a job as an ordinary crew member (online only). Same
+ * response shape as bulk assignment, with one result for the caller.
+ */
+export function selfAssign(jobId: number) {
+  return apiRequest(`/jobs/${jobId}/assignments/self/`, {
+    method: 'POST',
+    body: {},
     schema: assignResponseSchema,
   });
 }

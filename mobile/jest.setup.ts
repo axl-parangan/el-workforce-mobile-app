@@ -7,3 +7,9 @@ jest.mock('expo-sqlite', () => ({
   useSQLiteContext: jest.fn(),
   SQLiteProvider: ({ children }: { children: unknown }) => children,
 }));
+
+// The app gets a SafeAreaProvider from Expo Router; tests use the library's mock.
+jest.mock(
+  'react-native-safe-area-context',
+  () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
+);

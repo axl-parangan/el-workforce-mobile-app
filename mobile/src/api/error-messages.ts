@@ -9,6 +9,9 @@ const CODE_MESSAGES: Record<string, string> = {
   employee_inactive: 'This employee is inactive.',
   already_clocked_in: 'Already clocked in to another session.',
   no_open_session: 'There is no open session to clock out of.',
+  workday_finished:
+    'Your workday is already finished. A Manager must correct it before you clock in again today.',
+  workday_already_finished: 'This workday was already finished.',
   open_session_on_other_job: 'The open session is on a different job.',
   not_job_lead_hand: 'You do not manage this job.',
   admin_entry_not_current: 'This entry is too old to record. Use a correction instead.',

@@ -12,6 +12,7 @@ from apps.timekeeping.models import (
     AttendanceBatch,
     AttendanceBatchItem,
     BatchSource,
+    LunchType,
     PunchType,
     ReviewDecision,
     ReviewStatus,
@@ -65,15 +66,64 @@ class RawValueField(serializers.Field):
 # --- Event payloads ------------------------------------------------------------------
 
 
+class _EmployeeLunchSerializer(serializers.Serializer):
+    employee_id = serializers.IntegerField(min_value=1)
+    lunch = serializers.ChoiceField(choices=LunchType.choices)
+
+
+class FinishWorkdaySerializer(serializers.Serializer):
+    """``{"lunch": "paid"|"unpaid"}`` for a self punch; ``{"employees": [{"employee_id",
+    "lunch"}, ...]}`` for a group punch, one explicit choice per selected employee."""
+
+    lunch = serializers.ChoiceField(choices=LunchType.choices, required=False)
+    employees = serializers.ListField(
+        child=_EmployeeLunchSerializer(),
+        required=False,
+        allow_empty=False,
+        max_length=settings.ATTENDANCE_MAX_GROUP_SIZE,
+    )
+
+
 class _EventSerializer(serializers.Serializer):
     event_id = serializers.UUIDField()
     job_id = serializers.PrimaryKeyRelatedField(queryset=Job.objects.all(), source="job")
     captured_at = AwareDateTimeField()
     location = RawValueField(required=False, allow_null=True, default=None)
+    # Optional (older app versions never send it). Clock-outs only.
+    finish_workday = FinishWorkdaySerializer(required=False, allow_null=True, default=None)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        finish = attrs.get("finish_workday")
+        if finish is None:
+            return attrs
+        action = attrs.get("action_type") or self.context.get("action_type")
+        if action != PunchType.CLOCK_OUT:
+            raise serializers.ValidationError(
+                {"finish_workday": ["Only a clock-out can finish the workday."]}
+            )
+        employees = attrs.get("employee_ids")
+        if employees is None:
+            if "lunch" not in finish or "employees" in finish:
+                raise serializers.ValidationError(
+                    {"finish_workday": ['Choose paid or unpaid lunch: {"lunch": ...}.']}
+                )
+            return attrs
+        if "lunch" in finish or "employees" not in finish:
+            raise serializers.ValidationError(
+                {"finish_workday": ['Give one lunch choice per employee in "employees".']}
+            )
+        chosen = [entry["employee_id"] for entry in finish["employees"]]
+        if len(set(chosen)) != len(chosen) or set(chosen) != {e.pk for e in employees}:
+            raise serializers.ValidationError(
+                {"finish_workday": ["Give exactly one lunch choice for each employee_id."]}
+            )
+        return attrs
 
     def to_event(self, *, action_type: str, employees=None) -> AttendanceEvent:
         data = self.validated_data
         latitude, longitude, accuracy = _location_parts(data.get("location"))
+        finish = data.get("finish_workday")
         return AttendanceEvent(
             event_id=data["event_id"],
             action_type=action_type,
@@ -84,6 +134,12 @@ class _EventSerializer(serializers.Serializer):
             longitude=longitude,
             accuracy_meters=accuracy,
             reason=data.get("reason", ""),
+            finish_workday=finish is not None,
+            lunch=finish.get("lunch") if finish else None,
+            lunches=tuple(
+                (entry["employee_id"], entry["lunch"])
+                for entry in (finish or {}).get("employees", [])
+            ),
         )
 
 
@@ -194,6 +250,12 @@ def _datetime(value) -> str | None:
 # --- Attendance batch result ---------------------------------------------------------
 
 
+def _closure_data(closure) -> dict | None:
+    if closure is None:
+        return None
+    return {"work_date": closure.work_date.isoformat(), "lunch": closure.lunch}
+
+
 def item_result_data(item: AttendanceBatchItem) -> dict:
     punch = getattr(item, "time_punch", None)
     return {
@@ -204,6 +266,8 @@ def item_result_data(item: AttendanceBatchItem) -> dict:
         "session_id": punch.session_id if punch else None,
         "punch_id": punch.pk if punch else None,
         "processed_at": _datetime(item.processed_at),
+        # The workday this clock-out finished, if it finished one.
+        "workday": _closure_data(getattr(item, "workday_closure", None)),
     }
 
 
@@ -251,6 +315,7 @@ class WorkSessionSerializer(serializers.ModelSerializer):
     clock_out = serializers.SerializerMethodField()
     duration_seconds = serializers.SerializerMethodField()
     reviewed_by = serializers.SerializerMethodField()
+    workday = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkSession
@@ -267,6 +332,7 @@ class WorkSessionSerializer(serializers.ModelSerializer):
             "duration_seconds",
             "reviewed_by",
             "reviewed_at",
+            "workday",
         )
         read_only_fields = fields
 
@@ -293,6 +359,18 @@ class WorkSessionSerializer(serializers.ModelSerializer):
 
     def get_reviewed_by(self, session):
         return _user(session.reviewed_by)
+
+    def get_workday(self, session) -> dict | None:
+        """The closure of this session's work date (annotated by sessions_for_display)."""
+        lunch = getattr(session, "workday_lunch", None)
+        if lunch is None:
+            return None
+        return {
+            "finished": True,
+            "lunch": lunch,
+            "finished_at": _datetime(session.workday_finished_at),
+            "is_final_session": session.workday_final_session_id == session.pk,
+        }
 
 
 class WorkSessionReviewSerializer(serializers.ModelSerializer):
@@ -390,6 +468,16 @@ class ReviewInputSerializer(serializers.Serializer):
 
 
 # --- Status and crew ------------------------------------------------------------------
+
+
+def finished_workday_data(closure) -> dict | None:
+    if closure is None:
+        return None
+    return {
+        "work_date": closure.work_date.isoformat(),
+        "lunch": closure.lunch,
+        "finished_at": _datetime(closure.final_item.batch.captured_at),
+    }
 
 
 def crew_member_data(member: dict) -> dict:
