@@ -25,6 +25,7 @@ import { EmployeePicker } from '../components/employee-picker';
 import { useJob, useJobAssignments } from '../hooks';
 import { jobPermissions } from '../permissions';
 import type { AssignResponse, Assignment } from '../schemas';
+import { TERMS, countOf } from '@/i18n/labels';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -60,7 +61,7 @@ export function AssignmentsScreen() {
       ) : !allowed?.canViewAssignments ? (
         <Screen>
           <Banner tone="danger">
-            Only Managers, Admins and the LeadHand who manages this job can see its assignments.
+            {`Only Managers, Admins and the ${TERMS.crewLeader} who manages this job can see its assignments.`}
           </Banner>
         </Screen>
       ) : (
@@ -110,7 +111,7 @@ function Assignments({ jobId, manage }: { jobId: number; manage: boolean }) {
           />
         ) : (
           <Button
-            label="Assign employees"
+            label="Assign WorkForce members"
             testID="add-assignments"
             onPress={() => setAdding(true)}
           />
@@ -163,7 +164,7 @@ function AssignmentItem({
   onChanged: () => Promise<unknown>;
 }) {
   const editable = manage && assignment.status === 'active';
-  const title = `${assignment.employee.name}${assignment.is_lead_hand ? ' · LeadHand' : ''}${
+  const title = `${assignment.employee.name}${assignment.is_lead_hand ? ` · ${TERMS.crewLeader}` : ''}${
     assignment.employee.has_account ? '' : ' · no app account'
   }`;
   return (
@@ -246,7 +247,7 @@ function AssignmentActions({
           confirmThen(
             'End assignment',
             `${assignment.employee.name} will no longer be able to clock in to this job. Their attendance is kept${
-              assignment.is_lead_hand ? ', and they stop being its LeadHand' : ''
+              assignment.is_lead_hand ? `, and they stop being its ${TERMS.crewLeader}` : ''
             }. If they are clocked in, they can still clock out.`,
             () => endAssignment(assignment.id),
           )
@@ -317,7 +318,7 @@ function AddEmployees({
         {response.results.map((r) => (
           <Body key={r.employee_id}>
             {r.status === 'assigned' ? '✓' : '✕'}{' '}
-            {r.assignment?.employee.name ?? `Employee #${r.employee_id}`}: {r.message}
+            {r.assignment?.employee.name ?? `Member #${r.employee_id}`}: {r.message}
           </Body>
         ))}
         <Button label="Done" onPress={() => void onDone()} />
@@ -327,7 +328,7 @@ function AddEmployees({
 
   return (
     <Card>
-      <Heading>Assign employees</Heading>
+      <Heading>Assign WorkForce members</Heading>
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <EmployeePicker
         selected={selected}
@@ -354,7 +355,7 @@ function AddEmployees({
         placeholder="Optional"
       />
       <Button
-        label={`Assign ${selected.size} employee${selected.size === 1 ? '' : 's'}`}
+        label={`Assign ${countOf(selected.size, 'WorkForce member', 'WorkForce members')}`}
         testID="assign-submit"
         disabled={selected.size === 0}
         busy={mutation.isPending}

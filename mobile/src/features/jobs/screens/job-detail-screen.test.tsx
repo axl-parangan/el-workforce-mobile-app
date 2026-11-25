@@ -60,7 +60,7 @@ it('shows LeadHands crew actions only on jobs they manage', async () => {
     'open-attendance',
     'edit-job',
   ]);
-  expect(screen.getByText('Crew assignments')).toBeTruthy();
+  expect(screen.getByText('Crew Leader assignments')).toBeTruthy();
 });
 
 it('shows a LeadHand nothing extra on a job they work on but do not manage', async () => {

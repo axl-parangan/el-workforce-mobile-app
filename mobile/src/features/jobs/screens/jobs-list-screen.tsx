@@ -22,6 +22,7 @@ import { formatDateTime } from '@/lib/company-time';
 import { JobRow } from '../components/job-row';
 import { useAssignedJobs, useJobList, useMyAssignmentHistory, useVisibleJobs } from '../hooks';
 import type { Job, JobStatus } from '../schemas';
+import { TERMS } from '@/i18n/labels';
 
 /**
  * - Managers and Admins: search every job.
@@ -151,7 +152,7 @@ function EmployeeJobs() {
         <>
           <Heading>Created by you</Heading>
           <Body muted>
-            Not assigned to you. A Manager designates the LeadHand and assigns the crew.
+            Not assigned to you. A Manager designates the {TERMS.crewLeader} and assigns the crew.
           </Body>
           <JobList jobs={created} />
         </>
@@ -204,7 +205,7 @@ function AssignmentHistory() {
               title={`${a.job.job_number} · ${a.job.name}`}
               subtitle={[
                 ASSIGNMENT_STATUS[a.status] ?? a.status,
-                a.is_lead_hand ? 'LeadHand' : null,
+                a.is_lead_hand ? TERMS.crewLeader : null,
                 `since ${formatDateTime(a.assigned_at)}`,
                 a.assigned_by?.id === user?.id ? 'joined yourself' : null,
               ]

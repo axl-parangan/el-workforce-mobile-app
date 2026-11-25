@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 
 import { screen, stackScreenOptions } from '@/components/navigation';
+import { TERMS } from '@/i18n/labels';
 
 export default function JobsLayout() {
   return (
@@ -11,7 +12,7 @@ export default function JobsLayout() {
       <Stack.Screen name="[id]/edit" options={{ title: 'Edit job' }} />
       <Stack.Screen name="[id]/crew" options={{ title: 'Crew' }} />
       <Stack.Screen name="[id]/assignments" options={{ title: 'Assignments' }} />
-      <Stack.Screen name="[id]/lead-hand" options={{ title: 'LeadHand' }} />
+      <Stack.Screen name="[id]/lead-hand" options={{ title: TERMS.crewLeader }} />
     </Stack>
   );
 }

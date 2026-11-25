@@ -21,6 +21,7 @@ import type { StaffSession } from '@/features/timekeeping/schemas';
 import { formatDateTime } from '@/lib/company-time';
 
 import { useStaffSession } from '../hooks';
+import { TERMS } from '@/i18n/labels';
 
 /** Why the review form is not offered, or null when it is. Mirrors the server rules. */
 export function reviewBlocker(
@@ -103,7 +104,7 @@ function ReviewForm({ session }: { session: StaffSession }) {
         label="Reason"
         value={reason}
         onChangeText={setReason}
-        placeholder="Required, e.g. Confirmed with the LeadHand"
+        placeholder={`Required, e.g. Confirmed with the ${TERMS.crewLeader}`}
         multiline
       />
       <Button

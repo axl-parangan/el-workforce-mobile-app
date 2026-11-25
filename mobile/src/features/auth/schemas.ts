@@ -1,19 +1,22 @@
 import { z } from 'zod';
 
+import { TERMS } from '@/i18n/labels';
+
 /**
  * Mirrors backend apps.accounts.models.Role. `worker` is the stored value of the
- * role displayed as "Employee". A role this app version does not know (added
+ * role displayed as "WorkForce" (see src/i18n/labels.ts). A role this app version does not know (added
  * on the server later) becomes `unknown` instead of failing sign-in.
  */
 export const KNOWN_ROLES = ['admin', 'manager', 'leadhand', 'worker'] as const;
 export const roleSchema = z.enum([...KNOWN_ROLES, 'unknown']).catch('unknown');
 export type Role = z.infer<typeof roleSchema>;
 
+/** Display names only; the keys stay the stored role values. */
 export const ROLE_LABELS: Record<Role, string> = {
   admin: 'Admin',
   manager: 'Manager',
-  leadhand: 'LeadHand',
-  worker: 'Employee',
+  leadhand: TERMS.crewLeader,
+  worker: TERMS.workforce,
   unknown: 'Unknown role',
 };
 

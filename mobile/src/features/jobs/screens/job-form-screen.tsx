@@ -32,6 +32,7 @@ import {
 } from '../job-form';
 import { jobPermissions } from '../permissions';
 import { JOB_STATUS_LABELS, jobStatusSchema, type Job } from '../schemas';
+import { TERMS } from '@/i18n/labels';
 
 export function NewJobScreen() {
   const can = useCan();
@@ -67,7 +68,7 @@ export function EditJobScreen() {
     return (
       <Screen>
         <Banner tone="danger">
-          Only Managers, Admins and the LeadHand who manages this job can edit it.
+          {`Only Managers, Admins and the ${TERMS.crewLeader} who manages this job can edit it.`}
         </Banner>
       </Screen>
     );
@@ -157,8 +158,8 @@ function JobForm({
           {mode === 'edit'
             ? 'You can change the name, address and dates. A Manager can change the rest.'
             : creatorLeads
-              ? 'You will be the LeadHand of this job. A Manager can set its status and site location.'
-              : 'You will not be assigned to this job automatically. A Manager designates its LeadHand, assigns the crew, and sets its status and site location.'}
+              ? `You will be the ${TERMS.crewLeader} of this job. A Manager can set its status and site location.`
+              : `You will not be assigned to this job automatically. A Manager designates its ${TERMS.crewLeader}, assigns the crew, and sets its status and site location.`}
         </Body>
       ) : null}
 

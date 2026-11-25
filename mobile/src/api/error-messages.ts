@@ -1,4 +1,5 @@
 import { ApiError, NetworkError, ResponseValidationError, UserFacingError } from './errors';
+import { TERMS } from '@/i18n/labels';
 
 /** Friendly wording for server error codes the user can act on. */
 const CODE_MESSAGES: Record<string, string> = {
@@ -19,7 +20,7 @@ const CODE_MESSAGES: Record<string, string> = {
   field_not_editable: 'You are not allowed to change some of these fields.',
   job_not_editable: 'You are not allowed to edit this job.',
   job_not_assignable: 'This job does not accept new assignments.',
-  not_eligible_lead_hand: 'Only an active LeadHand can lead a job.',
+  not_eligible_lead_hand: `Only an active ${TERMS.crewLeader} can lead a job.`,
   assignment_not_active: 'This assignment is no longer active.',
   assignment_has_sessions: 'This assignment has attendance. End it instead of cancelling.',
   end_date_in_future: 'The end date cannot be in the future.',

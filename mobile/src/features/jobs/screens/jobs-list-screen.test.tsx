@@ -137,7 +137,7 @@ describe('LeadHand', () => {
     await fireEvent.press(screen.getByText('History'));
 
     expect(screen.getByTestId('my-assignment-105')).toHaveTextContent(/Ended.*joined yourself/);
-    expect(screen.getByTestId('my-assignment-101')).toHaveTextContent(/Active · LeadHand/);
+    expect(screen.getByTestId('my-assignment-101')).toHaveTextContent(/Active · Crew Leader/);
   });
 });
 

@@ -11,6 +11,7 @@ import { EmployeePicker } from '../components/employee-picker';
 import { jobKeys, useJob } from '../hooks';
 import { jobPermissions } from '../permissions';
 import type { EmployeeOption } from '../schemas';
+import { TERMS } from '@/i18n/labels';
 
 /** Designate or clear a job's LeadHand (Managers and Admins). */
 export function LeadHandScreen() {
@@ -40,7 +41,7 @@ export function LeadHandScreen() {
   if (!jobPermissions(user, job.data.data).canDesignateLeadHand) {
     return (
       <Screen>
-        <Banner tone="danger">Only Managers and Admins can change the LeadHand of a job.</Banner>
+        <Banner tone="danger">{`Only Managers and Admins can change the ${TERMS.crewLeader} of a job.`}</Banner>
       </Screen>
     );
   }
@@ -50,25 +51,26 @@ export function LeadHandScreen() {
     <Screen>
       {mutation.error ? <Banner tone="danger">{describeError(mutation.error)}</Banner> : null}
       <Card>
-        <Heading>Current LeadHand</Heading>
+        <Heading>{`Current ${TERMS.crewLeader}`}</Heading>
         <Body>{current?.name ?? 'None designated'}</Body>
         <Body muted>
-          The new LeadHand is assigned to the job if they are not already. The previous LeadHand
+          The new {TERMS.crewLeader} is assigned to the job if they are not already. The previous{' '}
+          {TERMS.crewLeader}
           stays on the crew.
         </Body>
       </Card>
       <Card>
-        <Heading>Choose a LeadHand</Heading>
+        <Heading>{`Choose a ${TERMS.crewLeader}`}</Heading>
         <EmployeePicker
           role="leadhand"
           selected={new Set(choice ? [choice.id] : [])}
           disabledIds={new Set(current ? [current.employee_id] : [])}
-          disabledNote="Current LeadHand"
+          disabledNote={`Current ${TERMS.crewLeader}`}
           onToggle={(employee) => setChoice(choice?.id === employee.id ? null : employee)}
         />
       </Card>
       <Button
-        label={choice ? `Make ${choice.name} the LeadHand` : 'Choose someone above'}
+        label={choice ? `Make ${choice.name} the ${TERMS.crewLeader}` : 'Choose someone above'}
         testID="designate-lead-hand"
         disabled={!choice}
         busy={mutation.isPending}
@@ -76,7 +78,7 @@ export function LeadHandScreen() {
       />
       {current ? (
         <Button
-          label="Remove the LeadHand"
+          label={`Remove the ${TERMS.crewLeader}`}
           variant="secondary"
           testID="clear-lead-hand"
           busy={mutation.isPending}

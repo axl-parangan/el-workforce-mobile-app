@@ -26,6 +26,7 @@ import type { Job } from '@/features/jobs/schemas';
 import { listStaffSessions } from '@/features/timekeeping/api';
 import { useCrew } from '@/features/timekeeping/hooks';
 import { formatTime } from '@/lib/company-time';
+import { TERMS } from '@/i18n/labels';
 
 /**
  * Managers and Admins: the company directory (no pay data) with who is on
@@ -139,7 +140,7 @@ function MyCrews() {
         <EmptyState
           testID="team-no-crews"
           title="No crews to show"
-          message="You see the crew of jobs where you are the designated LeadHand and actively assigned."
+          message={`You see the crew of jobs where you are the designated ${TERMS.crewLeader} and actively assigned.`}
         />
       ) : null}
       {managed.map((job) => (

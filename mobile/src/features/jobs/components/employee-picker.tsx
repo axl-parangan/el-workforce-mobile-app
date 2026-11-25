@@ -37,7 +37,7 @@ export function EmployeePicker({
   return (
     <View style={styles.container}>
       <TextField
-        label="Find employee"
+        label="Find a WorkForce member"
         placeholder="Name or employee number"
         value={search}
         onChangeText={setSearch}
@@ -47,7 +47,7 @@ export function EmployeePicker({
         isLoading={query.isPending}
         error={query.error ? describeError(query.error) : null}
         empty={query.isSuccess && employees.length === 0}
-        emptyText="No matching employees."
+        emptyText="No matching WorkForce members."
       />
       {employees.map((employee) => {
         const disabled = disabledIds.has(employee.id);

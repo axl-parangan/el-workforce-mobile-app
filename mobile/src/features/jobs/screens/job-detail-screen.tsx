@@ -13,6 +13,7 @@ import { selfAssign } from '../api';
 import { jobKeys, useAssignedJobs, useJob } from '../hooks';
 import { jobPermissions } from '../permissions';
 import { JOB_STATUS_LABELS, type Job } from '../schemas';
+import { TERMS } from '@/i18n/labels';
 
 export function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -53,7 +54,9 @@ function JobDetails({ job }: { job: Job }) {
         <Body>Status: {JOB_STATUS_LABELS[job.status]}</Body>
         {job.address ? <Body>{job.address}</Body> : null}
         <Body muted>{dates}</Body>
-        <Body>LeadHand: {job.lead_hand?.name ?? 'None designated'}</Body>
+        <Body>
+          {TERMS.crewLeader}: {job.lead_hand?.name ?? 'None designated'}
+        </Body>
         <Body muted>
           {job.geofence.configured
             ? `Site location ${job.geofence.latitude}, ${job.geofence.longitude} · radius ${
@@ -70,8 +73,8 @@ function JobDetails({ job }: { job: Job }) {
           <Body>You are assigned to this job.</Body>
         ) : job.created_by?.id === user?.id ? (
           <Body muted>
-            You created this job but are not assigned to it. A Manager designates the LeadHand and
-            assigns the crew.
+            You created this job but are not assigned to it. A Manager designates the{' '}
+            {TERMS.crewLeader} and assigns the crew.
           </Body>
         ) : (
           <Body muted>You are not assigned to this job.</Body>
@@ -91,7 +94,9 @@ function JobDetails({ job }: { job: Job }) {
       ) : null}
       {allowed.canViewAssignments ? (
         <Button
-          label={allowed.canManageAssignments ? 'Manage assignments' : 'Crew assignments'}
+          label={
+            allowed.canManageAssignments ? 'Manage assignments' : `${TERMS.crewLeader} assignments`
+          }
           variant="secondary"
           testID="open-assignments"
           onPress={() => router.push(to(`/jobs/${job.id}/assignments`))}
@@ -111,7 +116,7 @@ function JobDetails({ job }: { job: Job }) {
       ) : null}
       {allowed.canDesignateLeadHand ? (
         <Button
-          label="Change LeadHand"
+          label={`Change ${TERMS.crewLeader}`}
           variant="secondary"
           testID="open-lead-hand"
           onPress={() => router.push(to(`/jobs/${job.id}/lead-hand`))}
@@ -164,7 +169,7 @@ function SelfAssign({ job }: { job: Job }) {
       <Heading>Join this job</Heading>
       <Body muted>
         You are added as a crew member only. Your crew is not moved, and you do not become the
-        LeadHand of this job.
+        {TERMS.crewLeader} of this job.
       </Body>
       {message ? (
         <Banner tone={message.tone} testID="self-assign-result">

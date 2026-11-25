@@ -1,35 +1,197 @@
-# Mobile QA checklist: jobs, assignments and attendance
+# Mobile QA checklist
 
-Manual checks on real devices (one Android, one iPhone) with a development
-build pointed at a backend that has the demo data. Automated tests cover the
-logic; this list covers what only a device can show: GPS, connectivity
-changes, app lifecycle and layout.
+Manual checks on an Android emulator (and later a real Android phone and an
+iPhone), run against the development backend. Automated tests cover the
+logic; this list covers what only a device can show: layout, safe areas, the
+keyboard, GPS, connectivity changes and app lifecycle.
 
-**Accounts:** `demo.worker@example.com`, `demo.lead@example.com`,
-`demo.manager@example.com`, `demo.admin@example.com`. These exist only in
-the development database; there is no seed command yet. The LeadHand
-manages `DEMO-1` and the worker is assigned to it.
+## 0. Set up and launch (Android emulator)
 
-**Turning the network off:** use airplane mode (with Wi-Fi off). Checking the
-server afterwards: the staff attendance screen, or the Django admin.
+### Prerequisites
 
-## 1. Sign-in and navigation
+- Docker, for the backend and database.
+- Node.js (CI uses Node 22) with npm.
+- The Android SDK, with `emulator` and `adb` on your `PATH`, and an Android
+  Virtual Device (AVD). On the development machine:
+  `emulator -list-avds` lists `Pixel_8` and `Medium_Phone_API_37.0`.
+- Expo Go is installed on the emulator automatically by `npx expo start`
+  (press `a`). All native modules the app uses are included in Expo Go.
 
-- [ ] Wrong password shows "Email or password is incorrect."
-- [ ] An email with a trailing space (from autocomplete) still signs in.
-- [ ] Each role lands on the EL WorkForce dashboard with its own menu:
-  - Employee: Time Log, Jobs, Payroll (coming soon), My Account
-  - LeadHand: Time Log, Jobs, Payroll (coming soon), Team, Attendance, My Account
-  - Manager, Admin: Time Log, Jobs, Payroll and Invoicing (coming soon),
-    Reports, Team, Attendance, My Account
-- [ ] Sections slide in natively; the header back arrow and the Android back
-  gesture return to the dashboard. History opens from Time Log.
-- [ ] Headers sit below the status bar and notch on both platforms; the
-  status bar text is light on the blue header.
-- [ ] Kill and reopen the app while offline: still signed in, Time Log
-  shows the cached jobs and status.
-- [ ] Time Log: the elapsed timer keeps counting after leaving and returning
-  to the screen, and after backgrounding the app.
+### 0.1 Start the backend and database
+
+From the repository root:
+
+```bash
+# First time only
+make env               # creates .env from .env.example; then set DJANGO_SECRET_KEY and POSTGRES_PASSWORD
+make build
+
+# Every time
+make up                # db + backend on http://localhost:8000
+make migrate           # applies new migrations (e.g. timekeeping 0004)
+curl http://localhost:8000/api/v1/health/    # {"status":"ok","database":"ok"}
+make logs              # optional: follow the server log (Ctrl+C to stop)
+```
+
+If `make up` fails with "failed to add the host … pair interfaces:
+operation not supported", the `veth` kernel module is not loaded; run
+`sudo modprobe veth` (or reboot) and try again.
+
+### 0.2 Point the app at the backend
+
+The Android emulator reaches your computer as `10.0.2.2`:
+
+```bash
+cd mobile
+cp .env.example .env.local     # first time only
+# mobile/.env.local must contain:
+# EXPO_PUBLIC_API_URL=http://10.0.2.2:8000/api/v1
+```
+
+`EXPO_PUBLIC_*` values are built into the bundle: after changing
+`.env.local`, restart Expo with `npx expo start --clear`.
+
+### 0.3 Start the emulator
+
+```bash
+emulator -list-avds            # Pixel_8, Medium_Phone_API_37.0
+emulator -avd Pixel_8 &        # boots the emulator in its own window
+adb devices                    # wait until it lists: emulator-5554   device
+```
+
+### 0.4 Start Expo and open the app
+
+```bash
+cd mobile
+npm ci                         # first time, or after package.json changes (= make mobile-install)
+npx expo start                 # = make mobile-start (from the repository root)
+# In the Expo terminal: press  a  to open the app in Expo Go on the emulator.
+#   r  reloads the app, m opens the developer menu.
+```
+
+`npm run android` (`expo start --android`) starts Expo and opens the
+emulator in one step.
+
+### 0.5 Accounts (development database only)
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Employee | `demo.worker@example.com` | `Demo-worker-2026` |
+| LeadHand | `demo.lead@example.com` | `Demo-lead-2026` |
+| Manager | `demo.manager@example.com` | `Demo-manager-2026` |
+| Admin (superuser) | `demo.admin@example.com` | `Demo-admin-2026` |
+
+These exist only in the development database (there is no seed command).
+The LeadHand leads `DEMO-1` and the worker is assigned to it. To switch role,
+open **My Account → Sign out** and sign in with another account.
+
+Before starting, check the worker's Time Log: on the development data the
+worker may still have an old open session (clocked in since 2026-11-13).
+Clock it out with **Clock out of this job only** if you need a clean start;
+this closes a long session in the development data.
+
+### 0.6 Emulator tools used below
+
+- **Airplane mode / network off:** swipe down for Quick Settings, or the
+  emulator's **⋯ → Extended controls → Cellular**, and turn Wi-Fi off.
+- **GPS position:** **⋯ → Extended controls → Location**, set a point and
+  press *Set location*. A point far from the job site is flagged for review,
+  never refused.
+- **Small screen and large text** (reset afterwards):
+
+  ```bash
+  adb shell wm size 720x1280          # reset: adb shell wm size reset
+  adb shell wm density 320            # reset: adb shell wm density reset
+  adb shell settings put system font_scale 1.3   # reset: ... font_scale 1.0
+  ```
+
+- **Verifying on the server:** the Manager's Attendance screen, or the
+  Django admin at <http://localhost:8000/admin/> (signed in as the Admin).
+
+## 1. Visual QA, role by role
+
+Check on `Pixel_8`, then again with the small screen and 1.3 font scale
+from 0.6. Note screenshots of anything clipped, overlapping or hard to read.
+
+### Everyone (do once, as any role)
+
+- [ ] **Sign-in:** blue EL WORKFORCE header under the status bar; the form
+  card overlaps the header. Tap Password: the field and **Sign in** stay
+  visible above the keyboard (also on the small screen).
+- [ ] Wrong password shows "Email or password is incorrect."; an email with
+  a trailing space still signs in.
+- [ ] **Status bar:** clock and battery icons are white and readable on the
+  blue headers. On the dashboard, scroll down: note whether they stay
+  readable once the blue header scrolls away.
+- [ ] **Section headers:** back arrow, title and subtitle aligned; the arrow
+  is vertically centred with the title; long titles end with "…".
+- [ ] **Back:** the header arrow, the Android back gesture and the back
+  button all return to the previous screen, and from a section to the
+  dashboard.
+- [ ] **Bottom edge:** with gesture and with three-button navigation
+  (Settings → System → Navigation mode), the last item of a long list and the
+  dashboard footer are not hidden behind the navigation bar.
+- [ ] **Icons:** dashboard tiles show a clock, $, document, bar chart, two
+  people, briefcase, checklist and person; nothing misaligned or cut off.
+- [ ] **My Account:** profile row (initials, name, email, role badge), sync
+  status, **Sign out**.
+
+### Employee (`demo.worker`)
+
+- [ ] Dashboard shows exactly: Time Log, Jobs, Payroll (Coming soon),
+  My Account. No Team, Attendance, Reports or Invoicing.
+- [ ] **Time Log:** "Today" card; Your jobs; Recent entries with hours;
+  This week total. When clocked in: "Clocked in", the job, "Since HH:MM ·
+  H:MM:SS" counting every second, **Finish workday** (red) and **Clock out of
+  this job only**.
+- [ ] Leave Time Log and come back; background the app for a minute: the
+  timer continues from the real clock-in time (it never restarts at 0).
+- [ ] **History** opens from Time Log → *See all history*; its tabs *My
+  sessions* and *On this phone* render.
+- [ ] **Jobs:** "Assigned to you" and, after creating one, "Created by you";
+  **New job** shows only number, name, address and dates.
+- [ ] **Payroll:** "Current period" with dashes, "Not yet available",
+  "Coming soon", "No pay periods yet"; no amounts, dates or buttons.
+
+### LeadHand (`demo.lead`)
+
+- [ ] Dashboard: Time Log, Jobs, Payroll (Coming soon), Team, Attendance,
+  My Account. No Reports or Invoicing.
+- [ ] **Jobs:** tabs All jobs / Assigned / I lead / History fit on one line
+  (check the small screen); rows show *You lead*, *Assigned* or *Not
+  assigned* badges and a chevron.
+- [ ] A job the LeadHand does not lead shows **Assign myself to this job**
+  and nothing else to manage.
+- [ ] **Team:** one card per job the LeadHand leads (`DEMO-1`), crew rows
+  with initials and green/grey dots, *Crew and group clock · X of N here*.
+- [ ] **Crew** screen (from Team or the job): checkbox rows, **Clock in
+  selected**, **Clock out of this job**, **Finish workday**; the lunch panel
+  rows (name, Paid, Unpaid) fit with a long name.
+- [ ] **Attendance:** tabs Needs review / All / Refused punches fit; a
+  session opens with its details.
+
+### Manager (`demo.manager`)
+
+- [ ] Dashboard: Time Log, Jobs, Payroll and Invoicing (Coming soon),
+  Reports, Team, Attendance, My Account. Scroll to the footer.
+- [ ] **Team:** "On site now X of Y", search, directory rows with initials,
+  role or "No app account", and dots. A very long name wraps cleanly.
+- [ ] **Reports:** four tiles (Clocked in now, Active jobs, Needs review,
+  Refused punches) with real counts; Hours per week and Highlights show
+  "Coming soon".
+- [ ] **Invoicing:** "Coming soon", "No invoices", outstanding balance "—";
+  no buttons.
+- [ ] **Jobs → New job:** every field; status picker (5 options) readable on
+  the small screen; with the keyboard open, the lower fields (latitude,
+  longitude, radius) can be scrolled into view and **Create job** reached.
+- [ ] **Assignments:** list card rows; expanding an assignment shows its
+  date fields and actions without overflowing.
+
+### Admin (`demo.admin`)
+
+- [ ] Same dashboard and screens as the Manager, with "Admin" in the
+  dashboard footer and the My Account badge.
+- [ ] **Change LeadHand** is available on a job.
 
 ## 2. Employee attendance (online)
 
@@ -37,91 +199,107 @@ server afterwards: the staff attendance screen, or the Django admin.
   says "Clocked in to DEMO-1 … at HH:MM" (company time).
 - [ ] Deny location permission, clock in: it is still recorded (flagged for
   review on the server).
-- [ ] Clock out: History shows one closed session with the right times.
+- [ ] **Clock out of this job only:** no lunch question; History shows one
+  closed session with the right times.
 - [ ] Clock in again the same day: a second session appears (multiple
   sessions per day).
 
-## 3. Offline attendance and sync
+## 3. Finishing the workday and lunch
 
-- [ ] Airplane mode on. Clock in. The notice says "Saved on this phone"; the
-  Time screen shows "Clocked in · not sent yet"; a yellow banner shows
-  "1 punch saved on this phone will be sent automatically…".
-- [ ] Still offline, clock out. Banner shows 2 punches.
+- [ ] Clocked in, press **Finish workday**: "Was your lunch paid or
+  unpaid?" with Cancel / Unpaid lunch / Paid lunch, nothing preselected.
+- [ ] Cancel: nothing is recorded; still clocked in.
+- [ ] Choose a lunch: the notice says "… and finished your workday (paid
+  lunch)"; the Today card shows "Workday finished · Finished at HH:MM · Paid
+  lunch" and no clock-in buttons.
+- [ ] Switching jobs (**Switch here**) never asks about lunch.
+- [ ] Offline: Finish workday, then go online; the finish syncs once and the
+  card shows the finished day without "not sent yet".
+
+## 4. Offline attendance and sync
+
+- [ ] Airplane mode on. Clock in. The notice says "Saved on this phone"; Time
+  Log shows "Clocked in · not sent yet"; a yellow banner shows "1 punch saved
+  on this phone will be sent automatically…" (also on the dashboard).
+- [ ] Still offline, **Clock out of this job only**. Banner shows 2 punches.
 - [ ] Airplane mode off. Within a few seconds (or after foregrounding the
   app) the banner disappears. History, My sessions shows **one** closed
-  session with the offline times. History, On this phone shows both as
+  session with the offline times; History, On this phone shows both as
   "Sent and accepted".
 - [ ] Repeat, but kill the app while offline after punching; reopen online.
   The punches sync once.
 - [ ] Toggle airplane mode on and off quickly several times while punches
   are waiting. Still exactly one session (no duplicates).
+- [ ] Kill and reopen the app while offline: still signed in; Time Log shows
+  the cached jobs and status.
 
-## 4. Job switching
+## 5. Job switching
 
-Needs a second job: as the Manager, create one (section 7) and assign the
-demo worker to it.
+Needs a second job: as the Manager, create one and assign the worker to it.
 
-- [ ] Clocked in at job A, press "Switch here" on job B, confirm. Notice
+- [ ] Clocked in at job A, press **Switch here** on job B, confirm. Notice
   says "Moved from A to B at HH:MM". Staff attendance shows A closed and B
   opened at the same minute.
 - [ ] Offline: switch A → B, go online. Both punches sync, same result.
 - [ ] As the Manager, put job B on hold. As the worker (online), switch
   A → B. The notice shows that the clock-in at B was refused and offers
-  "Clock back in to A". Nothing changes until it is pressed; pressing it
-  clocks in to A.
+  **Clock back in to A**. Nothing changes until it is pressed.
 
-## 5. Shared phone (account ownership)
+## 6. Shared phone (account ownership)
 
 - [ ] Signed in as the worker, airplane mode on, clock in.
-- [ ] Account, Sign out: a warning says 1 punch has not been sent and stays
-  on this phone. Choose "Sign out".
+- [ ] My Account → Sign out: a warning says 1 punch has not been sent and
+  stays on this phone. Choose **Sign out**.
 - [ ] The sign-in screen says 1 punch is waiting for the account that
   recorded it.
 - [ ] Airplane mode off. Sign in as the LeadHand. A blue banner says 1 punch
   from another account is waiting. On the server, the worker has **no** new
   punch.
-- [ ] Sign out (no warning: the LeadHand has nothing pending). Sign in as
-  the worker: the punch syncs; the banner disappears.
+- [ ] Sign out (no warning). Sign in as the worker: the punch syncs; the
+  banner disappears.
 
-## 6. LeadHand crew
+## 7. LeadHand crew and jobs
 
-- [ ] As the LeadHand, open `DEMO-1`: buttons for Crew and group clock,
-  Crew assignments, Attendance for this job, Edit job. No "Change LeadHand".
-- [ ] Crew: select the worker, Clock in selected. Results list shows the
+- [ ] As the LeadHand, open `DEMO-1`: Crew and group clock, Crew
+  assignments, Attendance for this job, Edit job. No **Change LeadHand**.
+- [ ] Crew: select the worker, **Clock in selected**. Results list shows the
   worker accepted.
-- [ ] Offline: select, Clock out selected. Message says it was saved; after
-  going online, History, On this phone shows the group punch as sent.
-- [ ] Open a job the LeadHand is assigned to but does not lead (assign them
-  as the Manager): no crew or edit buttons.
+- [ ] Offline: select, **Clock out of this job**. Message says it was saved;
+  after going online, History, On this phone shows the group punch as sent.
+- [ ] **Finish workday** for two people with different lunches (use *All
+  paid*, then change one to Unpaid): each result shows its own lunch.
+- [ ] Join another job (**Assign myself to this job**, online only): it then
+  shows as *Assigned*, with no crew or edit buttons. Offline, the button is
+  disabled with "Joining a job needs an internet connection."
 - [ ] Edit job: only name, address and dates are shown.
-- [ ] New job: create one; the LeadHand is shown as leading it.
+- [ ] New job: the LeadHand is shown as leading it.
 
-## 7. Manager and Admin
+## 8. Manager and Admin
 
 - [ ] Jobs: search by number and name; status filter works.
-- [ ] New job: fill in every field; "Use my current location" fills the
+- [ ] New job: fill in every field; **Use my current location** fills the
   coordinates; save opens the job with the site location shown.
 - [ ] Edit: change only the name; the save succeeds.
-- [ ] Assignments, Assign employees: search, select two, assign. Results
-  show one line per employee; an already-assigned employee is greyed out.
+- [ ] Assignments → Assign employees: search, select two, assign. One result
+  line per employee; an already-assigned employee is greyed out.
 - [ ] Change an assignment's dates, end one, cancel one (made in error). A
   cancel on an assignment with attendance shows "end it instead".
 - [ ] Change LeadHand: only LeadHand accounts are listed. Designate, then
   remove.
-- [ ] Crew group clock while online: works, with an optional reason. Offline:
-  shows "need a connection" and "Try again"; after going online, "Try again"
+- [ ] Crew group clock while online works, with an optional reason. Offline:
+  "need a connection" and **Try again**; after going online, **Try again**
   records it once.
-- [ ] Attendance: Needs review lists flagged sessions; open one, approve
-  with a reason. The Manager's own session shows "You cannot review your own
+- [ ] Attendance: Needs review lists flagged sessions; approve one with a
+  reason. The Manager's own session shows "You cannot review your own
   timesheet."
 
-## 8. Stale data and edge cases
+## 9. Stale data and edge cases
 
-- [ ] Set the phone's clock forward by two days while offline (or leave it
-  offline for over 24 hours): Time and Jobs show "may be out of date", and
+- [ ] Leave the phone offline for over 24 hours (or set its clock forward
+  two days while offline): Time Log and Jobs show "may be out of date", and
   clock-in still works.
 - [ ] Assign the worker with a future start date: clock-in asks "Clock in
   anyway?" with the reason; Cancel records nothing.
 - [ ] A user without an employee record sees "No employee record is linked".
-- [ ] Large text (accessibility font size): Time and Crew screens remain
-  usable; buttons are not clipped.
+- [ ] Large text (font scale 1.3): Time Log, Crew and Jobs remain usable;
+  buttons and badges are not clipped.

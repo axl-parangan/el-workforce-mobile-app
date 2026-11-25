@@ -96,7 +96,7 @@ it('refuses a LeadHand on a job they do not manage', async () => {
   mockUser = makeUser('leadhand');
   mockManages = false;
   await render(<CrewScreen />);
-  expect(screen.getByText(/Only the LeadHand who manages this job/)).toBeTruthy();
+  expect(screen.getByText(/Only the Crew Leader who manages this job/)).toBeTruthy();
   expect(screen.queryByTestId('crew-clock-in')).toBeNull();
 });
 

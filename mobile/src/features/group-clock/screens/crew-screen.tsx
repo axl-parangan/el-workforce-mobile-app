@@ -32,6 +32,7 @@ import { submitOnlineOnly, type PunchOutcome } from '@/features/timekeeping/punc
 import type { BatchResult, Crew } from '@/features/timekeeping/schemas';
 import { formatTime, nowIso } from '@/lib/company-time';
 import { capturePunchLocation } from '@/lib/location';
+import { countOf, TERMS } from '@/i18n/labels';
 
 type Member = Crew['crew'][number];
 type Result =
@@ -62,7 +63,7 @@ export function CrewScreen() {
           <Banner tone="danger">
             {job.error && !job.data
               ? describeError(job.error)
-              : 'Only the LeadHand who manages this job, a Manager or an Admin can record crew attendance.'}
+              : `Only the ${TERMS.crewLeader} who manages this job, a Manager or an Admin can record crew attendance.`}
           </Banner>
         </Screen>
       ) : (
@@ -353,7 +354,7 @@ function resultFor(outcome: PunchOutcome): Result {
       return {
         kind: 'message',
         tone: 'info',
-        text: `Saved on this phone for ${outcome.payload.employee_ids?.length ?? 0} employee(s). It will be sent automatically when you are back online. Each employee's result then appears in History, On this phone.`,
+        text: `Saved on this phone for ${countOf(outcome.payload.employee_ids?.length ?? 0, 'person', 'people')}. It will be sent automatically when you are back online. Each person's result then appears in History, On this phone.`,
       };
   }
 }
