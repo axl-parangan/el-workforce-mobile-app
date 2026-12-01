@@ -16,7 +16,7 @@ from apps.accounts.authorization import Capability
 from apps.jobs.models import Job
 from apps.jobs.selectors import jobs as selectors
 from apps.jobs.selectors import presentation
-from apps.jobs.selectors.scope import assignments_visible_to, can_view_crew
+from apps.jobs.selectors.scope import assignments_visible_to, can_view_crew, client_history_jobs
 from apps.jobs.services import assignments as assignment_services
 from apps.jobs.services import jobs as job_services
 from common.permissions import requires
@@ -28,6 +28,8 @@ CanCreateJobs = requires(Capability.JOBS_CREATE)
 CanEditJobs = requires(Capability.JOBS_EDIT_ANY, Capability.JOBS_EDIT_MANAGED)
 CanManageAssignments = requires(Capability.ASSIGNMENTS_MANAGE)
 CanViewCrew = requires(Capability.ASSIGNMENTS_MANAGE, Capability.ASSIGNMENTS_VIEW_CREW)
+# Client change history (ADR 012); company-wide for jobs.edit_any, else managed jobs.
+CanViewClientHistory = requires(Capability.JOBS_SET_CLIENT)
 
 
 def _validated(serializer_class, data, **kwargs) -> dict:
@@ -146,6 +148,26 @@ class JobAssignmentsView(generics.ListAPIView):
             end_date=data.get("end_date"),
         )
         return _assignment_results(request, job, outcomes)
+
+
+class JobClientChangesView(generics.ListAPIView):
+    """A job's client and kind history (ADR 012). Read-only; rows are append-only.
+
+    Order of checks: ``jobs.set_client`` first (Employees get 403 whether or not
+    the job exists), then one scope lookup (``client_history_jobs``): a job that
+    does not exist and one the caller may not read both give the same 404.
+    """
+
+    permission_classes = (CanViewClientHistory,)
+
+    def get_queryset(self):
+        if not client_history_jobs(self.request.user).filter(pk=self.kwargs["pk"]).exists():
+            raise Http404
+        return selectors.client_change_list(self.kwargs["pk"])
+
+    def list(self, request: Request, *args, **kwargs) -> Response:
+        page = self.paginate_queryset(self.get_queryset())
+        return self.get_paginated_response([presentation.client_change_data(c) for c in page])
 
 
 class JobSelfAssignView(APIView):

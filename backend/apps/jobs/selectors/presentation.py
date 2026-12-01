@@ -14,7 +14,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from apps.clients.models import Client
-from apps.jobs.models import Job, JobAssignment, JobKind
+from apps.jobs.models import Job, JobAssignment, JobClientChange, JobKind
 
 
 def _decimal(value) -> str | None:
@@ -46,6 +46,30 @@ def client_summary(client: Client | None) -> dict | None:
         "id": client.pk,
         "name": client.name,
         "uses_client_managers": client.uses_client_managers,
+    }
+
+
+def _client_identity(client: Client | None) -> dict | None:
+    """A client in history: its id and **current** name, nothing else (D2).
+
+    ``uses_client_managers`` is deliberately absent: it is a current setting, not
+    something that was true when the change was made. The audit row stores only
+    the client's id, so the name is that record's current one.
+    """
+    return None if client is None else {"id": client.pk, "name": client.name}
+
+
+def client_change_data(change: JobClientChange) -> dict:
+    """One audit row, exactly as recorded. No Client Manager data, no pay data."""
+    return {
+        "id": change.pk,
+        "old_kind": change.old_kind,
+        "new_kind": change.new_kind,
+        "old_client": _client_identity(change.old_client),
+        "new_client": _client_identity(change.new_client),
+        "changed_by": _person(change.changed_by),
+        "changed_at": _datetime(change.changed_at),
+        "reason": change.reason,
     }
 
 

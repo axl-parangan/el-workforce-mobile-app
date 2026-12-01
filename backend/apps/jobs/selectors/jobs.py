@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from django.db.models import Q, QuerySet
 
 from apps.accounts.models import User
-from apps.jobs.models import AssignmentStatus, Job, JobAssignment, JobKind
+from apps.jobs.models import AssignmentStatus, Job, JobAssignment, JobClientChange, JobKind
 
 from .scope import assignments_visible_to, jobs_visible_to, managed_jobs, may_change_client
 
@@ -81,6 +81,20 @@ def viewer_context(user: User, jobs: Iterable[Job]) -> dict:
         "client_changeable_job_ids": changeable,
         "jobs_with_sessions": jobs_with_sessions(changeable),
     }
+
+
+def client_change_list(job_id: int) -> QuerySet[JobClientChange]:
+    """A job's client changes, newest first. ``id`` breaks ties, so pages are stable.
+
+    Values come from the audit rows themselves (kind and the old and new client
+    foreign keys), never from the job's current client or kind. Loaded with
+    ``select_related`` so a page costs one query however many rows it holds.
+    """
+    return (
+        JobClientChange.objects.filter(job_id=job_id)
+        .select_related("old_client", "new_client", "changed_by__employee")
+        .order_by("-changed_at", "-id")
+    )
 
 
 def jobs_with_sessions(job_ids: Iterable[int]) -> set[int]:

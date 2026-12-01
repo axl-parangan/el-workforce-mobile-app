@@ -96,6 +96,22 @@ def may_change_client(user: User, job: Job, *, manages: bool | None = None) -> b
     return manages_job(user, job) if manages is None else manages
 
 
+def client_history_jobs(user: User) -> QuerySet[Job]:
+    """Jobs whose client-change history ``user`` may read (ADR 012, Phase 2b-4).
+
+    - Needs ``jobs.set_client``; Employees and everyone else get nothing.
+    - ``jobs.edit_any`` (Managers and Admins): every job.
+    - Crew Leaders: the jobs they manage **right now** (``managed_jobs``), client
+      or internal. The scope is evaluated on every read, so history disappears
+      for a Crew Leader the moment they stop managing the job.
+    """
+    if not has_capability(user, Capability.JOBS_SET_CLIENT):
+        return Job.objects.none()
+    if has_capability(user, Capability.JOBS_EDIT_ANY):
+        return Job.objects.all()
+    return managed_jobs(user)
+
+
 def can_view_crew(user: User, job: Job) -> bool:
     """May ``user`` list the assignments (crew and history) of ``job``?"""
     if has_capability(user, Capability.ASSIGNMENTS_MANAGE):
