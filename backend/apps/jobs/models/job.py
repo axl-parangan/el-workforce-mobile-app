@@ -15,6 +15,13 @@ class JobStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+class JobKind(models.TextChoices):
+    """ADR 012: a client job (billable; may be client-pending) or an internal job."""
+
+    CLIENT = "client", "Client"
+    INTERNAL = "internal", "Internal"
+
+
 class Job(models.Model):
     """A construction job.
 
@@ -23,7 +30,12 @@ class Job(models.Model):
       (apps/jobs/selectors/scope.py).
     - The geofence is optional (ADR 004): latitude/longitude are both set or
       both empty; the radius defaults to 100 m and is customisable per job.
-    - Jobs are not linked to clients (ADR 010).
+    - Client, kind and site (ADR 012): a client job may have a client or be
+      **client-pending** (no client yet; a legitimate state). An internal job
+      never has a client. Client and kind change only through the audited
+      workflow (``JobClientChange``); ``site`` is free text, separate from
+      ``name`` and ``address``. ``db_default`` keeps the defaults in PostgreSQL,
+      so code that predates these columns can still insert jobs.
     """
 
     job_number = models.CharField(max_length=50, unique=True)
@@ -44,6 +56,13 @@ class Job(models.Model):
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=16, choices=JobStatus.choices, default=JobStatus.ACTIVE)
+    kind = models.CharField(
+        max_length=16, choices=JobKind.choices, default=JobKind.CLIENT, db_default=JobKind.CLIENT
+    )
+    client = models.ForeignKey(
+        "clients.Client", on_delete=models.PROTECT, null=True, blank=True, related_name="jobs"
+    )
+    site = models.CharField(max_length=200, blank=True, default="", db_default="")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="jobs_created"
     )
@@ -83,6 +102,16 @@ class Job(models.Model):
                 | Q(end_date__gte=F("start_date")),
                 name="jobs_job_dates_ordered",
             ),
+            models.CheckConstraint(
+                condition=Q(kind__in=JobKind.values),
+                name="jobs_job_kind_valid",
+            ),
+            # Client-pending (a client job without a client) is allowed (K2).
+            models.CheckConstraint(
+                condition=Q(kind=JobKind.CLIENT) | Q(client__isnull=True),
+                name="jobs_job_internal_has_no_client",
+                violation_error_code="internal_job_has_client",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -90,6 +119,10 @@ class Job(models.Model):
 
     def clean(self) -> None:
         super().clean()
+        if self.kind == JobKind.INTERNAL and self.client_id is not None:
+            raise ValidationError(
+                {"client": "An internal job cannot have a client."}, code="internal_job_has_client"
+            )
         if self.lead_hand_id is not None:
             user = self.lead_hand.user
             if not has_capability(user, Capability.JOBS_LEAD):
