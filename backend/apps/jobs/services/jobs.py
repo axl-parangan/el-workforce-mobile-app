@@ -77,6 +77,26 @@ class LeadHandNotEligibleError(ApplicationError):
     default_code = "not_eligible_lead_hand"
 
 
+class JobNotFoundError(ApplicationError):
+    status_code = status.HTTP_404_NOT_FOUND
+    default_code = "not_found"
+
+
+def lock_job(job_id: int) -> Job:
+    """Lock a job row (``FOR UPDATE``) and return it freshly read.
+
+    First step of every write that must serialise on a job (lock order R1: Job,
+    then Client, Client Manager, billing allocations, invoice drafts,
+    DocumentSequence). Must run inside the caller's transaction. Callers must
+    evaluate authorisation against the **returned** row, never against a copy
+    read before the lock.
+    """
+    try:
+        return Job.objects.select_for_update().get(pk=job_id)
+    except Job.DoesNotExist:
+        raise JobNotFoundError("Not found.") from None
+
+
 def editable_fields(user: User) -> frozenset[str]:
     if has_capability(user, Capability.JOBS_EDIT_ANY):
         return ALL_EDIT_FIELDS

@@ -52,9 +52,12 @@ def lock_client_for_reference(client_id: int, *, field: str = "client_id") -> Cl
     Client Manager). Only for **newly** chosen clients; keeping a job's current
     client needs no lock and no active check.
     """
-    client = Client.objects.select_for_update(no_key=True).filter(pk=client_id).first()
-    if client is None:
-        raise ClientValidationError("Invalid input.", details={field: ["Unknown client."]})
+    try:
+        client = Client.objects.select_for_update(no_key=True).get(pk=client_id)
+    except Client.DoesNotExist:
+        raise ClientValidationError(
+            "Invalid input.", details={field: ["Unknown client."]}
+        ) from None
     if not client.is_active:
         raise ClientInactiveError(
             "This client is inactive and cannot be selected.",
