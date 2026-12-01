@@ -12,6 +12,22 @@ Rules (approved 2026-11-10):
   creator, but is neither designated nor assigned: the job starts with no
   LeadHand and no crew, and Managers/Admins staff it through the usual flows.
 
+Client, kind and site (ADR 012, Phase 2):
+- ``site`` (free text) may be set by every creator and edited with the other
+  managed-job fields.
+- ``client_id`` may be sent at creation only with ``jobs.set_client`` (Crew
+  Leaders, Managers, Admins), naming an **active** client, which is locked
+  first (lock order R1). Employees create client-pending jobs.
+- ``kind`` (internal jobs) may be sent only with ``jobs.edit_any``. An internal
+  job never has a client.
+- Changing a job's client or kind later goes through the audited workflow, never
+  through ``update_job``. Creating a job writes no ``JobClientChange`` (D8).
+
+Field authorisation (Correction A, A1): ``authorize_job_fields`` decides which
+fields a caller may **send**. Views call it before validating the request, so an
+unauthorised field is 403 ``field_not_editable`` whatever its value; the
+services call it again as defence in depth.
+
 Who may act at all is a capability; which jobs is decided by scope selectors.
 """
 
@@ -22,15 +38,16 @@ from rest_framework import status
 
 from apps.accounts.authorization import Capability, has_capability
 from apps.accounts.models import User
-from apps.jobs.models import Job
+from apps.clients.services.clients import lock_client_for_reference
+from apps.jobs.models import Job, JobKind
 from apps.jobs.selectors.scope import jobs_editable_by
 from apps.workforce.models import Employee
 from common.exceptions import ApplicationError
 
 from .assignments import ensure_active_assignment, require_assignable_job
 
-# Fields a LeadHand may edit on jobs they manage (Q3).
-MANAGED_EDIT_FIELDS = frozenset({"name", "address", "start_date", "end_date"})
+# Fields a LeadHand may edit on jobs they manage (Q3; ``site`` from ADR 012).
+MANAGED_EDIT_FIELDS = frozenset({"name", "address", "start_date", "end_date", "site"})
 # Fields any job creator may set (LeadHands and Employees; Q3).
 CREATE_FIELDS = MANAGED_EDIT_FIELDS | {"job_number"}
 # Fields Managers and Admins may edit.
@@ -41,11 +58,19 @@ ALL_EDIT_FIELDS = MANAGED_EDIT_FIELDS | {
     "longitude",
     "geofence_radius_meters",
 }
+# Creation-only fields with their own capability (request field names).
+LEAD_HAND_FIELD = "lead_hand_id"
+CLIENT_FIELD = "client_id"
+KIND_FIELD = "kind"
 
 
 class JobPermissionError(ApplicationError):
     status_code = status.HTTP_403_FORBIDDEN
     default_code = "job_forbidden"
+
+
+class JobValidationError(ApplicationError):
+    default_code = "validation_error"
 
 
 class LeadHandNotEligibleError(ApplicationError):
@@ -60,11 +85,32 @@ def editable_fields(user: User) -> frozenset[str]:
     return frozenset()
 
 
-def _require_fields_allowed(user: User, fields: set[str], *, creating: bool) -> None:
-    allowed = editable_fields(user)
+def sendable_fields(user: User, *, creating: bool) -> frozenset[str]:
+    """Request fields ``user`` may send when creating (or editing) a job."""
+    allowed = set(editable_fields(user))
     if creating:
-        allowed = allowed | CREATE_FIELDS
-    forbidden = sorted(fields - allowed)
+        allowed |= CREATE_FIELDS
+        if has_capability(user, Capability.ASSIGNMENTS_MANAGE):
+            allowed.add(LEAD_HAND_FIELD)
+        if has_capability(user, Capability.JOBS_SET_CLIENT):
+            allowed.add(CLIENT_FIELD)
+        if has_capability(user, Capability.JOBS_EDIT_ANY):
+            allowed.add(KIND_FIELD)
+    return frozenset(allowed)
+
+
+def authorize_job_fields(
+    user: User, fields: set[str], *, creating: bool, job: Job | None = None
+) -> None:
+    """Refuse fields ``user`` may not send, before any of their values is validated.
+
+    The presence of a field is what is authorised (A1): an unauthorised field is
+    refused even when its value is null, the default, an unknown id or invalid.
+    For edits, ``job`` is checked first (``job_not_editable``).
+    """
+    if job is not None and not jobs_editable_by(user).filter(pk=job.pk).exists():
+        raise JobPermissionError("You are not allowed to edit this job.", code="job_not_editable")
+    forbidden = sorted(set(fields) - sendable_fields(user, creating=creating))
     if forbidden:
         raise JobPermissionError(
             "You are not allowed to set some of these fields.",
@@ -74,13 +120,23 @@ def _require_fields_allowed(user: User, fields: set[str], *, creating: bool) -> 
 
 
 def create_job(*, actor: User, data: dict, lead_hand: Employee | None = None) -> Job:
-    """Create a job. ``data`` holds model field values validated by the API layer."""
+    """Create a job. ``data`` holds the validated request fields, except ``lead_hand_id``.
+
+    ``data`` may include ``client_id`` (an id, or None) and ``kind``; their
+    senders are authorised again here, as defence in depth.
+    """
     if not has_capability(actor, Capability.JOBS_CREATE):
         raise JobPermissionError("You are not allowed to create jobs.")
-    _require_fields_allowed(actor, set(data), creating=True)
-    if lead_hand is not None and not has_capability(actor, Capability.ASSIGNMENTS_MANAGE):
-        raise JobPermissionError(
-            "You are not allowed to designate a LeadHand.", code="field_not_editable"
+    data = dict(data)
+    sent = set(data) | ({LEAD_HAND_FIELD} if lead_hand is not None else set())
+    authorize_job_fields(actor, sent, creating=True)
+
+    client_id = data.pop(CLIENT_FIELD, None)
+    if data.get(KIND_FIELD) == JobKind.INTERNAL and client_id is not None:
+        raise JobValidationError(
+            "An internal job cannot have a client.",
+            code="internal_job_has_client",
+            details={CLIENT_FIELD: ["An internal job cannot have a client."]},
         )
 
     # Q1: a LeadHand creator leads (and is assigned to) the job they create.
@@ -95,6 +151,10 @@ def create_job(*, actor: User, data: dict, lead_hand: Employee | None = None) ->
             )
 
     with transaction.atomic():
+        if client_id is not None:
+            # D2: only an active client can be chosen; locked against a concurrent
+            # deactivation. The new job row is not yet visible to anyone else.
+            data["client"] = lock_client_for_reference(client_id, field=CLIENT_FIELD)
         job = Job(**data, created_by=actor, updated_by=actor)
         job.full_clean()
         job.save()
@@ -106,10 +166,11 @@ def create_job(*, actor: User, data: dict, lead_hand: Employee | None = None) ->
 
 
 def update_job(*, actor: User, job: Job, data: dict) -> Job:
-    """Edit a job's fields. LeadHands only on jobs they manage, and only Q3 fields."""
-    if not jobs_editable_by(actor).filter(pk=job.pk).exists():
-        raise JobPermissionError("You are not allowed to edit this job.", code="job_not_editable")
-    _require_fields_allowed(actor, set(data), creating=False)
+    """Edit a job's fields. LeadHands only on jobs they manage, and only Q3 fields.
+
+    Never changes ``client`` or ``kind``: those go through the audited workflow.
+    """
+    authorize_job_fields(actor, set(data), creating=False, job=job)
 
     with transaction.atomic():
         job = Job.objects.select_for_update().get(pk=job.pk)

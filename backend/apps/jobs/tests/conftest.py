@@ -58,3 +58,20 @@ def other_job(make_job, make_employee, make_assignment, manager):
     make_assignment(employee=other_lead, job=job, assigned_by=manager.user)
     make_assignment(employee=make_employee(name="Their crew"), job=job, assigned_by=manager.user)
     return job
+
+
+# --- Clients (ADR 012) ----------------------------------------------------------------
+
+
+@pytest.fixture
+def acme():
+    from apps.clients.models import Client
+
+    return Client.objects.create(name="Acme Construction", uses_client_managers=True)
+
+
+@pytest.fixture
+def inactive_client():
+    from apps.clients.models import Client
+
+    return Client.objects.create(name="Old Client", is_active=False)

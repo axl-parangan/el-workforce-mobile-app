@@ -41,6 +41,8 @@ EXPECTED = {
         C.ASSIGNMENTS_SELF_ASSIGN,
         # 2026-12-02 (ADR 012): browse clients; no contact details, no editing.
         C.CLIENTS_VIEW,
+        # ADR 012 Phase 2: choose a client at creation; change it on managed jobs.
+        C.JOBS_SET_CLIENT,
     },
     Role.MANAGER: {
         C.ATTENDANCE_RECORD_SELF,
@@ -59,6 +61,7 @@ EXPECTED = {
         # 2026-12-02 (ADR 012): clients and Client Managers, with contact details.
         C.CLIENTS_VIEW,
         C.CLIENTS_MANAGE,
+        C.JOBS_SET_CLIENT,
     },
 }
 EXPECTED[Role.ADMIN] = EXPECTED[Role.MANAGER] | {C.ACCOUNTS_MANAGE_MANAGERS}
@@ -107,6 +110,8 @@ def test_employees_get_job_creation_and_nothing_else_new():
         # their assigned jobs (ADR 012, K7, from Phase 2).
         C.CLIENTS_VIEW,
         C.CLIENTS_MANAGE,
+        # Employees create client-pending jobs only (ADR 012).
+        C.JOBS_SET_CLIENT,
     ):
         assert forbidden not in worker
 

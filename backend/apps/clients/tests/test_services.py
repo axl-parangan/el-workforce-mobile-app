@@ -225,3 +225,26 @@ def test_blank_rename_is_refused(manager, jane):
 def test_update_refuses_non_managers(leadhand, jane):
     with pytest.raises(ClientPermissionError):
         update_client_manager(actor=leadhand, manager=jane, data={"is_active": False})
+
+
+# --- Locking a client for another domain (ADR 012, D2 and R1) -------------------------------
+
+
+def test_lock_client_for_reference_returns_an_active_client(acme):
+    from apps.clients.services.clients import lock_client_for_reference
+
+    assert lock_client_for_reference(acme.pk) == acme
+
+
+def test_lock_client_for_reference_refuses_unknown_and_inactive_clients(acme):
+    from apps.clients.services.clients import ClientInactiveError, lock_client_for_reference
+
+    with pytest.raises(ClientValidationError) as unknown:
+        lock_client_for_reference(999_999)
+    assert unknown.value.details == {"client_id": ["Unknown client."]}
+
+    Client.objects.filter(pk=acme.pk).update(is_active=False)
+    with pytest.raises(ClientInactiveError) as inactive:
+        lock_client_for_reference(acme.pk, field="new_client_id")
+    assert inactive.value.code == "client_inactive"
+    assert inactive.value.details == {"new_client_id": ["This client is inactive."]}

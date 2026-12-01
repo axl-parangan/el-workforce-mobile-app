@@ -64,6 +64,12 @@ class Capability(StrEnum):
     # Create and manage Manager accounts.
     ACCOUNTS_MANAGE_MANAGERS = "accounts.manage_managers"
 
+    # --- Job clients (ADR 012) -----------------------------------------------------------
+    # Choose a job's client when creating it, and change it (Crew Leaders: only on
+    # the jobs they manage, never clearing it; apps/jobs/services). ``kind``
+    # (internal jobs) additionally needs jobs.edit_any.
+    JOBS_SET_CLIENT = "jobs.set_client"
+
     # --- Clients (ADR 012) ---------------------------------------------------------------
     # Browse clients and Client Manager names (no contact details).
     CLIENTS_VIEW = "clients.view"
@@ -91,6 +97,7 @@ _LEADHAND = _EMPLOYEE | {
     Capability.ASSIGNMENTS_VIEW_CREW,
     Capability.ASSIGNMENTS_SELF_ASSIGN,
     Capability.CLIENTS_VIEW,
+    Capability.JOBS_SET_CLIENT,
 }
 
 # Manager: company-wide operations. Still an employee who clocks in themselves.
@@ -105,6 +112,7 @@ _MANAGER = _EMPLOYEE | {
     Capability.ACCOUNTS_MANAGE_STAFF,
     Capability.CLIENTS_VIEW,
     Capability.CLIENTS_MANAGE,
+    Capability.JOBS_SET_CLIENT,
 }
 
 # Admin: everything a Manager can do, plus managing Managers.

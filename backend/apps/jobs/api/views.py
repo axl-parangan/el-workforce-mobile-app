@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 from apps.accounts.authorization import Capability
 from apps.jobs.models import Job
 from apps.jobs.selectors import jobs as selectors
+from apps.jobs.selectors import presentation
 from apps.jobs.selectors.scope import assignments_visible_to, can_view_crew
 from apps.jobs.services import assignments as assignment_services
 from apps.jobs.services import jobs as job_services
@@ -35,6 +36,17 @@ def _validated(serializer_class, data, **kwargs) -> dict:
     return serializer.validated_data
 
 
+def _authorize_sent_fields(request: Request, serializer_class, *, creating: bool, job=None):
+    """Correction A / A1: authorise which known fields were sent, before validating them.
+
+    Unknown fields are left to the strict serializer (400); fields the caller may
+    not send are 403 ``field_not_editable`` whatever their values.
+    """
+    if isinstance(request.data, dict):
+        sent = set(request.data) & set(serializer_class().fields)
+        job_services.authorize_job_fields(request.user, sent, creating=creating, job=job)
+
+
 def _visible_job_or_404(request: Request, job_id: int):
     job = selectors.visible_job(request.user, job_id)
     if job is None:
@@ -45,7 +57,7 @@ def _visible_job_or_404(request: Request, job_id: int):
 def _job_response(request: Request, job: Job, status_code=status.HTTP_200_OK) -> Response:
     job = selectors.for_display(Job.objects.filter(pk=job.pk)).get()
     viewer = selectors.viewer_context(request.user, [job])
-    return Response(s.job_data(job, viewer), status=status_code)
+    return Response(presentation.job_data(job, viewer), status=status_code)
 
 
 # --- Jobs ---------------------------------------------------------------------------
@@ -63,9 +75,10 @@ class JobListCreateView(generics.ListAPIView):
     def list(self, request: Request, *args, **kwargs) -> Response:
         page = self.paginate_queryset(self.get_queryset())
         viewer = selectors.viewer_context(request.user, page)
-        return self.get_paginated_response([s.job_data(job, viewer) for job in page])
+        return self.get_paginated_response([presentation.job_data(job, viewer) for job in page])
 
     def post(self, request: Request) -> Response:
+        _authorize_sent_fields(request, s.JobCreateSerializer, creating=True)
         data = dict(_validated(s.JobCreateSerializer, request.data))
         lead_hand = data.pop("lead_hand_id", None)
         job = job_services.create_job(actor=request.user, data=data, lead_hand=lead_hand)
@@ -82,6 +95,7 @@ class JobDetailView(APIView):
 
     def patch(self, request: Request, pk: int) -> Response:
         job = _visible_job_or_404(request, pk)
+        _authorize_sent_fields(request, s.JobUpdateSerializer, creating=False, job=job)
         data = _validated(s.JobUpdateSerializer, request.data, instance=job, partial=True)
         job = job_services.update_job(actor=request.user, job=job, data=dict(data))
         return _job_response(request, job)
@@ -119,7 +133,7 @@ class JobAssignmentsView(generics.ListAPIView):
 
     def list(self, request: Request, *args, **kwargs) -> Response:
         page = self.paginate_queryset(self.get_queryset())
-        return self.get_paginated_response([s.assignment_data(a) for a in page])
+        return self.get_paginated_response([presentation.assignment_data(a) for a in page])
 
     def post(self, request: Request, pk: int) -> Response:
         job = _visible_job_or_404(request, pk)
@@ -159,7 +173,7 @@ def _assignment_results(request: Request, job, outcomes) -> Response:
                 "status": "assigned" if outcome.assigned else "rejected",
                 "code": outcome.code,
                 "message": outcome.message,
-                "assignment": s.assignment_data(assignment) if assignment else None,
+                "assignment": presentation.assignment_data(assignment) if assignment else None,
             }
         )
     return Response(
@@ -181,7 +195,7 @@ class AssignmentListView(generics.ListAPIView):
 
     def list(self, request: Request, *args, **kwargs) -> Response:
         page = self.paginate_queryset(self.get_queryset())
-        return self.get_paginated_response([s.assignment_data(a) for a in page])
+        return self.get_paginated_response([presentation.assignment_data(a) for a in page])
 
 
 class MyAssignmentListView(AssignmentListView):
@@ -193,7 +207,7 @@ class MyAssignmentListView(AssignmentListView):
 def _visible_assignment_or_404(request: Request, pk: int):
     assignment = (
         assignments_visible_to(request.user)
-        .select_related("job", "employee", "assigned_by__employee")
+        .select_related("job", "job__client", "employee", "assigned_by__employee")
         .filter(pk=pk)
         .first()
     )
@@ -203,7 +217,9 @@ def _visible_assignment_or_404(request: Request, pk: int):
 
 
 def _assignment_response(request: Request, assignment) -> Response:
-    return Response(s.assignment_data(_visible_assignment_or_404(request, assignment.pk)))
+    return Response(
+        presentation.assignment_data(_visible_assignment_or_404(request, assignment.pk))
+    )
 
 
 class AssignmentDetailView(APIView):
@@ -212,7 +228,7 @@ class AssignmentDetailView(APIView):
         return [permission() for permission in classes]
 
     def get(self, request: Request, pk: int) -> Response:
-        return Response(s.assignment_data(_visible_assignment_or_404(request, pk)))
+        return Response(presentation.assignment_data(_visible_assignment_or_404(request, pk)))
 
     def patch(self, request: Request, pk: int) -> Response:
         assignment = _visible_assignment_or_404(request, pk)

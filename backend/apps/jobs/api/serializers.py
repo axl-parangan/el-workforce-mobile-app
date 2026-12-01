@@ -1,11 +1,17 @@
-"""Request validation and response shapes for jobs and assignments. No business rules."""
+"""Request validation for jobs and assignments. No business rules.
+
+Response shapes live in ``apps/jobs/selectors/presentation.py`` (ADR 012, C2),
+shared with the workflows API. Which fields a caller may send is decided by
+``apps/jobs/services/jobs.authorize_job_fields``, checked by the views
+**before** these serializers run (Correction A, A1).
+"""
 
 from __future__ import annotations
 
 from django.conf import settings
 from rest_framework import serializers
 
-from apps.jobs.models import AssignmentStatus, Job, JobAssignment, JobStatus
+from apps.jobs.models import AssignmentStatus, JobKind, JobStatus
 from apps.workforce.models import Employee
 
 
@@ -46,6 +52,7 @@ class _JobFieldsSerializer(_StrictSerializer):
     start_date = serializers.DateField(allow_null=True, required=False)
     end_date = serializers.DateField(allow_null=True, required=False)
     status = serializers.ChoiceField(choices=JobStatus.choices, required=False)
+    site = serializers.CharField(max_length=200, allow_blank=True, required=False)
 
     def validate(self, attrs):
         job = self.instance
@@ -70,6 +77,11 @@ class JobCreateSerializer(_JobFieldsSerializer):
     lead_hand_id = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(), allow_null=True, required=False
     )
+    # Creation only: changing them later goes through the audited workflow (ADR 012).
+    # A plain integer: the client is looked up (and locked) by the service, after
+    # the caller has been authorised to send this field at all.
+    client_id = serializers.IntegerField(min_value=1, allow_null=True, required=False)
+    kind = serializers.ChoiceField(choices=JobKind.choices, required=False)
 
 
 class JobUpdateSerializer(_JobFieldsSerializer):
@@ -90,6 +102,10 @@ class JobFilterSerializer(serializers.Serializer):
     search = serializers.CharField(required=False, max_length=100)
     managed_by_me = serializers.BooleanField(required=False, default=False)
     assigned_to_me = serializers.BooleanField(required=False, default=False)
+    client_id = serializers.IntegerField(required=False, min_value=1)
+    kind = serializers.ChoiceField(choices=JobKind.choices, required=False)
+    # true: client jobs with no client yet; false: every other job.
+    client_pending = serializers.BooleanField(required=False, allow_null=True, default=None)
 
 
 # --- Assignments: input ---------------------------------------------------------------
@@ -143,80 +159,3 @@ class AssignmentFilterSerializer(serializers.Serializer):
 
     def validate_status(self, value):
         return None if value == "all" else value
-
-
-# --- Output ----------------------------------------------------------------------------
-
-
-def _decimal(value) -> str | None:
-    return None if value is None else str(value)
-
-
-def _datetime(value) -> str | None:
-    return None if value is None else serializers.DateTimeField().to_representation(value)
-
-
-def _date(value) -> str | None:
-    return None if value is None else value.isoformat()
-
-
-def _person(user) -> dict | None:
-    """A user shown by name only; emails are not exposed in job data."""
-    if user is None:
-        return None
-    employee = getattr(user, "employee", None)
-    name = user.get_full_name() or (employee.name if employee else "")
-    return {"id": user.pk, "name": name}
-
-
-def job_data(job: Job, viewer: dict) -> dict:
-    configured = job.latitude is not None and job.longitude is not None
-    return {
-        "id": job.pk,
-        "job_number": job.job_number,
-        "name": job.name,
-        "address": job.address,
-        "status": job.status,
-        "start_date": _date(job.start_date),
-        "end_date": _date(job.end_date),
-        "geofence": {
-            "configured": configured,
-            "latitude": _decimal(job.latitude),
-            "longitude": _decimal(job.longitude),
-            "radius_meters": job.geofence_radius_meters,
-        },
-        "lead_hand": None
-        if job.lead_hand_id is None
-        else {"employee_id": job.lead_hand_id, "name": job.lead_hand.name},
-        "viewer": {
-            "manages_job": job.pk in viewer["managed_job_ids"],
-            "is_lead_hand": job.lead_hand_id is not None
-            and job.lead_hand_id == viewer["my_employee_id"],
-            "my_assignment_id": viewer["my_assignment_ids"].get(job.pk),
-        },
-        "created_by": _person(job.created_by),
-        "updated_by": _person(job.updated_by),
-        "created_at": _datetime(job.created_at),
-        "updated_at": _datetime(job.updated_at),
-    }
-
-
-def assignment_data(assignment: JobAssignment) -> dict:
-    employee, job = assignment.employee, assignment.job
-    return {
-        "id": assignment.pk,
-        "job": {"id": job.pk, "job_number": job.job_number, "name": job.name},
-        "employee": {
-            "id": employee.pk,
-            "name": employee.name,
-            "employee_number": employee.employee_number,
-            "has_account": employee.user_id is not None,
-        },
-        "status": assignment.status,
-        "start_date": _date(assignment.start_date),
-        "end_date": _date(assignment.end_date),
-        "is_lead_hand": job.lead_hand_id == employee.pk,
-        "assigned_at": _datetime(assignment.assigned_at),
-        "assigned_by": _person(assignment.assigned_by),
-        "updated_at": _datetime(assignment.updated_at),
-    }

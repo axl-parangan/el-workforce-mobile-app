@@ -1,0 +1,113 @@
+"""Read-side presentation of jobs and assignments (ADR 012, decision C2).
+
+Shared by the jobs API and the cross-domain workflows API (``apps/workflows``),
+so neither has to import the other's ``api`` package (ADR 001, rule 4). Output
+formatting only: no request handling, validation or business rules.
+
+Clients appear only as ``{id, name, uses_client_managers}``. Client Manager
+names, emails and phones are never part of job or assignment data (K7; names
+arrive with Phase 4).
+"""
+
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from apps.clients.models import Client
+from apps.jobs.models import Job, JobAssignment, JobKind
+
+
+def _decimal(value) -> str | None:
+    return None if value is None else str(value)
+
+
+def _datetime(value) -> str | None:
+    return None if value is None else serializers.DateTimeField().to_representation(value)
+
+
+def _date(value) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+def _person(user) -> dict | None:
+    """A user shown by name only; emails are not exposed in job data."""
+    if user is None:
+        return None
+    employee = getattr(user, "employee", None)
+    name = user.get_full_name() or (employee.name if employee else "")
+    return {"id": user.pk, "name": name}
+
+
+def client_summary(client: Client | None) -> dict | None:
+    """The only client shape in job and assignment data."""
+    if client is None:
+        return None
+    return {
+        "id": client.pk,
+        "name": client.name,
+        "uses_client_managers": client.uses_client_managers,
+    }
+
+
+def job_data(job: Job, viewer: dict) -> dict:
+    configured = job.latitude is not None and job.longitude is not None
+    return {
+        "id": job.pk,
+        "job_number": job.job_number,
+        "name": job.name,
+        "address": job.address,
+        "status": job.status,
+        "start_date": _date(job.start_date),
+        "end_date": _date(job.end_date),
+        "geofence": {
+            "configured": configured,
+            "latitude": _decimal(job.latitude),
+            "longitude": _decimal(job.longitude),
+            "radius_meters": job.geofence_radius_meters,
+        },
+        "lead_hand": None
+        if job.lead_hand_id is None
+        else {"employee_id": job.lead_hand_id, "name": job.lead_hand.name},
+        "viewer": {
+            "manages_job": job.pk in viewer["managed_job_ids"],
+            "is_lead_hand": job.lead_hand_id is not None
+            and job.lead_hand_id == viewer["my_employee_id"],
+            "my_assignment_id": viewer["my_assignment_ids"].get(job.pk),
+        },
+        "kind": job.kind,
+        "client": client_summary(job.client),
+        # A client job without a client yet (a legitimate state, ADR 012 K2).
+        "client_pending": job.kind == JobKind.CLIENT and job.client_id is None,
+        "site": job.site,
+        "created_by": _person(job.created_by),
+        "updated_by": _person(job.updated_by),
+        "created_at": _datetime(job.created_at),
+        "updated_at": _datetime(job.updated_at),
+    }
+
+
+def assignment_data(assignment: JobAssignment) -> dict:
+    employee, job = assignment.employee, assignment.job
+    return {
+        "id": assignment.pk,
+        "job": {
+            "id": job.pk,
+            "job_number": job.job_number,
+            "name": job.name,
+            # D1: the client only; Client Manager names wait for Phase 4.
+            "client": client_summary(job.client),
+        },
+        "employee": {
+            "id": employee.pk,
+            "name": employee.name,
+            "employee_number": employee.employee_number,
+            "has_account": employee.user_id is not None,
+        },
+        "status": assignment.status,
+        "start_date": _date(assignment.start_date),
+        "end_date": _date(assignment.end_date),
+        "is_lead_hand": job.lead_hand_id == employee.pk,
+        "assigned_at": _datetime(assignment.assigned_at),
+        "assigned_by": _person(assignment.assigned_by),
+        "updated_at": _datetime(assignment.updated_at),
+    }

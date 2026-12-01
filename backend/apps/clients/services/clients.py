@@ -37,6 +37,32 @@ def clean_required_text(value: str, field: str) -> str:
     return cleaned
 
 
+class ClientInactiveError(ApplicationError):
+    default_code = "client_inactive"
+
+
+def lock_client_for_reference(client_id: int, *, field: str = "client_id") -> Client:
+    """Lock an **active** client that another domain is about to reference (ADR 012, D2).
+
+    Takes ``FOR NO KEY UPDATE`` on the client row, which conflicts with the
+    ``FOR UPDATE`` that ``update_client`` takes to deactivate it. So a client
+    being deactivated concurrently is either assigned first (and kept, D2) or
+    seen as inactive here, never assigned after deactivation. Must run inside
+    the caller's transaction, after any Job lock (lock order R1: Job, Client,
+    Client Manager). Only for **newly** chosen clients; keeping a job's current
+    client needs no lock and no active check.
+    """
+    client = Client.objects.select_for_update(no_key=True).filter(pk=client_id).first()
+    if client is None:
+        raise ClientValidationError("Invalid input.", details={field: ["Unknown client."]})
+    if not client.is_active:
+        raise ClientInactiveError(
+            "This client is inactive and cannot be selected.",
+            details={field: ["This client is inactive."]},
+        )
+    return client
+
+
 def create_client(
     *,
     actor: User,

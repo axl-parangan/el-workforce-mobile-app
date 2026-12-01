@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from django.db.models import Q, QuerySet
 
 from apps.accounts.models import User
-from apps.jobs.models import AssignmentStatus, Job, JobAssignment
+from apps.jobs.models import AssignmentStatus, Job, JobAssignment, JobKind
 
 from .scope import assignments_visible_to, jobs_visible_to, managed_jobs
 
@@ -19,7 +19,11 @@ def job_list(
     search: str | None = None,
     managed_by_me: bool = False,
     assigned_to_me: bool = False,
+    client_id: int | None = None,
+    kind: str | None = None,
+    client_pending: bool | None = None,
 ) -> QuerySet[Job]:
+    """Visible jobs, filtered. Filters only narrow what ``jobs_visible_to`` allows."""
     queryset = jobs_visible_to(user)
     if status:
         queryset = queryset.filter(status=status)
@@ -31,11 +35,20 @@ def job_list(
         queryset = queryset.filter(
             assignments__employee__user=user, assignments__status=AssignmentStatus.ACTIVE
         )
+    if client_id is not None:
+        queryset = queryset.filter(client_id=client_id)
+    if kind:
+        queryset = queryset.filter(kind=kind)
+    if client_pending is not None:
+        pending = Q(kind=JobKind.CLIENT, client__isnull=True)
+        queryset = queryset.filter(pending if client_pending else ~pending)
     return for_display(queryset.distinct()).order_by("job_number")
 
 
 def for_display(queryset: QuerySet[Job]) -> QuerySet[Job]:
-    return queryset.select_related("lead_hand", "created_by__employee", "updated_by__employee")
+    return queryset.select_related(
+        "lead_hand", "client", "created_by__employee", "updated_by__employee"
+    )
 
 
 def visible_job(user: User, job_id: int) -> Job | None:
@@ -76,6 +89,6 @@ def assignment_list(
         queryset = queryset.filter(employee_id=employee_id)
     if status:
         queryset = queryset.filter(status=status)
-    return queryset.select_related("job", "employee", "assigned_by__employee").order_by(
-        "-assigned_at", "-pk"
-    )
+    return queryset.select_related(
+        "job", "job__client", "employee", "assigned_by__employee"
+    ).order_by("-assigned_at", "-pk")
