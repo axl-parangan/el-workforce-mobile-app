@@ -79,6 +79,14 @@ def job_data(job: Job, viewer: dict) -> dict:
         # A client job without a client yet (a legitimate state, ADR 012 K2).
         "client_pending": job.kind == JobKind.CLIENT and job.client_id is None,
         "site": job.site,
+        # D7/R2: always present. A boolean only for viewers who may change the
+        # client (true when the job has any work session, so a reason is needed);
+        # null for everyone else. Decided by the server only.
+        "client_change_requires_reason": (
+            job.pk in viewer["jobs_with_sessions"]
+            if job.pk in viewer["client_changeable_job_ids"]
+            else None
+        ),
         "created_by": _person(job.created_by),
         "updated_by": _person(job.updated_by),
         "created_at": _datetime(job.created_at),

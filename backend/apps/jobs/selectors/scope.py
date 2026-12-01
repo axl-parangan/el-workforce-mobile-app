@@ -18,7 +18,7 @@ from django.db.models import Q, QuerySet
 
 from apps.accounts.authorization import Capability, has_capability
 from apps.accounts.models import User
-from apps.jobs.models import AssignmentStatus, Job, JobAssignment
+from apps.jobs.models import AssignmentStatus, Job, JobAssignment, JobKind
 
 
 def managed_jobs(user: User) -> QuerySet[Job]:
@@ -73,6 +73,27 @@ def jobs_editable_by(user: User) -> QuerySet[Job]:
     if has_capability(user, Capability.JOBS_EDIT_MANAGED):
         return managed_jobs(user)
     return Job.objects.none()
+
+
+def may_change_client(user: User, job: Job, *, manages: bool | None = None) -> bool:
+    """May ``user`` change ``job``'s client (ADR 012)?
+
+    - Managers and Admins (``jobs.set_client`` and ``jobs.edit_any``): any job.
+    - Crew Leaders (``jobs.set_client`` only): **client** jobs they manage. On an
+      internal job they can change nothing, because leaving internal is a kind
+      change, which needs ``jobs.edit_any``.
+    - Everyone else: never.
+
+    ``manages`` lets callers that already know whether ``user`` manages ``job``
+    (e.g. for a whole page of jobs) skip the per-job query.
+    """
+    if not has_capability(user, Capability.JOBS_SET_CLIENT):
+        return False
+    if has_capability(user, Capability.JOBS_EDIT_ANY):
+        return True
+    if job.kind != JobKind.CLIENT:
+        return False
+    return manages_job(user, job) if manages is None else manages
 
 
 def can_view_crew(user: User, job: Job) -> bool:

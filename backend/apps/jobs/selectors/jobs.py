@@ -9,7 +9,7 @@ from django.db.models import Q, QuerySet
 from apps.accounts.models import User
 from apps.jobs.models import AssignmentStatus, Job, JobAssignment, JobKind
 
-from .scope import assignments_visible_to, jobs_visible_to, managed_jobs
+from .scope import assignments_visible_to, jobs_visible_to, managed_jobs, may_change_client
 
 
 def job_list(
@@ -56,19 +56,46 @@ def visible_job(user: User, job_id: int) -> Job | None:
 
 
 def viewer_context(user: User, jobs: Iterable[Job]) -> dict:
-    """Per-viewer flags for a page of jobs, computed in two queries."""
+    """Per-viewer flags for a page of jobs, computed in at most three queries.
+
+    ``client_changeable_job_ids`` are the jobs whose client ``user`` may change
+    (``scope.may_change_client``); ``jobs_with_sessions`` are those of them with
+    at least one work session, in any state. Together they give the
+    ``client_change_requires_reason`` flag (ADR 012, D7 and R2). The server
+    re-checks the reason rule on every change; this flag only guides the app.
+    """
+    jobs = list(jobs)
     job_ids = [job.pk for job in jobs]
+    managed_job_ids = set(managed_jobs(user).filter(pk__in=job_ids).values_list("pk", flat=True))
+    changeable = {
+        job.pk for job in jobs if may_change_client(user, job, manages=job.pk in managed_job_ids)
+    }
     return {
-        "managed_job_ids": set(
-            managed_jobs(user).filter(pk__in=job_ids).values_list("pk", flat=True)
-        ),
+        "managed_job_ids": managed_job_ids,
         "my_assignment_ids": dict(
             JobAssignment.objects.filter(
                 job_id__in=job_ids, employee__user=user, status=AssignmentStatus.ACTIVE
             ).values_list("job_id", "pk")
         ),
         "my_employee_id": getattr(getattr(user, "employee", None), "pk", None),
+        "client_changeable_job_ids": changeable,
+        "jobs_with_sessions": jobs_with_sessions(changeable),
     }
+
+
+def jobs_with_sessions(job_ids: Iterable[int]) -> set[int]:
+    """The jobs among ``job_ids`` with at least one work session, in any state.
+
+    One query through the assignments' reverse relation (no timekeeping import).
+    """
+    job_ids = set(job_ids)
+    if not job_ids:
+        return set()
+    return set(
+        JobAssignment.objects.filter(job_id__in=job_ids, work_sessions__isnull=False)
+        .values_list("job_id", flat=True)
+        .distinct()
+    )
 
 
 def assignment_list(
