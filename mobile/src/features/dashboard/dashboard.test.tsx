@@ -41,7 +41,18 @@ describe('dashboardItems (from server capabilities only)', () => {
       'invoicing',
       'reports',
       'team',
+      'clients',
       'attendance',
+      'account',
+    ]);
+  });
+
+  it('shows Clients only with clients.manage, never from clients.view alone', () => {
+    expect(keys(makeUser('leadhand'))).not.toContain('clients');
+    expect(makeUser('leadhand').capabilities).toContain('clients.view');
+    expect(keys(makeUser('worker'))).not.toContain('clients');
+    expect(keys(makeUser('leadhand', { capabilities: ['clients.manage'] }))).toEqual([
+      'clients',
       'account',
     ]);
   });
@@ -95,6 +106,8 @@ describe('DashboardScreen', () => {
 
     await fireEvent.press(screen.getByTestId('menu-reports'));
     expect(mockPush).toHaveBeenLastCalledWith('/admin/reports');
+    await fireEvent.press(screen.getByTestId('menu-clients'));
+    expect(mockPush).toHaveBeenLastCalledWith('/admin/clients');
     expect(screen.getByText('Demo admin · Admin')).toBeTruthy();
   });
 });

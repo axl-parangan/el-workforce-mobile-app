@@ -24,6 +24,8 @@ const CODE_MESSAGES: Record<string, string> = {
   assignment_not_active: 'This assignment is no longer active.',
   assignment_has_sessions: 'This assignment has attendance. End it instead of cancelling.',
   end_date_in_future: 'The end date cannot be in the future.',
+  client_forbidden: 'You are not allowed to manage clients.',
+  client_manager_name_taken: 'This client already has a Client Manager with this name.',
 };
 
 export function messageForCode(code: string, fallback?: string): string {

@@ -64,6 +64,12 @@ class Capability(StrEnum):
     # Create and manage Manager accounts.
     ACCOUNTS_MANAGE_MANAGERS = "accounts.manage_managers"
 
+    # --- Clients (ADR 012) ---------------------------------------------------------------
+    # Browse clients and Client Manager names (no contact details).
+    CLIENTS_VIEW = "clients.view"
+    # Create and edit clients and Client Managers; see Client Manager email and phone.
+    CLIENTS_MANAGE = "clients.manage"
+
 
 _EMPLOYEE = frozenset(
     {
@@ -84,6 +90,7 @@ _LEADHAND = _EMPLOYEE | {
     Capability.JOBS_VIEW_ANY,
     Capability.ASSIGNMENTS_VIEW_CREW,
     Capability.ASSIGNMENTS_SELF_ASSIGN,
+    Capability.CLIENTS_VIEW,
 }
 
 # Manager: company-wide operations. Still an employee who clocks in themselves.
@@ -96,6 +103,8 @@ _MANAGER = _EMPLOYEE | {
     Capability.ASSIGNMENTS_MANAGE,
     Capability.EMPLOYEES_VIEW_ANY,
     Capability.ACCOUNTS_MANAGE_STAFF,
+    Capability.CLIENTS_VIEW,
+    Capability.CLIENTS_MANAGE,
 }
 
 # Admin: everything a Manager can do, plus managing Managers.

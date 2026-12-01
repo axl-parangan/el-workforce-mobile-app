@@ -30,9 +30,13 @@ erDiagram
     APP_USER o|--o{ COMPANY_SETTINGS : updates
     WORK_SESSION ||--o{ WORK_SESSION_REVIEW : "review history"
     APP_USER ||--o{ WORK_SESSION_REVIEW : decides
+    CLIENT ||--o{ CLIENT_MANAGER : "has 0..n"
 ```
 
-`CLIENT` is intentionally standalone, with no relationships (ADR 010).
+`CLIENT` and its `CLIENT_MANAGER`s have no relationships to other tables yet
+(ADR 010, ADR 012 Phase 1). Their relationships to jobs, attendance and
+billing are approved but not yet implemented. See
+[Planned: client billing](#planned-client-billing-adr-012).
 
 ## Table → model mapping
 
@@ -41,6 +45,7 @@ erDiagram
 | APP_USER | `User` | accounts |
 | EMPLOYEE | `Employee` | workforce |
 | CLIENT | `Client` | clients |
+| *(added 2026-12-02, ADR 012)* CLIENT_MANAGER | `ClientManager` | clients |
 | JOB | `Job` | jobs |
 | JOB_ASSIGNMENT | `JobAssignment` | jobs |
 | ATTENDANCE_BATCH | `AttendanceBatch` | timekeeping |
@@ -75,6 +80,8 @@ Each addition is backed by an earlier accepted decision.
 | `WORK_SESSION_REVIEW` (new, approved for timekeeping Phase 1) | `session`, `decision`, `reason`, `reviewed_by`, `reviewed_at` | An append-only audit trail; every review decision requires a reason |
 | `WORK_SESSION` (approved for Phase 1) | `exception_flags` (array, no duplicates) | Why the session needs review: location flags from its punches, `future_timestamp` or `clock_out_rejected` |
 | `ATTENDANCE_BATCH` (approved 2026-11-10, ADR 011) | `entry_reason` (text, empty by default) | The optional reason for an administrative entry |
+| `CLIENT` (ADR 012, `clients.0002`) | `uses_client_managers` (default `false`, kept as a database default) | Whether the client splits its work between Client Managers |
+| `CLIENT_MANAGER` (new, ADR 012, `clients.0002`) | `client`, `name`, `email`, `phone`, `is_active` (database default `true`), `created_at`, `updated_at` | The client's managers, invoiced separately. Deactivated, never deleted. |
 | `ATTENDANCE_BATCH_ITEM` (approved for Phase 1) | `result_code` | A stable, machine-readable outcome, so retries return exactly the original result |
 
 ## Deviations from the ERD notation
@@ -100,6 +107,7 @@ Each addition is backed by an earlier accepted decision.
 | PayrollLine | `session` is unique (paid once); hours and rate ≥ 0; `final_amount = gross_pay + adjustment_amount` |
 | JobNote | Content is not empty; `deleted_at` and `deleted_by` set together |
 | CompanySettings | Exactly one row (`id = 1`) |
+| ClientManager | `clients_manager_name_not_blank`: the name has a non-whitespace character. `clients_manager_name_trimmed`: no leading or trailing whitespace. Whitespace is exactly Python's `str.isspace()` set (`models.WHITESPACE`). `clients_manager_client_name_ci_unique`: unique (`client_id`, `lower(trim(name))`), covering inactive records. Deletion is refused by the model and its QuerySet (ADR 012). |
 | WorkSessionReview | The reason must not be blank. Rows are append-only: model `save()` and `delete()` refuse to change existing rows, and the admin is read-only. |
 | WorkdayClosure | One per employee and work date (`timekeeping_workday_one_closure_per_day`); `final_item` is one-to-one with the accepted clock-out item that finished the day. Lunch is required (`paid`/`unpaid`), with no default. |
 
@@ -126,7 +134,8 @@ removes its lines. Services block deleting approved runs.
    (status, flags, sanitised coordinates and distance) is stored on the
    batch.
 6. If the result requires review, the affected sessions get
-   `review_status = pending`.
+   `review_status = pending`. From client-billing Phase 3, flags are
+   recorded but no longer set `pending` (ADR 004 amendment).
 
 **Times and dates.**
 
@@ -168,8 +177,99 @@ removes its lines. Services block deleting approved runs.
 - **Compensation types and effective-dated rate history.** The MVP is hourly
   only with `Employee.hourly_rate`, as in the ERD. Adding daily or fixed/task
   pay will need new columns or tables (ADR 005).
-- **Client relationships and client access.** ADR 010.
+- **Client user accounts and client access to reports.** ADR 010.
+  Client relationships for billing are planned in ADR 012.
+- **Invoice delivery outside the app** (PDF, CSV, email). ADR 012.
 - **Punch corrections.** The model is append-only. A correction design
   (for example a correcting batch that references the original) will be
   added when the correction rules are decided. Payroll-level corrections use
   `adjustment_amount`.
+
+## Planned: client billing (ADR 012)
+
+**Approved 2026-12-02.** Phase 1 (`CLIENT.uses_client_managers` and
+`CLIENT_MANAGER`) is implemented and described in the sections above; it is
+kept in the diagram for context. Phases 2–6 below are **not implemented
+yet**. Everything is additive: no existing table, column or row is renamed
+or rewritten. Move each part into the sections above as its phase ships.
+
+```mermaid
+erDiagram
+    CLIENT ||--o{ CLIENT_MANAGER : "has 0..n"
+    CLIENT |o--o{ JOB : "client jobs (null = client-pending)"
+    JOB ||--o{ JOB_CLIENT_CHANGE : "append-only audit"
+    CLIENT_MANAGER |o--o{ ATTENDANCE_BATCH : "validated clock-in choice"
+    BILLING_WORKDAY ||--|{ SESSION_BILLABLE : "versioned calculation"
+    WORK_SESSION ||--o{ SESSION_BILLABLE : "one row per version"
+    WORK_SESSION ||--o{ BILLING_ALLOCATION : "attendance link"
+    SESSION_BILLABLE ||--o{ BILLING_ALLOCATION : "calculation version (PROTECT)"
+    JOB ||--o{ BILLING_ALLOCATION : "for"
+    CLIENT ||--o{ BILLING_ALLOCATION : "billed to"
+    CLIENT_MANAGER |o--o{ BILLING_ALLOCATION : under
+    BILLING_ALLOCATION ||--o{ BILLING_ALLOCATION_CHANGE : "append-only audit"
+    INVOICE_RUN ||--o{ INVOICE : period
+    INVOICE ||--|{ INVOICE_LINE : contains
+    INVOICE |o--o{ INVOICE : "credits / replaces / supplements"
+    BILLING_ALLOCATION ||--o{ INVOICE_LINE : "charged / credited"
+    DOCUMENT_SEQUENCE ||--o{ INVOICE : numbers
+```
+
+### Planned additions
+
+| Phase | Where | Added |
+| --- | --- | --- |
+| 1 ✓ | `CLIENT` | `uses_client_managers` (default `false`). **Implemented** (`clients.0002`). |
+| 1 ✓ | `CLIENT_MANAGER` (new, `clients`) | `client` (PROTECT), `name`, `email`, `phone`, `is_active`, timestamps. **Implemented** (`clients.0002`). |
+| 2 | `JOB` | `kind` (`client` by default, or `internal`), `client` (nullable, PROTECT), `site` (optional text) |
+| 2 | `JOB_CLIENT_CHANGE` (new, `jobs`) | job, old and new client, old and new kind, `changed_by`, `changed_at`, `reason`. Append-only. |
+| 4 | `ATTENDANCE_BATCH` | `client_manager` (nullable, PROTECT, validated), `client_manager_requested_id` (nullable integer, raw, used for replay checks), `includes_travel` (nullable) |
+| 4 | `WORK_SESSION` | `includes_travel` (nullable), copied from the accepted clock-out |
+| 5 | `BILLING_WORKDAY` (new, `billing`) | employee, work date, elapsed, deduction, credit and billable seconds, lunch, method version, inputs hash, calculated at and by, `superseded_at` |
+| 5 | `SESSION_BILLABLE` (new, `billing`) | `workday`, `work_session` (PROTECT), duration, lunch share and billable seconds |
+| 5 | `BILLING_ALLOCATION` (new, `billing`) | `work_session` (PROTECT), `session_billable` (PROTECT), `job`, `client`, `client_manager` (nullable), site and travel snapshots, `seconds`, `billable`, `non_billable_reason`, `source`, `status`, `corrects`, created and updated by and at |
+| 5 | `BILLING_ALLOCATION_CHANGE` (new, `billing`) | before and after (JSON), action, actor (nullable = system), time, reason. Append-only. |
+| 6 | `INVOICE_RUN` (new, `billing`) | period start and end |
+| 6 | `INVOICE` (new, `billing`) | `invoice_run`, `document_type`, `status`, `number`, `is_supplementary`, `credits`, `replaces`, client, job, Client Manager, snapshots, issued at and by |
+| 6 | `INVOICE_LINE` (new, `billing`) | allocation (PROTECT), `credited_line`, work date, employee name, job number and name, site, seconds, travel |
+| 6 | `DOCUMENT_SEQUENCE` (new, `billing`) | series, year, last number |
+
+`PAYROLL_RUN` and `PAYROLL_LINE` are **unchanged**. They get no client,
+Client Manager or billing fields, and billing never reads them.
+
+### Planned database constraints
+
+| Table | Constraint |
+| --- | --- |
+| ClientManager | **Implemented**: see "Constraints enforced by the database" |
+| Job | An internal job has no client. A client job without a client is allowed: it's "client-pending". |
+| SessionBillable | Unique (`workday`, `work_session`) |
+| BillingWorkday | One current version (`superseded_at` null) per employee and work date |
+| BillingAllocation | `seconds` > 0; a non-billable allocation needs a reason |
+| InvoiceRun | Unique (period start, period end) |
+| Invoice | `number` unique when set; an issued document has a number. **One original invoice per (`invoice_run`, `client`, `job`, `client_manager`)**: a partial unique constraint where `document_type = invoice`, `is_supplementary = false` and `replaces` is null, with `nulls_distinct=False`. Supplementary invoices, credit notes and replacements are excluded; at most one *draft* of each per group or credited invoice. |
+| DocumentSequence | Unique (series, year) |
+
+`JobClientChange`, `BillingAllocationChange` and issued `Invoice` and
+`InvoiceLine` rows refuse changes. `BillingAllocation` rows are voided,
+never deleted, and locked ones never change.
+
+### Planned rules with no schema impact
+
+- **Eligible session** (payroll and billing): closed and not rejected. This
+  is a query rule; no status is written.
+- **Lock order** in every service that touches these tables:
+  1. `Job`
+  2. billing allocations
+  3. invoice drafts
+  4. `DocumentSequence`
+- **Dependencies.**
+  - Billing calls payroll's pure `calculate_workday_hours` and nothing
+    else from payroll: not `PayrollRun`, `PayrollLine` or payroll
+    workflows.
+  - Jobs never imports billing.
+  - Job client changes run through the `apps/workflows/` orchestration
+    service (not a Django app; no tables).
+- **Client Manager contact details** (email and phone) appear only in
+  `clients/` endpoints for Managers and Admins.
+  - Employees see only the client name and active Client Manager names on
+    their assigned jobs.

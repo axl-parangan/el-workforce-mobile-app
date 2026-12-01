@@ -14,6 +14,8 @@ api_v1_patterns = [
     path("staff/attendance/", include("apps.timekeeping.api.staff_urls")),
     path("payroll/", include("apps.payroll.api.urls")),
     path("team-notes/", include("apps.team_notes.api.urls")),
+    path("clients/", include("apps.clients.api.urls")),
+    path("client-managers/", include("apps.clients.api.client_manager_urls")),
 ]
 
 urlpatterns = [

@@ -16,7 +16,7 @@ The remaining questions are triaged by their impact on it.
 | --- | --- | --- |
 | Q1 | **Fixed/task pay.** What is a task? Who sets its amount (the employee's rate, or a price on the task)? Can several employees share one? Who approves it? | Task-pay tables |
 | Q2 | **Daily pay and rate history.** When should compensation types and effective-dated rates replace the single `Employee.hourly_rate`? | Adding `EmployeePayRate` |
-| Q3 | **Client access.** Can a job have one client or several? What may a client see: hours, costs, worker names? | `Job.client`, client users (ADR 010) |
+| Q3 | **Client access.** What may a client see: hours, costs, worker names? *(The job–client relationship is decided in ADR 012: at most one client per job.)* | Client users (ADR 010) |
 
 ## Category 2: additive schema changes, when needed
 
@@ -42,7 +42,7 @@ The remaining questions are triaged by their impact on it.
 | Clocked in to two jobs at once | **Implemented:** not allowed (`already_clocked_in`) |
 | LeadHand clocking out employees who clocked themselves in, or were clocked in by others | **Implemented:** allowed on jobs they manage |
 | LeadHand's own punches | **Implemented:** need an active assignment; none is created automatically |
-| Who reviews sessions, and does pending review block payroll? | **Implemented:** Managers and Admins decide, never on their own timesheet. LeadHands view the jobs they manage. Payroll is to exclude pending sessions (not built yet). |
+| Who reviews sessions, and does pending review block payroll? | **Implemented:** Managers and Admins decide, never on their own timesheet. LeadHands view the jobs they manage. **Superseded by ADR 012 (planned, Phase 3):** flags no longer set `pending`, and payroll and billing count every closed, non-rejected session. |
 | Events queued under user A, synced after user B signs in on the same device | Not allowed. They wait for user A. |
 | Shift crossing midnight | **Implemented:** counts toward the clock-in's work date |
 | Rounding of worked hours | None. `hours_paid` is the exact duration, to 4 dp. |
@@ -69,12 +69,12 @@ All confirmed as future work; nothing implemented yet.
 | Attendance correction requests and correction audit | Employees request corrections from Managers and Admins (D20). LeadHands edit their crew's timesheets through the same workflow. **Recommended design:** append-only correction records that reference the original punch, store the requested and approved values, the requester, the approver and the reason, and recompute the session. Original batches and punches are never edited. Approval follows the same rule as reviews: never your own. |
 | Backdated attendance | Only through the correction workflow. Administrative entries must currently be within 15 minutes of capture. |
 | Job number generation | Format and timing undecided (D12) |
-| Job-to-client relationship | Not added (D13) |
+| Job-to-client relationship | **Planned:** ADR 012, Phase 2 (D13) |
 | Detailed GPS authorization | Locations are captured only at punch time; no background tracking (D14) |
 | Payroll visibility, employee self-payroll setting, pay-rate restrictions | Deferred (D15). Pay is hourly only. |
 | Report permissions | Deferred (D16) |
-| Travel hours | A future client-specific billing and payroll feature (D17) |
-| Invoicing | Deferred (D18) |
+| Travel hours | **Planned:** a yes/no travel answer at every clock-out, informational for billing (ADR 012, Phase 4). Travel pay is still deferred. (D17) |
+| Invoicing | **Planned:** in-app, hours-only invoices (ADR 012, Phase 6). PDF, CSV and email delivery are still deferred. (D18) |
 | Settings, permission-management and audit-log restrictions for Managers; a comprehensive audit log | Deferred (D19) |
 | Runtime-editable permissions | Deferred (D7) |
 | Manager team-note permissions | Deferred (D21) |
@@ -169,6 +169,59 @@ All confirmed as future work; nothing implemented yet.
 | W-c | **Where the daily deduction and credit are stored in payroll** | Decided with payroll-run generation |
 | W-d | **Retry of a rejected finishing clock-out with a different lunch** | Replays the rejection; the intent of rejected items is not stored |
 
+## Client billing decisions (approved 2026-12-02)
+
+The full design is in [ADR 012](../decisions/012-client-billing.md). It's
+**approved but not yet implemented**, and is delivered in Phases 1–6, each
+with its own approval gate.
+
+The design review's labels map to the decisions below as follows (ADR 012,
+"Decision labels"):
+
+| Label | Decision | Entry |
+| --- | --- | --- |
+| K1 | Raw requested Client Manager id kept for replay comparison, alongside the validated FK | CB6 |
+| K2 | Client-pending jobs allowed; only internal jobs must have no client | CB2 |
+| K3 | All sessions rejected → `lunch=None`, no paid-lunch credit | CB10 |
+| K4 | `flagged=true` filter added; pending-review `exceptions/` queue kept | CB9 |
+| K5 | `location.requires_review` kept for API compatibility, documented as informational | CB9 |
+| K6 | `apps/workflows/` for job client changes; no jobs ↔ billing imports or signals | CB4 |
+| K7 | Employee and Crew Leader payloads expose only permitted Client Manager information; contact details restricted | CB7 |
+| K8 | Biweekly schedule defined once in `common/pay_periods.py` | CB19 |
+
+| # | Decision |
+| --- | --- |
+| CB1 | Clients gain `uses_client_managers` and Client Managers (name, optional email and phone, active flag). Names are unique per client, ignoring case and surrounding spaces; reusing a name reactivates the record. Nothing is deleted. **Implemented 2026-12-02 (Phase 1)** with D1–D7: an active duplicate is a 409 with the existing id (D1); reactivation keeps the stored name and replaces email or phone only with non-blank values, and clearing needs `PATCH` (D2); inner spaces are kept (D3); Client deletion is disabled in the admin (D4); database checks for non-blank (D5) and trimmed (D7) names, using Python's whitespace set; `db_default` on both booleans (D6). D8 (a delete-blocking trigger) declined. |
+| CB2 | A job is `client` or `internal`. A client job may be **client-pending** (no client yet). That's a legitimate state, so the database only checks that internal jobs have no client (K2). Optional `site` text. |
+| CB3 | Client changes are audited in `JobClientChange`. Crew Leaders set the client at creation and change it on jobs they manage; Managers and Admins on any job; only Managers and Admins set `internal`. A reason is required once the job has sessions. |
+| CB4 | Client changes run through the `apps/workflows/` orchestration service (a plain package, not a Django app). It calls the jobs service and then the billing service in one transaction, through `PUT jobs/{id}/client/`. No jobs ↔ billing imports and no signals (K6). Locked allocations block the change. |
+| CB5 | Lock order everywhere: Job → billing allocations → invoice drafts → `DocumentSequence` |
+| CB6 | Employees and Crew Leaders choose a Client Manager at clock-in; Manager and Admin choices are ignored (A1). One choice per group punch. An invalid choice never rejects a punch: the validated FK stays null and the raw id is kept for replay checks (K1). |
+| CB7 | **Employee access to Client Managers.** Employees receive the client name and the **active Client Manager names** only through `assignments/mine/` and the job payloads they can already see. They get no `clients.view`, no client browsing and no email or phone. Contact details are for Managers and Admins only (`clients.manage`); job, assignment and attendance payloads never include them for Employees or Crew Leaders (K7). |
+| CB8 | Travel is a yes/no answer at every clock-out, one per group, asked before lunch. It's informational, and billing can't edit it (A2). |
+| CB9 | Flags no longer set `pending`; they stay recorded, and `location.requires_review` is kept for API compatibility but is informational (K5). Eligibility for payroll and billing is "closed and not rejected". Historical data is unchanged. A new `flagged=true` filter is added, and the existing pending-review `exceptions/` queue is kept (K4). |
+| CB10 | When every session of a day is rejected, there's no eligible session and no paid-lunch credit: `lunch=None`. `calculate_workday_hours` is unchanged (K3, U2). |
+| CB11 | Billing calculates once per employee and day: B = min(E, E − D + C). The non-billable remainder is spread across sessions by largest remainders, internal sessions included. Calculations are versioned (`BillingWorkday`, `SessionBillable`). |
+| CB12 | `BillingAllocation` references both `work_session` and the exact `session_billable` version (PROTECT). Recalculation never silently changes manual allocations: only untouched defaults are rebuilt; others are flagged `needs_attribution`. |
+| CB13 | **Billing → Payroll dependency.** Billing uses only payroll's pure `calculate_workday_hours`. It never uses `PayrollRun`, `PayrollLine` or payroll run workflows. `InvoiceRun` is independent of `PayrollRun`. Enforced by an import-graph test. |
+| CB14 | Invoice readiness is per job and period, across **all** of the job's Client Manager groups. Unrelated and client-pending jobs never block other jobs (A3). |
+| CB15 | **Draft idempotency.** One original invoice per InvoiceRun + client + job + Client Manager (partial unique constraint, `nulls_distinct=False`). Repeating draft generation reuses the existing draft and rebuilds its lines under the lock order; an issued original is never duplicated or changed. Supplementary invoices, credit notes and replacements are excluded from that constraint, with at most one open draft each per group or credited invoice. |
+| CB16 | Numbers `INV-YYYY-NNNN` and `CRN-YYYY-NNNN`, gapless, from a locked `DocumentSequence`. The year is the issue date's year in America/Toronto (A5). |
+| CB17 | Invoices are viewed **in the app only**: no PDF, CSV, email or external delivery (U1, A6). Hours only: no money, rates or tax. |
+| CB18 | Crew Leaders have no invoicing access, read or write. They allocate time only on jobs they manage (A4). |
+| CB19 | Pay periods: Sunday to Saturday, 14 days, anchored on 2026-11-22, defined once in the shared `common/pay_periods.py` (K8) |
+| CB20 | Existing jobs become client-pending. A read-only reconciliation command suggests internal jobs; people resolve them in the app. No historical attendance, review, closure or payroll data is modified. |
+
+### Raised by client billing (open, not blocking)
+
+| # | Question | Current behaviour |
+| --- | --- | --- |
+| CB-a | Client portal or client user accounts | Not planned (ADR 010, Q3) |
+| CB-b | Invoice delivery: PDF, CSV, email | Deferred; invoices are viewed in the app |
+| CB-c | Travel pay or travel billing rules | Travel is only recorded |
+| CB-d | Correcting the clock-in Client Manager choice in attendance | Not possible; billing allocations attribute the time instead |
+| CB-e | A Crew Leader screen for browsing clients | Crew Leaders hold `clients.view`, but in Phase 1 it is API-only (names, no contact details). The mobile Clients screens are Manager and Admin only. |
+
 ## Resolved
 
 | Topic | Decision | Recorded in |
@@ -182,7 +235,7 @@ All confirmed as future work; nothing implemented yet.
 | Work-day timezone | Company timezone, `America/Toronto` | ADR 008 |
 | Team notes | Notes are per job, everyone can create them, authors can't edit or delete them, they have urgency categories and work offline. The `workers_can_create_notes` setting is superseded. | ADR 009 (2026-11-10 update) |
 | How a LeadHand is linked to a job | They manage a job when they are its `lead_hand` **and** hold an active assignment on it | ADR 011 |
-| Clients | A separate, standalone table, view-only; future payroll report access | ADR 010 |
+| Clients | A separate table with no client logins. Client Managers, job clients, billing allocations and in-app invoices are planned. | ADR 010, ADR 012 |
 | Roles | Four roles (Admin, Manager, LeadHand, Employee = stored `worker`), one per user; all are employees | ADR 011 |
 | Manager scope | Company-wide (D2). Manages LeadHand and Employee accounts, not Managers (D8). | ADR 011 |
 | Admin and Manager attendance for others | Administrative entries: location stored but not flagged, optional reason, must be current (D3) | ADR 011 |

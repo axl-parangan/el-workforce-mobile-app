@@ -67,6 +67,15 @@ const ITEMS: (DashboardItem & { visible: (user: CurrentUser) => boolean })[] = [
     visible: (u) => can(u, Capability.employeesViewAny, Capability.attendanceViewCrew),
   },
   {
+    // Client master data (ADR 012): Managers and Admins only. Crew Leaders'
+    // `clients.view` has no screen yet; Employees never browse clients.
+    key: 'clients',
+    label: 'Clients',
+    icon: 'building',
+    path: '/clients',
+    visible: (u) => can(u, Capability.clientsManage),
+  },
+  {
     key: 'attendance',
     label: 'Attendance',
     icon: 'attendance',

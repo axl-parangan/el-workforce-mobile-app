@@ -1,6 +1,7 @@
 # ADR 010: Clients are separate, view-only records (for now)
 
-- Status: Accepted
+- Status: Accepted; future direction superseded by
+  [ADR 012](012-client-billing.md) (2026-12-02)
 - Date: 2026-11-06
 
 ## Context
@@ -17,7 +18,18 @@ reports and other payroll-related information about their work.
   separate domain.
 - Clients have **no app access** in the initial version.
 
-## Future direction (not implemented)
+## Future direction (superseded)
+
+> **Superseded by [ADR 012](012-client-billing.md) on 2026-12-02.**
+>
+> - Jobs gain a nullable `Job.client`. A client job without one is
+>   "client-pending", and internal jobs have none.
+> - Clients gain Client Managers.
+> - Billing allocations and in-app, hours-only invoices are added.
+> - Clients still have **no app access**. Client user accounts and
+>   client-scoped reports are not planned for this milestone.
+>
+> The text below is kept for history.
 
 Client access to payroll reports will need:
 
@@ -38,6 +50,7 @@ nullable columns and a new role, with no change to existing tables.
 - Clients can be maintained in the Django admin today, but they don't affect
   any other data.
 - Questions to settle before building client access:
-  - Can a job have one client or several?
+  - Can a job have one client or several? *(Answered in ADR 012: at most
+    one; time can still be split between that client's Client Managers.)*
   - What exactly may a client see? Hours, costs, and individual worker names
     may be sensitive.

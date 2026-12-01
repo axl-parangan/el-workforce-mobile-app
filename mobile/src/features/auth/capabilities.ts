@@ -26,6 +26,8 @@ export const Capability = {
   assignmentsViewCrew: 'assignments.view_crew',
   assignmentsSelfAssign: 'assignments.self_assign',
   employeesViewAny: 'employees.view_any',
+  clientsView: 'clients.view',
+  clientsManage: 'clients.manage',
 } as const;
 export type CapabilityName = (typeof Capability)[keyof typeof Capability];
 

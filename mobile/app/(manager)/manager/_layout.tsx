@@ -28,6 +28,7 @@ export default function ManagerLayout() {
       <Stack.Screen name="jobs" options={{ headerShown: false }} />
       <Stack.Screen name="attendance" options={{ headerShown: false }} />
       <Stack.Screen name="history" options={{ headerShown: false }} />
+      <Stack.Screen name="clients" options={{ headerShown: false }} />
     </Stack>
   );
 }

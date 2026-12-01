@@ -72,6 +72,8 @@ Domain endpoints:
   the assignment lifecycle. See [jobs.md](jobs.md).
 - **Workforce**: the read-only employee list for Managers and Admins. See
   [workforce.md](workforce.md).
+- **Clients**: clients and Client Managers (Managers and Admins manage;
+  Crew Leaders browse names). See [clients.md](clients.md).
 - Payroll and team notes endpoints are not implemented yet.
 
 A database constraint violation that reaches the API returns **409**

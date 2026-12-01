@@ -13,6 +13,7 @@ export type IconName =
   | 'chart'
   | 'team'
   | 'briefcase'
+  | 'building'
   | 'attendance'
   | 'user'
   | 'history'
@@ -169,6 +170,25 @@ export function Icon({
             ]}
           />
           <View style={[line, { left: 3 * s, top: 13 * s, width: 18 * s, height: stroke }]} />
+        </>
+      );
+      break;
+    case 'building':
+      content = (
+        <>
+          <View
+            style={[
+              outline,
+              { left: 5 * s, top: 3 * s, width: 14 * s, height: 18 * s, borderRadius: 1.5 * s },
+            ]}
+          />
+          {[7, 11, 15].map((top) => (
+            <View
+              key={top}
+              style={[line, { left: 8 * s, top: top * s, width: 8 * s, height: stroke }]}
+            />
+          ))}
+          <View style={[line, { left: 11 * s, top: 17 * s, width: 2 * s, height: 4 * s }]} />
         </>
       );
       break;

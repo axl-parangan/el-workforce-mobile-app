@@ -53,10 +53,29 @@ it('gives LeadHands crew screens and Team, but not LeadHand designation, reports
   }
 });
 
+const CLIENT_ROUTES = [
+  'clients/[id]/edit.tsx',
+  'clients/[id]/index.tsx',
+  'clients/[id]/managers/[managerId].tsx',
+  'clients/[id]/managers/new.tsx',
+  'clients/index.tsx',
+  'clients/new.tsx',
+];
+
 it.each(['manager', 'admin'])('gives %s every management screen', (group) => {
   expect(routes(group)).toEqual(
-    [...routes('leadhand'), 'jobs/[id]/lead-hand.tsx', 'reports.tsx', 'invoicing.tsx'].sort(),
+    [
+      ...routes('leadhand'),
+      'jobs/[id]/lead-hand.tsx',
+      'reports.tsx',
+      'invoicing.tsx',
+      ...CLIENT_ROUTES,
+    ].sort(),
   );
+});
+
+it.each(['worker', 'leadhand'])('gives %s no client screens (ADR 012)', (group) => {
+  expect(routes(group).filter((route) => route.startsWith('clients/'))).toEqual([]);
 });
 
 it.each(GROUPS)('only offers %s dashboard items that exist in its route group', (group) => {

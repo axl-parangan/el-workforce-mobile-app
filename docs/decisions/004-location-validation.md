@@ -3,6 +3,8 @@
 - Status: Accepted; rules confirmed
 - Date: 2026-11-06 (revised: bad GPS data never rejects a punch; jobs
   without a geofence)
+- Amended by: [ADR 012](012-client-billing.md) (2026-12-02): flags become
+  informational from client-billing Phase 3. See "Amendment" below.
 
 ## Context
 
@@ -100,7 +102,38 @@ No PostGIS.
   - `location_flags`
 
   When it requires review, the affected `WorkSession`s get
-  `review_status = pending`.
+  `review_status = pending`. *(Until client-billing Phase 3; see the
+  amendment below.)*
 - Android mock locations and device clock skew are captured but not yet
   flags. Adding them requires a new `LocationStatus` value, not a schema
   change.
+
+## Amendment (2026-12-02, ADR 012): flags are informational
+
+Approved with the client-billing design; it takes effect in client-billing
+Phase 3 and isn't implemented yet.
+
+**What changes:**
+
+- `add_exception_flags` still records every location flag (and
+  `future_timestamp` and `clock_out_rejected`) on the batch and the
+  session. **No flag sets `review_status = pending` any more.**
+- `requires_review` stays in the API output, documented as informational.
+  The rules table above still decides which flags are raised.
+- Payroll and billing count a session when it is **closed and not
+  rejected**. That's a query rule: no status is written and no reviewer is
+  invented.
+- Mobile shows these sessions as **"Flagged"**, using a new `flagged=true`
+  staff filter.
+
+**What stays the same:**
+
+- Invalid clock-outs are still rejected, and the session stays open.
+- No location condition rejects a punch.
+- `review_session` and the append-only `WorkSessionReview` history.
+- Managers and Admins can still approve or reject any session. Rejecting
+  one excludes it from payroll and billing.
+- Existing `pending` sessions, reviews, punches, batches and flags are
+  never rewritten.
+- `exceptions/` keeps listing pending sessions, including the historical
+  ones.

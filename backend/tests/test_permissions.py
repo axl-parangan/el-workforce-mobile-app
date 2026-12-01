@@ -39,6 +39,8 @@ EXPECTED = {
         # 2026-11-21: see every job and join one as an ordinary crew member.
         C.JOBS_VIEW_ANY,
         C.ASSIGNMENTS_SELF_ASSIGN,
+        # 2026-12-02 (ADR 012): browse clients; no contact details, no editing.
+        C.CLIENTS_VIEW,
     },
     Role.MANAGER: {
         C.ATTENDANCE_RECORD_SELF,
@@ -54,6 +56,9 @@ EXPECTED = {
         C.ASSIGNMENTS_MANAGE,
         C.EMPLOYEES_VIEW_ANY,
         C.ACCOUNTS_MANAGE_STAFF,
+        # 2026-12-02 (ADR 012): clients and Client Managers, with contact details.
+        C.CLIENTS_VIEW,
+        C.CLIENTS_MANAGE,
     },
 }
 EXPECTED[Role.ADMIN] = EXPECTED[Role.MANAGER] | {C.ACCOUNTS_MANAGE_MANAGERS}
@@ -78,6 +83,7 @@ def test_leadhand_is_not_a_junior_manager():
         C.ACCOUNTS_MANAGE_STAFF,
         C.JOBS_EDIT_ANY,
         C.EMPLOYEES_VIEW_ANY,
+        C.CLIENTS_MANAGE,
     ):
         assert company_wide not in leadhand
     # jobs.view_any is shared with LeadHands (2026-11-21); it only widens what they see.
@@ -97,6 +103,10 @@ def test_employees_get_job_creation_and_nothing_else_new():
         C.ATTENDANCE_VIEW_CREW,
         C.ATTENDANCE_VIEW_ANY,
         C.EMPLOYEES_VIEW_ANY,
+        # No client browsing; Client Manager names reach Employees only through
+        # their assigned jobs (ADR 012, K7, from Phase 2).
+        C.CLIENTS_VIEW,
+        C.CLIENTS_MANAGE,
     ):
         assert forbidden not in worker
 
