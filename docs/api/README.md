@@ -33,6 +33,13 @@ Every error response uses the same envelope:
 
 Clients should branch on `code`, not `message`.
 
+**Field-level permissions come before validation.** Where an endpoint limits
+which fields a role may send (for example `POST` and `PATCH` on jobs), a field
+the caller may not send is refused with **403** `field_not_editable`, whatever
+its value (`null`, a default, or an invalid one). Values are validated only for
+fields the caller may send. See
+[who may send which fields](jobs.md#who-may-send-which-fields).
+
 ## Pagination
 
 List endpoints return:
@@ -69,7 +76,10 @@ Domain endpoints:
   status, history, crew, and staff review. See
   [timekeeping.md](timekeeping.md).
 - **Jobs and assignments**: jobs, LeadHand designation, bulk assignment, and
-  the assignment lifecycle. See [jobs.md](jobs.md).
+  the assignment lifecycle. Jobs also carry a client, a kind (client or
+  internal) and a site. A job's client or kind is changed with
+  `PUT jobs/{id}/client/`, and its audit history is read with
+  `GET jobs/{id}/client-changes/`. See [jobs.md](jobs.md).
 - **Workforce**: the read-only employee list for Managers and Admins. See
   [workforce.md](workforce.md).
 - **Clients**: clients and Client Managers (Managers and Admins manage;

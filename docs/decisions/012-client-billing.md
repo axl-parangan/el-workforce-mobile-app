@@ -1,10 +1,21 @@
 # ADR 012: Clients, Client Managers, billing allocation and in-app invoicing
 
-- Status: Accepted (design approved 2026-12-02). Phase 1 (clients and
-  Client Managers) implemented 2026-12-02; Phases 2–6 not yet implemented.
+- Status: Accepted (design approved 2026-12-02). Implemented so far, all on
+  2026-12-02:
+  - **Phase 1**: clients and Client Managers.
+  - **Phase 2**: a job's client, kind and site; client reassignment through
+    `apps/workflows`; the client change history API.
+
+  **Not yet implemented:** the Phase 2 reconciliation command (2d) and mobile
+  screens (2e), and Phases 3–6.
 - Date: 2026-12-02
 - Supersedes: the "Future direction" section of ADR 010
-- Amends: ADR 004 (location flags no longer set `pending`, from Phase 3)
+- Amends:
+  - ADR 004 (location flags no longer set `pending`, from Phase 3);
+  - ADR 001 (cross-domain workflows, `apps/workflows`; see its 2026-12-02
+    amendment);
+  - ADR 011 (capabilities `clients.view`, `clients.manage` and
+    `jobs.set_client`; scope selectors; field-level authorisation).
 
 ## Context
 
@@ -47,6 +58,89 @@ described below.
 U1–U3 and A1–A6 are the confirmed answers on invoice delivery, rejected
 days and the six operating assumptions, cited in the same way.
 
+#### Label index
+
+Several sets of decision labels reuse the same letters and numbers. Code
+comments cite **bare** labels (for example `D2` or `A1`) and were deliberately
+not changed, so this index says which set each citation belongs to. **Documents
+should always write the set**, for example "Phase 2 D2" or "field
+authorisation (A1)".
+
+| Set | Labels | Defined | Cited in |
+| --- | --- | --- | --- |
+| Design review | K1–K8, U1–U3, A1–A6 | The tables above | `apps/jobs`, `apps/clients`, `apps/workflows` (K2, K6, K7) |
+| Phase 1 (clients) | D1–D8 | "Phase 1 decisions" below | `apps/clients/` services, models and serializers |
+| Phase 2 (jobs) | D1–D9, R1–R3, P1–P4, C2, "A1" (field authorisation), "Correction B" | "Phase 2 decisions" below | `apps/jobs/`, `apps/workflows/`, and `lock_client_for_reference` in `apps/clients/services/clients.py` |
+| Phase 2b-4 (history) | D1–D3 | "Phase 2 decisions" below (last rows) | `selectors/presentation.py`, `_client_identity` |
+| Role restructuring (2026-11-10) | D1–D21 | ADR 011 and `docs/development/open-questions.md` | `apps/accounts/services/accounts.py` ("decision D9": roles are fixed at account creation) |
+
+**Collisions to watch for**
+
+- `D1`–`D8` mean different things in `apps/clients/` (Phase 1) and in
+  `apps/jobs/`, `apps/workflows/` (Phase 2). Even inside one file
+  (`selectors/presentation.py`) `D2` can mean "inactive clients" (Phase 2 D2) or
+  the history client shape (history D2).
+- `A1` in `apps/jobs/` and `apps/workflows/` is **field-presence
+  authorisation**, not the design-review assumption A1 (Manager and Admin group
+  punches ignore the Client Manager).
+
+**Phase 1 decisions (clients)**
+
+| Label | Decision |
+| --- | --- |
+| D1 | Creating a Client Manager whose name matches an **active** one is 409 `client_manager_name_taken`, with the existing record's id |
+| D2 | Reactivating an inactive Client Manager keeps its stored name and capitalisation; email and phone change only for non-blank values, and clearing needs an explicit `PATCH` |
+| D3 | Spaces inside names are not collapsed |
+| D4 | Clients are deactivated, never deleted: deletion is disabled in the admin |
+| D5 | A name must contain at least one non-whitespace character (database check) |
+| D6 | `db_default` on both boolean fields |
+| D7 | Stored names are trimmed (database check) |
+| D8 | No PostgreSQL `BEFORE DELETE` trigger (declined) |
+
+**Phase 2 decisions (jobs)**
+
+| Label | Decision |
+| --- | --- |
+| D1 | Assignment items carry the **client only**; Client Manager names wait for Phase 4 |
+| D2 | Inactive clients cannot be newly selected, at creation or when changing a job's client. A job keeps a client that is deactivated later. |
+| D3 | Managers and Admins may clear a job's client (making it client-pending), with a reason if the job has sessions. Crew Leaders may switch to another active client but not clear it. |
+| D4 | A no-op reassignment returns 200 and writes no audit row |
+| D5 | Client change history: Managers and Admins company-wide; Crew Leaders only on jobs they manage |
+| D6 | In the Django admin `Job.client` and `Job.kind` are read-only and `site` stays editable; every client or kind change goes through the audited workflow |
+| D7 | `client_change_requires_reason` is in every job payload; the app uses it as guidance and the server re-checks |
+| D8 | Creating a job writes no `JobClientChange` row |
+| D9 | The reconciliation command may **suggest** internal jobs from a keyword list but never writes or classifies. **Not implemented (Phase 2d).** |
+| R1 | Unified lock order: Job → Client → Client Manager → billing allocations → invoice drafts → `DocumentSequence` |
+| R2 | `client_change_requires_reason` is always present: a boolean for viewers who may change the job's client, otherwise `null` |
+| R3 | A reason is also required for kind-only changes when the job has sessions |
+| P1 | Database checks restrict `Job.kind`, `old_kind` and `new_kind` to `client` or `internal` |
+| P2 | `jobs_clientchange_is_a_change` (null-safe, built-in expressions with explicit NULL handling) rejects audit rows that change nothing |
+| P3 | `Job.site` is at most 200 characters |
+| P4 | Internal to client-pending is not allowed; returning to a client job needs an explicit active client, and the previous client is never restored |
+| C2 | Job presentation lives in `apps/jobs/selectors/presentation.py`, shared by the jobs API and workflows; workflows never import `apps/jobs/api` |
+| A1 (field authorisation) | Restricted fields are authorised by presence **before** serializer validation, for all restricted fields (403 `field_not_editable`, even for null or invalid values); the service repeats the check. Accepted consequence: Employees and Crew Leaders sending `lead_hand_id: null` get 403. |
+| Correction B | A job may keep an inactive client; a no-op to the same client succeeds without checking it; a **different** client is locked and must be active; clearing follows D3 |
+| Phase 2b-3 confirmations | A Crew Leader clearing an existing client gets 403 `client_clear_forbidden`; `client_id: null` on an already client-pending job is a 200 no-op; reasons are stored stripped with no length limit |
+| History D1 | The history endpoint reuses `jobs.set_client`; `jobs.edit_any` marks company-wide access |
+| History D2 | History clients are exactly `{id, name}`; the name is the client record's current name (no snapshots) |
+| History D3 | Crew Leaders may read the history of **managed internal** jobs |
+
+**Where bare labels appear in code**
+
+| Where | Labels and what they mean |
+| --- | --- |
+| `apps/clients/services/client_managers.py`, `apps/clients/api/serializers.py`, `apps/clients/models.py` | D1–D8: Phase 1 |
+| `apps/clients/services/clients.py` (`lock_client_for_reference`) | D2: Phase 2 D2; R1: lock order |
+| `apps/jobs/services/jobs.py` | A1: field authorisation; D2, D8, R1: Phase 2 |
+| `apps/jobs/services/client_changes.py` | D2: Phase 2 D2; R3 |
+| `apps/jobs/api/views.py`, `apps/jobs/api/serializers.py`, `apps/workflows/api.py` | A1: field authorisation; C2 |
+| `apps/jobs/models/client_change.py` | D4, D8, R3, P2: Phase 2 |
+| `apps/jobs/selectors/jobs.py` | D7, R2 |
+| `apps/jobs/selectors/presentation.py` | D7/R2, D1 (assignment client), C2, K2, K7: Phase 2; **D2 at `_client_identity` is history D2** |
+| `apps/jobs/admin.py` | D6: Phase 2 |
+| `apps/workflows/` | K6, D4 |
+| `apps/accounts/services/accounts.py` | D9: role restructuring |
+
 ## Decision
 
 ### Principles
@@ -69,22 +163,32 @@ days and the six operating assumptions, cited in the same way.
 
 | Area | Owner | Notes |
 | --- | --- | --- |
-| Clients and Client Managers | `clients` | Master data. Depends on no other app. |
-| Job client, site and kind; client-change rules and audit | `jobs` | |
+| Clients and Client Managers | `clients` | Master data. Depends only on `accounts` (capabilities and actors); never on `jobs`. |
+| Job client, site and kind; client-change rules, audit (`JobClientChange`) and history | `jobs` | |
 | Clock-in Client Manager choice and travel answer | `timekeeping` | Immutable attendance facts |
 | Pay | `payroll` | Unchanged, apart from the selector fix |
 | Billing calculation, allocations, invoices and numbering | `billing` (new app) | Reads `jobs`, `timekeeping` and `clients`; never writes them |
-| Cross-domain workflows | `apps/workflows/` (new plain package) | Calls domain services; owns no data |
+| Cross-domain workflows | `apps/workflows/` (plain package, implemented in Phase 2) | Calls domain services in the approved lock order; owns no data |
 
-Allowed production imports after this work (additions in bold):
+Production imports **implemented today** (checked against the code on
+2026-12-02):
 
 ```text
-jobs        -> accounts, workforce, **clients**
-timekeeping -> accounts, jobs, workforce, **clients**
-payroll     -> timekeeping, workforce              (unchanged)
+clients     -> accounts
+jobs        -> accounts, clients, workforce   (clients: models and clients.services only)
+workflows   -> accounts, jobs                 (jobs services, selectors and models; never jobs.api)
+timekeeping -> accounts, jobs, workforce
+payroll     -> timekeeping, workforce         (unchanged)
+accounts <-> workforce                        (pre-existing cycle)
+```
+
+Planned, **not implemented**:
+
+```text
+timekeeping -> + clients                      (Phase 4)
 billing     -> clients, jobs, timekeeping, workforce, accounts,
-               payroll.services.calculations only
-workflows   -> jobs, billing                       (orchestration only)
+               payroll.services.calculations only      (Phase 5)
+workflows   -> + billing                      (Phase 5: the workflow's billing steps)
 ```
 
 **Billing's dependency on Payroll is limited to one pure function.**
@@ -101,11 +205,17 @@ workflows   -> jobs, billing                       (orchestration only)
 - If `calculate_workday_hours` ever needs database access, it must stay
   pure for billing. The other option is to move it to a shared module, as
   a separate decision.
-- An import-graph test enforces these rules, in the style of
-  `tests/test_authorization_centralized.py`:
-  - `billing` imports only `payroll.services.calculations`;
-  - `jobs` never imports `billing`;
-  - `billing` never imports `apps.workflows`.
+- Import-graph tests enforce these rules, in the style of
+  `tests/test_authorization_centralized.py`.
+  - **Implemented** in `tests/test_import_boundaries.py` (Phase 2):
+    - `jobs` and `clients` never import `apps.workflows`;
+    - `workflows` never imports `apps.jobs.api`;
+    - `clients` never imports `apps.jobs`;
+    - `apps.workflows` is a plain package (not installed, no models or
+      migrations), and these packages use no signals.
+  - **Added with billing in Phase 5** (not implemented): `billing` imports only
+    `payroll.services.calculations` from payroll; `jobs` never imports
+    `billing`; `billing` never imports `apps.workflows`.
 
 The existing `accounts` ↔ `workforce` import cycle predates this work and is
 left as it is.
@@ -202,8 +312,15 @@ No application code uses any of these paths.
 | Client Manager **email and phone** | | | ✓ | ✓ |
 | The client name and active Client Manager names **of their own assigned jobs** | ✓ (scoped) | ✓ (scoped) | ✓ | ✓ |
 
-**How Employees get Client Manager names.** Employees must be able to choose
-a Client Manager when they clock in on an assigned job.
+**Status.** Since Phase 2, job and assignment payloads carry a job's client as
+`{id, name, uses_client_managers}` to everyone who can see the job (Crew
+Leaders, Managers and Admins see every job; Employees see the jobs they are
+assigned to or created). **Client Manager names in those payloads are not
+implemented**: they arrive with Phase 4, together with the clock-in choice.
+Email and phone never appear in any job, assignment or history payload.
+
+**How Employees will get Client Manager names (Phase 4).** Employees must be
+able to choose a Client Manager when they clock in on an assigned job.
 
 - They receive this data **only through payloads already scoped to them**:
   - `assignments/mine/` items;
@@ -219,80 +336,218 @@ a Client Manager when they clock in on an assigned job.
 - The mobile app caches these names with the assignment list, so the
   Client Manager picker also works offline.
 
-### Job client, site and kind (Phase 2)
+### Job client, site and kind (Phase 2, implemented 2026-12-02)
 
-New `Job` fields:
+Implemented in `apps/jobs`. The operational API contract (requests, responses,
+errors, check order) is in [docs/api/jobs.md](../api/jobs.md); this section
+records the decisions and rules.
 
-- `kind`: `client` (default) or `internal`.
-- `client`: a nullable FK (PROTECT).
-- `site`: optional text.
+**Model.** Migration `jobs.0002_job_kind_client_site_jobclientchange`, which
+depends on `clients.0002` (Django also recorded a redundant dependency on
+`workforce.0001`, which `jobs.0001` already has).
 
-The only database check is that **an internal job has no client**.
+- `Job.kind`: `client` (default) or `internal`. `default` and `db_default` are
+  both `'client'`.
+- `Job.client`: a nullable FK to `clients.Client` (PROTECT, `related_name="jobs"`).
+- `Job.site`: optional text of up to 200 characters (P3), separate from `name`
+  and `address`. `db_default` is `''`.
+- `db_default` keeps the defaults in PostgreSQL, so code that predates the
+  columns can still insert jobs.
 
-- A client job **without** a client is **client-pending**. That's a
-  legitimate permanent state, not an error (K2).
-- `JobClientChange` is an append-only audit row: job, old and new client,
-  old and new kind, changed by, changed at, and reason.
+**Database constraints.** (This replaces the earlier statement that the only
+database check is internal-has-no-client.)
 
-| Action | Employee | Crew Leader | Manager / Admin |
+| Table | Constraint | Rule |
+| --- | --- | --- |
+| `Job` | `jobs_job_kind_valid` (P1) | `kind` is `client` or `internal` |
+| `Job` | `jobs_job_internal_has_no_client` | `kind = 'client'` or no client. **"A client job must have a client" is deliberately not a rule:** client-pending is a legitimate, permanent state (K2). |
+| `JobClientChange` | `jobs_clientchange_kinds_valid` (P1) | `old_kind` and `new_kind` are `client` or `internal` |
+| `JobClientChange` | `jobs_clientchange_old_internal_no_client`, `jobs_clientchange_new_internal_no_client` | An internal kind never has a client on either side |
+| `JobClientChange` | `jobs_clientchange_is_a_change` (P2) | A row must record a change: the kind changed, **or** exactly one client side is NULL, **or** both are set and differ |
+
+`jobs_clientchange_is_a_change` is built from Django's own expressions with
+explicit NULL handling, because a CHECK passes when its condition is NULL.
+NULL → NULL and A → A with the same kind are therefore rejected, and it backs
+up the no-op rule (D4).
+
+**`JobClientChange`.** Append-only: job, old and new kind, old and new client,
+`changed_by`, `changed_at` and `reason` (blank by default; the workflow requires
+one only for jobs with attendance, so the database doesn't).
+
+- Rows are written only by the job-client workflow. **None is written when a job
+  is created (D8) or when a request changes nothing (D4).**
+- The previous client stays in `old_client` when a job becomes internal or is
+  cleared, and is **never restored automatically**.
+- Protections: `save()` on an existing row, `delete()`, and the QuerySet's
+  `update()` and `delete()` (also through `job.client_changes`) all raise; the
+  admin is read-only; every foreign key is PROTECT. Not covered, and never used
+  by application code: raw SQL, `_base_manager`, historical models in
+  migrations, `TRUNCATE`, and reversing `jobs.0002`.
+
+**Existing data.** Every job that existed before the migration reads
+`kind = client`, no client and an empty site, so all are client-pending. No job
+was classified automatically, and no historical attendance, review, closure or
+payroll data was touched.
+
+**Who may do what.**
+
+| Action | Employee | Crew Leader (stored role `leadhand`) | Manager / Admin |
 | --- | :-: | :-: | :-: |
-| Set the client at creation | | ✓ | ✓ |
-| Change the client of an existing job | | Managed jobs only | Any job |
-| Set or change `kind` (internal) | | | ✓ |
-| Set `site` | at creation | creation; managed jobs | any job |
+| Create a job (client-pending unless a client is chosen) | ✓ | ✓ | ✓ |
+| Choose an active client at creation (`jobs.set_client`) | ✗ (403) | ✓ | ✓ |
+| Create an internal job, or send `kind` (`jobs.edit_any`) | ✗ (403) | ✗ (403) | ✓ |
+| Change an existing job's client | ✗ | Client jobs they manage, to another active client | Any job |
+| Clear a job's client (client-pending) | ✗ | ✗ (`client_clear_forbidden`) | ✓ |
+| Change a job's `kind` | ✗ | ✗ | ✓ |
+| Set `site` | At creation | At creation; jobs they manage | Any job |
+| Read client change history | ✗ (403) | Jobs they manage, client or internal | Any job |
 
-Changing a job's client requires a reason once the job has work sessions.
+**Rules.**
 
-### Cross-domain job client change (K6)
+- **Transitions.** Client → internal clears the client and records it in the
+  audit row. Internal → client needs an explicit **active** client (P4).
+  Internal → client-pending is not allowed. A job is client-pending only as a
+  client job without a client.
+- **Active clients (Phase 2 D2, Correction B).** Only active clients can be
+  **newly** selected. A job keeps a client that is deactivated later, and
+  re-sending that same client is a no-op that does not check whether it is
+  active. A different client is locked and must be active.
+- **Reason (R3).** For any actual client or kind change, a non-empty reason is
+  required when the job has **any** work session on any of its assignments, in
+  any state. The server decides this from the locked job; the
+  `client_change_requires_reason` payload field (D7, R2) only guides the app.
+  Reasons are stored stripped, with no length limit.
+- **No-op (D4).** The same kind and client as now is 200 with no audit row,
+  decided after authorisation and transition rules and before the client and
+  reason checks. A Crew Leader sending `client_id: null` for an already
+  client-pending job gets this 200, because there is nothing to clear.
+- **Field authorisation (A1).** Who may send which field is decided **before**
+  serializer validation, by `authorize_job_fields` in
+  `apps/jobs/services/jobs.py`, and repeated in the services. An unauthorised
+  field is 403 `field_not_editable` whatever its value (including `null` and
+  invalid values). `PATCH jobs/{id}/` accepts `site` but never `client_id` or
+  `kind`.
+- **Admin (D6).** `Job.client` and `Job.kind` are read-only in the Django
+  admin; `site` stays editable. Every client or kind change therefore goes
+  through the audited workflow.
+
+### Cross-domain job client change (K6, implemented in Phase 2b-3)
 
 `backend/apps/workflows/` is a **plain Python package, not a Django app**:
-no models, no migrations and no `INSTALLED_APPS` entry. It holds
-cross-domain workflow services and their thin API views. It's mounted in
+no models, no migrations and no `INSTALLED_APPS` entry. It owns no data. It
+holds cross-domain workflows and their thin API views, and is mounted in
 `config/urls.py`.
 
 - `common/` isn't used because it's domain-neutral infrastructure.
-- Putting the workflow in `jobs` would make jobs import billing.
+- Putting the workflow in `jobs` would make jobs import billing (Phase 5).
 - Putting it in `billing` would make billing call jobs services.
+- **Division of work:** the `jobs` service owns the rules and the audit
+  persistence (`apply_client_change`); `clients` owns the lock helper
+  (`lock_client_for_reference`); `workflows` owns the transaction boundary and
+  the order of calls.
+- Response bodies are built by the shared presentation module
+  `apps/jobs/selectors/presentation.py` (C2), so `workflows` never imports
+  `apps/jobs/api`.
+- No signals and no hidden side effects.
 
-`change_job_client(actor, job_id, client_id, kind, reason)` in
-`apps/workflows/job_client.py` runs these steps:
+**Signature.** `change_job_client(*, actor, job_id, kind, client_id, reason)` in
+`apps/workflows/job_client.py` returns `JobClientChangeResult(job, change)`.
+`change` is `None` for a no-op.
+
+**Steps (implemented).**
 
 1. Open `transaction.atomic()`.
-2. **Jobs** locks the job row (`select_for_update`).
-3. **Billing** runs `client_change_blockers(job_id)`. Any locked allocation
-   refuses the change with 409, and nothing changes. *(This step is added in
-   Phase 5.)*
-4. **Jobs** runs `apply_client_change(...)`. It:
-   - authorises the actor;
-   - validates kind and client;
-   - requires a reason when the job has sessions, which it checks through
-     the existing reverse relation with no timekeeping import;
-   - saves the job;
-   - writes `JobClientChange`.
-5. **Billing** runs `flag_allocations_after_client_change(job_id,
-   new_client_id, change_id, actor, reason)`:
-   - unlocked allocations whose client differs become
-     `needs_attribution`;
-   - a Client Manager that belongs to the old client is cleared;
-   - each change is written to `BillingAllocationChange`.
+2. **Jobs** `lock_job(job_id)`: `SELECT … FOR UPDATE` on the job, freshly read.
+3. **Jobs** `apply_client_change(actor, job, kind, client_id, reason)` in
+   `apps/jobs/services/client_changes.py`, always against the **locked** row:
+   1. **Authorisation.** `may_change_client(actor, job)` (in
+      `apps/jobs/selectors/scope.py`), called without any precomputed hint, so
+      management is queried again: Managers and Admins (`jobs.set_client` and
+      `jobs.edit_any`) on any job; Crew Leaders (`jobs.set_client` only) on
+      **client** jobs they manage, otherwise 403 `job_not_editable`. A `kind`
+      different from the job's needs `jobs.edit_any` (403
+      `field_not_editable`). Nothing from `viewer_context`, and not the
+      `client_change_requires_reason` value the app saw, is trusted.
+   2. **Transition rules:** an internal job never has a client (400
+      `internal_job_has_client`); internal → client needs a client (400
+      `client_required`); clearing an existing client needs `jobs.edit_any`
+      (403 `client_clear_forbidden`).
+   3. **No-op:** same kind and client returns `None` before anything else.
+   4. A **different** client is locked with `lock_client_for_reference`
+      (`FOR NO KEY UPDATE`) and must be active (400 `client_inactive`; an
+      unknown id is 400 `validation_error`).
+   5. **Reason rule:** 400 `client_change_reason_required` when the job has any
+      work session and the stripped reason is empty.
+   6. Save the job and write one `JobClientChange` row.
+4. Commit: the job change and its audit row succeed or fail together.
 
-   *(This step is added in Phase 5.)*
-6. Commit. Both domains' changes succeed or fail together.
+**Steps added in Phase 5 (not implemented).**
 
-How this is exposed:
+- Before step 3, **Billing** `client_change_blockers(job_id)`: any locked
+  allocation refuses the change with 409 and nothing changes.
+- After step 3, **Billing** `flag_allocations_after_client_change(…)`:
+  unlocked allocations whose client differs become `needs_attribution`; a
+  Client Manager belonging to the old client is cleared; each change is written
+  to `BillingAllocationChange`.
 
-- The endpoint is `PUT /api/v1/jobs/{id}/client/` (`client_id`, `kind`,
-  `reason`).
-- `PATCH /jobs/{id}/` doesn't accept `client_id` or `kind`, so nothing can
-  bypass the workflow.
-- `POST /jobs/` may set them at creation, because a new job has no history.
+**Exposed as** `PUT /api/v1/jobs/{id}/client/` (`kind`, `client_id`, `reason`;
+all required), served by `apps/workflows/api.py`. Check order: authentication;
+`jobs.set_client` (Employees get 403 for every job); the job must be visible
+(404); `may_change_client` (403 `job_not_editable`); a disallowed `kind` (403
+`field_not_editable`, before body validation); strict body validation (400);
+then the workflow, which repeats every check on the locked row.
+`PATCH /jobs/{id}/` doesn't accept `client_id` or `kind`, so nothing can bypass
+the workflow. `POST /jobs/` may set the client and kind at creation, because a
+new job has no history.
 
-**Lock order everywhere:**
+**Lock order everywhere (Phase 2 R1, amended 2026-12-02):**
 
 1. `Job`
-2. billing allocations
-3. invoice drafts
-4. `DocumentSequence`
+2. `Client`
+3. `ClientManager`
+4. billing allocations
+5. invoice drafts
+6. `DocumentSequence`
+
+- **Implemented today:** Job → Client (the workflow; job creation takes only the
+  Client lock, since the new job is invisible to others) and Client → Client
+  Manager (the Phase 1 clients services). Allocations, drafts and the sequence
+  arrive with Phases 5 and 6.
+- A path takes **only the locks it needs, always in this order, never in
+  reverse.** This amends the earlier order, which omitted the client rows.
+- A newly chosen client is locked with `FOR NO KEY UPDATE`. It conflicts with
+  the `FOR UPDATE` that deactivation takes and with any other `UPDATE` of the
+  row, so a job is never **newly** assigned a client after that client was
+  deactivated: whichever commits first wins, and a deactivation that loses
+  simply proceeds afterwards (the job keeps the client, Phase 2 D2). It does
+  not conflict with foreign-key inserts that merely reference the client.
+- Concurrency tests on PostgreSQL cover these cases:
+  `apps/workflows/tests/test_job_client_concurrency.py` and
+  `apps/clients/tests/test_client_lock.py`.
+
+### Client change history API (Phase 2b-4, implemented)
+
+`GET /api/v1/jobs/{id}/client-changes/`, in the jobs API
+(`JobClientChangesView`): read-only, paginated, newest first (`changed_at`
+descending, then `id` descending). Operational detail is in
+[docs/api/jobs.md](../api/jobs.md#client-change-history).
+
+- **Access (Phase 2 D5, history D1 and D3).** It needs `jobs.set_client`;
+  `jobs.edit_any` (Managers and Admins) reads any job; Crew Leaders read only
+  jobs they manage **right now** (the existing management rule), client or
+  internal. Employees never.
+- **Order of checks.** The capability comes first, so Employees get 403 whether
+  or not the job exists. Then one scope lookup: a job that doesn't exist and one
+  outside the caller's scope return the same 404. A Crew Leader who stops
+  managing a job loses access immediately (scope is checked on every read).
+- **Response.** Each item carries the old and new kind, the old and new client,
+  `changed_by`, `changed_at` and `reason`, read from the audit row, never from the
+  job's current state. Clients are exactly `{id, name}` (history D2), and the name
+  is the client record's **current** name because the row stores only the id.
+  There are no Client Manager names, emails, phones or pay data.
+- Implemented in `client_history_jobs` (scope), `client_change_list` (selector,
+  with `select_related`, so the number of queries doesn't grow with the number
+  of rows) and `client_change_data` (presentation).
 
 ### Attendance additions (Phase 4)
 
@@ -515,8 +770,9 @@ How this is enforced:
   - It uses `nulls_distinct=False` (Django 5.2 and PostgreSQL 17), so the
     no-Client-Manager group is unique too.
   - Duplicates that race hit this constraint and take the reuse path.
-- **In the service.** Drafts are refreshed only after taking the lock order
-  Job → allocations → invoice drafts. A draft for a job that is no longer
+- **In the service.** Drafts are refreshed only after taking the locks it needs in
+  the unified lock order (Job → allocations → invoice drafts; see "Lock order").
+  A draft for a job that is no longer
   ready is left as it is and can't be issued until the job is ready again.
 
 Legitimate correction documents stay possible:
@@ -537,8 +793,9 @@ Legitimate correction documents stay possible:
 
 **Issuing.**
 
-- One transaction locks Job → allocations → the draft →
-  `DocumentSequence(series, year)`, all with `select_for_update`.
+- One transaction takes the locks it needs in the unified lock order (see "Lock
+  order"): Job → allocations → the draft → `DocumentSequence(series, year)`, all
+  with `select_for_update`.
 - It assigns `INV-YYYY-NNNN` or `CRN-YYYY-NNNN`, where the year comes from
   the issue date in America/Toronto (A5).
 - It locks the allocations and freezes the snapshots.
@@ -567,7 +824,7 @@ These are added to `apps/accounts/authorization.py`:
 | --- | :-: | :-: | :-: | :-: |
 | `clients.view` | | ✓ | ✓ | ✓ |
 | `clients.manage` | | | ✓ | ✓ |
-| `jobs.set_client` (Crew Leader: create, and change on managed jobs) | | ✓ | ✓ | ✓ |
+| `jobs.set_client` (implemented, Phase 2): choose a client at creation; change it on client jobs they manage (never clearing it, never changing the kind); read client change history on managed jobs | | ✓ | ✓ | ✓ |
 | `attendance.choose_client_manager` | ✓ | ✓ | | |
 | `billing.allocate_crew` (managed jobs) | | ✓ | | |
 | `billing.allocate_any` | | | ✓ | ✓ |
@@ -575,7 +832,15 @@ These are added to `apps/accounts/authorization.py`:
 
 Notes:
 
-- The existing `jobs.edit_any` also gates `kind`.
+- **Implemented:** `clients.view` and `clients.manage` (Phase 1) and
+  `jobs.set_client` (Phase 2). The rest arrive with their phases. All are in
+  the capability map in `apps/accounts/authorization.py` and in ADR 011.
+- The existing `jobs.edit_any` also gates **`kind`** and **clearing** a job's
+  client, and marks **company-wide access** to client change history
+  (Managers and Admins). Crew Leaders hold `jobs.set_client` but act only on the
+  jobs they manage.
+- Employees hold none of the client capabilities, so every client endpoint and
+  the history endpoint are 403 for them, checked before any record is looked up.
 - **Crew Leaders have no invoicing access at all**, read or write (A4).
 
 ### Existing data
@@ -583,27 +848,32 @@ Notes:
 | Migration | Effect on existing data |
 | --- | --- |
 | `clients/0002` | Clients default to not using Client Managers |
-| `jobs/000N` | Every job becomes a client-pending client job, and the check holds immediately |
+| `jobs/0002_job_kind_client_site_jobclientchange` (implemented) | Every job becomes a client job with no client (client-pending) and an empty site; the checks hold immediately; no row is rewritten |
 | `timekeeping/0005` | New fields are null; nothing is rewritten |
 | `billing/0001` | New tables only |
 
-- A read-only `report_job_reconciliation` command lists client-pending jobs
-  and suggests internal candidates (ADMIN, OFFICE, DEMO, TRAINING, N/A,
-  vehicles). It never applies changes.
-- Managers and Admins resolve those jobs in the app, and each change is
-  audited.
+- **Not implemented (Phase 2d, Phase 2 D9):** a read-only
+  `report_job_reconciliation` command that lists client-pending jobs and
+  suggests internal candidates (ADMIN, OFFICE, DEMO, TRAINING, N/A, vehicles).
+  It never applies changes.
+- **No job is classified automatically.** Managers and Admins resolve client-
+  pending jobs, and each change is audited. Today that is possible only through
+  the API (`PUT jobs/{id}/client/`); the app screens are Phase 2e (not
+  implemented).
 
 ### Phases and approval gates
 
 | Phase | Scope | Gate |
 | --- | --- | --- |
 | 0 | This ADR and the documentation updates | Approved 2026-12-02 |
-| 1 | Clients and Client Managers: models, API, capabilities, mobile screens (Manager and Admin only; Crew Leaders' `clients.view` is API-only for now) | **Implemented 2026-12-02**, awaiting review |
-| 2 | Job client, site and kind; `JobClientChange`; `apps/workflows` (jobs step); reconciliation command | Phase 1; migration design shown |
-| 3 | Flags informational; `flagged` filter; payroll selector fix | Can run alongside 1–2; updated tests approved |
-| 4 | Clock-in Client Manager and travel (server first, then mobile) | Phases 1–3 deployed |
-| 5 | Billing calculation, allocations, reconciliation; workflow billing steps | Phase 4; migration design shown |
-| 6 | In-app invoicing | Phase 5 |
+| 1 | Clients and Client Managers: models, API, capabilities, mobile screens (Manager and Admin only; Crew Leaders' `clients.view` is API-only for now) | **Implemented 2026-12-02** |
+| 2 | Job client, site and kind; `JobClientChange`; `apps/workflows` (jobs step); jobs API and client change history | **Implemented 2026-12-02** as 2a (model and migration), 2b-1 to 2b-4 (API, workflow, history). Documentation: 2b-5. |
+| 2d | `report_job_reconciliation` command (Phase 2 D9) | Not started |
+| 2e | Mobile screens for job client, kind, site, reassignment and history | Not started |
+| 3 | Flags informational; `flagged` filter; payroll selector fix | Not started. Can run alongside 1–2; updated tests approved |
+| 4 | Clock-in Client Manager and travel (server first, then mobile); Client Manager names in assignment payloads | Not started. Phases 1–3 deployed |
+| 5 | Billing calculation, allocations, reconciliation; workflow billing steps | Not started. Phase 4; migration design shown |
+| 6 | In-app invoicing | Not started. Phase 5 |
 
 Every phase runs the full backend and mobile test and check suites. J1, J2,
 npm audit and device QA remain separate tasks.
@@ -613,9 +883,17 @@ npm audit and device QA remain separate tasks.
 - Client billing becomes auditable end to end: from the clock-in choice,
   through each allocation edit and calculation version, to the immutable
   invoice line.
-- `apps/workflows/` is a new kind of package. It's justified by one concrete
-  need. Future cross-domain workflows go there too, rather than into either
-  domain.
+- `apps/workflows/` is a new kind of package, implemented in Phase 2 and
+  justified by one concrete need. Future cross-domain workflows go there too,
+  rather than into either domain.
+- **Until Phase 5, `PUT jobs/{id}/client/` has no billing steps.** It doesn't
+  yet refuse a change because an invoice locked an allocation, or flag
+  allocations; no allocations exist yet.
+- **Until Phase 2d and 2e,** every existing job is client-pending and can be
+  classified only through the API.
+- **Client change history shows each client's current name.** The audit row
+  stores only the client id, so a renamed client appears under its new name in
+  old rows; there are no name snapshots.
 - From Phase 3, location problems no longer create review work. They stay
   visible as flags, and only explicit rejection excludes time.
 - Billing duplicates no payroll logic, but it relies on

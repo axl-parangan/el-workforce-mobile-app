@@ -1,6 +1,8 @@
 # ADR 011: Roles and centralised authorization
 
-- Status: Accepted (role foundation implemented 2026-11-10; jobs capabilities split for the Jobs API)
+- Status: Accepted (role foundation implemented 2026-11-10; jobs capabilities split for the Jobs API).
+  Amended 2026-12-02 by [ADR 012](012-client-billing.md): client capabilities,
+  new scope selectors and field-level authorisation (see below).
 - Date: 2026-11-10
 - Supersedes: the role parts of ADR 006, ADR 007 and the timekeeping
   reviewer assumption
@@ -58,19 +60,29 @@ The map:
 | `attendance.view_crew` | | ✓ | | |
 | `jobs.lead` (may be a job's `lead_hand`) | | ✓ | | |
 | `jobs.create` (Employees: not designated or assigned; 2026-11-21) | ✓ | ✓ | ✓ | ✓ |
-| `jobs.edit_managed` (jobs they manage; name, address, dates only) | | ✓ | | |
+| `jobs.edit_managed` (jobs they manage; name, address, dates and `site` only; `site` added 2026-12-02) | | ✓ | | |
 | `assignments.view_crew` (assignments on jobs they manage) | | ✓ | | |
 | `assignments.self_assign` (join a job as ordinary crew; 2026-11-21) | | ✓ | | |
 | `attendance.record_any` | | | ✓ | ✓ |
 | `attendance.view_any` | | | ✓ | ✓ |
 | `attendance.review` | | | ✓ | ✓ |
-| `jobs.edit_any` (any job, all fields) | | | ✓ | ✓ |
+| `jobs.edit_any` (any job, all fields; also marks company-wide access to client changes and gates `kind` and clearing a job's client, ADR 012) | | | ✓ | ✓ |
 | `jobs.view_any` (LeadHands from 2026-11-21) | | ✓ | ✓ | ✓ |
 | `assignments.manage` | | | ✓ | ✓ |
 | `employees.view_any` (employee list without pay, for pickers) | | | ✓ | ✓ |
 | `accounts.manage_staff` (LeadHand and Employee accounts) | | | ✓ | ✓ |
 | `accounts.manage_managers` | | | | ✓ |
+| `jobs.set_client` (2026-12-02, ADR 012): choose a client when creating a job; change it on **client** jobs they manage, never clearing it or changing `kind`; read the client change history of jobs they manage | | ✓ | ✓ | ✓ |
+| `clients.view` (2026-12-02, ADR 012): browse clients and Client Manager names, never contact details | | ✓ | ✓ | ✓ |
+| `clients.manage` (2026-12-02, ADR 012): create and edit clients and Client Managers; see Client Manager email and phone | | | ✓ | ✓ |
 
+- The client capabilities are implemented (`clients.*` in Phase 1,
+  `jobs.set_client` in Phase 2). The rest of ADR 012's capabilities
+  (`attendance.choose_client_manager`, `billing.*`, `invoicing.manage`) arrive
+  with their phases and are not in the map yet.
+- Employees hold none of the client capabilities. A Crew Leader holds
+  `jobs.set_client` but acts only on jobs they manage; the capability alone
+  never grants access to a particular job.
 - The map is **fixed in code**. Runtime-editable permissions are deferred.
   The map could later be backed by Django's Group and Permission tables
   without changing any caller.
@@ -102,6 +114,41 @@ something; scope says *which records*.
   - `can_view_crew`
   - `assignments_visible_to`: all; or a LeadHand's managed-job crew plus
     their own; or an employee's own
+- **Selectors for job clients** (added 2026-12-02, ADR 012):
+  - `managed_jobs` / `manages_job`: unchanged; still the single definition of
+    "manages" (designated **and** actively assigned).
+  - `may_change_client(user, job)`: needs `jobs.set_client`. With `jobs.edit_any`
+    (Managers, Admins): any job. Otherwise (Crew Leaders): only a **client** job
+    they manage; on an internal job they can change nothing, because leaving
+    internal is a kind change that needs `jobs.edit_any`. It takes an optional
+    `manages=` hint so a page of jobs can be evaluated without a query per job;
+    **write paths must not pass it** and must call the function on the freshly
+    locked row.
+  - `client_history_jobs(user)`: the jobs whose client change history `user` may
+    read. It needs `jobs.set_client`; `jobs.edit_any` gives every job; Crew
+    Leaders get `managed_jobs` (client or internal jobs), evaluated on every read.
+- **Scope can be narrower than visibility.** A LeadHand sees every job
+  (`jobs.view_any`) but may read client change history only for jobs they
+  manage. A job they can see but may not edit is **403** `job_not_editable` on
+  `PATCH`; the same job on the history endpoint is **404**, because that scope is
+  narrower.
+
+### Field-level authorisation (added 2026-12-02)
+
+Besides *which records* and *whether at all*, some endpoints limit **which
+fields** a role may send. For jobs this is `authorize_job_fields` in
+`apps/jobs/services/jobs.py`, still driven by capabilities (`jobs.edit_any`,
+`jobs.edit_managed`, `jobs.set_client`, `assignments.manage`) and never by
+comparing role names.
+
+- It is checked **before** the request body is validated. The **presence** of a
+  field is what is authorised, so an unauthorised field is refused with
+  403 `field_not_editable` whatever its value (`null`, a default, an unknown id
+  or an invalid value). Authorised callers keep the normal 400 validation.
+- The services repeat the check, as defence in depth.
+- Unknown fields are still 400 from the strict serializer; if a body has both,
+  the 403 is reported.
+- Operational contract: [docs/api/jobs.md](../api/jobs.md#who-may-send-which-fields).
 
 ### Attendance rules by role
 
@@ -170,6 +217,10 @@ These rules are enforced in `apps/accounts/services/accounts.py`:
 - Database changes:
   - `accounts.0002` changes the role choices only; it runs no SQL.
   - `timekeeping.0003` adds the empty-by-default `entry_reason` column.
+  - `clients.0002` (2026-12-02) adds `Client.uses_client_managers` and the
+    `ClientManager` table. `jobs.0002` (2026-12-02) adds `Job.kind`,
+    `Job.client`, `Job.site` and the append-only `JobClientChange` table.
+    Both are additive with database defaults.
 
   No existing rows were changed.
 - If a user without the `jobs.lead` capability is named as a job's

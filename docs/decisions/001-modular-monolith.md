@@ -1,6 +1,6 @@
 # ADR 001: Modular monolith backend
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-02 (see "Amendment" at the end)
 - Date: 2026-11-06
 
 ## Context
@@ -54,3 +54,33 @@ Kubernetes.
 - Background work, such as heavy payroll exports, will need a decision
   later. Start with synchronous code or management commands and add a task
   queue only when a measured need appears.
+
+## Amendment (2026-12-02): cross-domain workflows
+
+[ADR 012](012-client-billing.md) (decision K6) adds one package to the layout
+and refines rule 4. It is implemented for job client changes; the billing steps
+arrive with Phase 5.
+
+```text
+backend/apps/workflows/   # a plain package, not a Django app
+├── <workflow>.py         # one transaction; domain services called in the approved lock order
+├── api.py, urls.py       # thin views for those workflows
+└── tests/
+```
+
+- **Not a Django app:** no models, migrations or `INSTALLED_APPS` entry, and it
+  owns no data.
+- **Rule 4 still holds.** Cross-domain access goes through the other app's
+  services and selectors. When one operation must change **two domains in a
+  single transaction**, it lives in `apps/workflows/`, which calls each domain's
+  services in the approved order. A domain never imports `apps.workflows`, so
+  neither domain depends on the other (for example, jobs and billing stay
+  independent).
+- **No imports of another app's `api/` package, including from workflows.**
+  Response building that an API and a workflow share lives in a non-API module,
+  such as `apps/jobs/selectors/presentation.py`.
+- **No signals** for cross-domain business workflows.
+- **Lock order** across domains is set in ADR 012 (Job, Client, Client Manager,
+  billing allocations, invoice drafts, document sequence): a path takes only the
+  locks it needs, always in that order.
+- **Enforced** by `tests/test_import_boundaries.py`.

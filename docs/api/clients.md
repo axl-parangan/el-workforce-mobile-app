@@ -23,6 +23,15 @@ Design: [ADR 012](../decisions/012-client-billing.md), Phase 1.
 - **Nothing is deleted.** There are no `DELETE` endpoints (405). Clients and
   Client Managers are deactivated with `is_active: false`.
 - Unknown ids return 404. Unknown body fields return 400.
+- **Clients on jobs.** A job refers to at most one client, or none
+  (client-pending); internal jobs never have one. Choosing a job's client,
+  changing it later, and reading the change history are part of the jobs API:
+  see [jobs.md](jobs.md#job-object) and
+  [Change a job's client or kind](jobs.md#change-a-jobs-client-or-kind). Only
+  **active** clients can be newly selected for a job; a job keeps a client that
+  is deactivated later. Job and assignment payloads show a client as
+  `{id, name, uses_client_managers}` and never include Client Manager names,
+  emails or phone numbers.
 
 ## Clients
 

@@ -31,11 +31,18 @@ erDiagram
     WORK_SESSION ||--o{ WORK_SESSION_REVIEW : "review history"
     APP_USER ||--o{ WORK_SESSION_REVIEW : decides
     CLIENT ||--o{ CLIENT_MANAGER : "has 0..n"
+    CLIENT |o--o{ JOB : "client jobs (null = client-pending)"
+    JOB ||--o{ JOB_CLIENT_CHANGE : "append-only audit"
+    CLIENT |o--o{ JOB_CLIENT_CHANGE : "old client"
+    CLIENT |o--o{ JOB_CLIENT_CHANGE : "new client"
+    APP_USER ||--o{ JOB_CLIENT_CHANGE : changes
 ```
 
-`CLIENT` and its `CLIENT_MANAGER`s have no relationships to other tables yet
-(ADR 010, ADR 012 Phase 1). Their relationships to jobs, attendance and
-billing are approved but not yet implemented. See
+A job refers to **at most one client** (`Job.client`), or none: a client job
+without a client is **client-pending**, and an internal job never has one
+(ADR 012, Phase 2). `CLIENT_MANAGER`s have no relationships to other tables yet;
+their links to attendance and billing are approved but not implemented
+(Phases 4 and 5). See
 [Planned: client billing](#planned-client-billing-adr-012).
 
 ## Table → model mapping
@@ -48,6 +55,7 @@ billing are approved but not yet implemented. See
 | *(added 2026-12-02, ADR 012)* CLIENT_MANAGER | `ClientManager` | clients |
 | JOB | `Job` | jobs |
 | JOB_ASSIGNMENT | `JobAssignment` | jobs |
+| *(added 2026-12-02, ADR 012)* JOB_CLIENT_CHANGE | `JobClientChange` | jobs |
 | ATTENDANCE_BATCH | `AttendanceBatch` | timekeeping |
 | ATTENDANCE_BATCH_ITEM | `AttendanceBatchItem` | timekeeping |
 | WORK_SESSION | `WorkSession` | timekeeping |
@@ -82,6 +90,8 @@ Each addition is backed by an earlier accepted decision.
 | `ATTENDANCE_BATCH` (approved 2026-11-10, ADR 011) | `entry_reason` (text, empty by default) | The optional reason for an administrative entry |
 | `CLIENT` (ADR 012, `clients.0002`) | `uses_client_managers` (default `false`, kept as a database default) | Whether the client splits its work between Client Managers |
 | `CLIENT_MANAGER` (new, ADR 012, `clients.0002`) | `client`, `name`, `email`, `phone`, `is_active` (database default `true`), `created_at`, `updated_at` | The client's managers, invoiced separately. Deactivated, never deleted. |
+| `JOB` (ADR 012, `jobs.0002`) | `kind` (`client` or `internal`; default and database default `client`), `client` (nullable FK to `CLIENT`, PROTECT, `related_name="jobs"`), `site` (text up to 200 characters; database default empty) | Which client a job is billed to, whether it is an internal job, and where on the site the work is. Existing jobs became client jobs with no client and an empty site. |
+| `JOB_CLIENT_CHANGE` (new, ADR 012, `jobs.0002`) | `job`, `old_kind`, `new_kind`, `old_client` and `new_client` (both nullable, PROTECT), `changed_by` (PROTECT), `changed_at`, `reason` (blank by default) | Append-only audit of every actual change of a job's client or kind. |
 | `ATTENDANCE_BATCH_ITEM` (approved for Phase 1) | `result_code` | A stable, machine-readable outcome, so retries return exactly the original result |
 
 ## Deviations from the ERD notation
@@ -98,6 +108,8 @@ Each addition is backed by an earlier accepted decision.
 | User | Email is unique, case-insensitively |
 | Employee | `user` is unique; `employee_number` is unique when set; `hourly_rate` ≥ 0 |
 | Job | `job_number` is unique; latitude and longitude are both set or both empty and within range; radius > 0; `end_date` ≥ `start_date` |
+| Job (client and kind) | `jobs_job_kind_valid`: `kind` is `client` or `internal`. `jobs_job_internal_has_no_client`: an internal job has no client. A client job **without** a client is allowed on purpose: it is client-pending, a legitimate permanent state. |
+| JobClientChange | `jobs_clientchange_kinds_valid`: old and new kind are `client` or `internal`. `jobs_clientchange_old_internal_no_client` and `jobs_clientchange_new_internal_no_client`: an internal kind never has a client on that side. `jobs_clientchange_is_a_change`: the row must record a change, meaning the kind changed, or exactly one client side is NULL, or both are set and differ (a NULL-safe expression: NULL → NULL and A → A with the same kind are rejected). Rows are append-only: model `save()` on an existing row and `delete()` refuse, the QuerySet refuses `update()` and `delete()` (also through `job.client_changes`), and the admin is read-only. |
 | JobAssignment | One **active** assignment per (employee, job); `end_date` ≥ `start_date` |
 | AttendanceBatch | `idempotency_key` is unique; coordinates both set or both empty; accuracy and distance only with coordinates, and ≥ 0 |
 | AttendanceBatchItem | One item per (batch, employee); an accepted item must have an assignment and a `processed_at`; an accepted item has an accepted code (`clocked_in` or `clocked_out`); a rejected item has a rejection code |
@@ -137,6 +149,20 @@ removes its lines. Services block deleting approved runs.
    `review_status = pending`. From client-billing Phase 3, flags are
    recorded but no longer set `pending` (ADR 004 amendment).
 
+**Changing a job's client or kind (ADR 012).**
+
+1. One transaction, started by `apps/workflows/job_client.change_job_client`.
+2. The `Job` row is locked and read again.
+3. Permissions, the requested transition, the no-op test, the new client (locked,
+   and it must be active) and the reason rule (a reason is needed when any
+   `WorkSession` exists on any assignment of the job) are evaluated against that
+   locked row.
+4. The job's `kind`, `client` and `updated_by` are saved, and **one**
+   `JobClientChange` row is inserted, in the same transaction. A request that
+   changes nothing writes no row; creating a job writes none either.
+5. Attendance is only checked for **existence** (to decide whether a reason is
+   needed). Attendance, assignments, reviews and closures are never modified.
+
 **Times and dates.**
 
 - A punch's instant is its batch's `captured_at`, the device time.
@@ -160,6 +186,8 @@ removes its lines. Services block deleting approved runs.
 | Item | Assumption |
 | --- | --- |
 | `Job.status` values | planned, active (default), on_hold, completed, cancelled. Punching is intended for active jobs. |
+| `Job.kind` values | `client` (default) or `internal`. **Client-pending** is not a stored value: it is `kind = client` with no client. |
+| Client changes | A job keeps a client that is deactivated later; only an **active** client can be newly selected. The previous client is recorded in `JobClientChange` and never restored automatically. History shows a client's **current** name, because the row stores only its id (no name snapshots). |
 | `JobAssignment.status` values | active, ended, cancelled |
 | `AttendanceBatch.source` values | `mobile_online`, `mobile_offline_sync`, `admin_entry`. `admin_entry` marks an Admin or Manager recording attendance for someone else (ADR 011). |
 | `AttendanceBatchItem.result_status` values | pending, accepted, rejected |
@@ -188,16 +216,14 @@ removes its lines. Services block deleting approved runs.
 ## Planned: client billing (ADR 012)
 
 **Approved 2026-12-02.** Phase 1 (`CLIENT.uses_client_managers` and
-`CLIENT_MANAGER`) is implemented and described in the sections above; it is
-kept in the diagram for context. Phases 2–6 below are **not implemented
-yet**. Everything is additive: no existing table, column or row is renamed
-or rewritten. Move each part into the sections above as its phase ships.
+`CLIENT_MANAGER`) and Phase 2 (`JOB.kind`, `JOB.client`, `JOB.site` and
+`JOB_CLIENT_CHANGE`) are **implemented** and described in the sections above.
+What remains here is **not implemented**: Phases 3 to 6. Everything is
+additive: no existing table, column or row is renamed or rewritten. Move each
+part into the sections above as its phase ships.
 
 ```mermaid
 erDiagram
-    CLIENT ||--o{ CLIENT_MANAGER : "has 0..n"
-    CLIENT |o--o{ JOB : "client jobs (null = client-pending)"
-    JOB ||--o{ JOB_CLIENT_CHANGE : "append-only audit"
     CLIENT_MANAGER |o--o{ ATTENDANCE_BATCH : "validated clock-in choice"
     BILLING_WORKDAY ||--|{ SESSION_BILLABLE : "versioned calculation"
     WORK_SESSION ||--o{ SESSION_BILLABLE : "one row per version"
@@ -218,10 +244,6 @@ erDiagram
 
 | Phase | Where | Added |
 | --- | --- | --- |
-| 1 ✓ | `CLIENT` | `uses_client_managers` (default `false`). **Implemented** (`clients.0002`). |
-| 1 ✓ | `CLIENT_MANAGER` (new, `clients`) | `client` (PROTECT), `name`, `email`, `phone`, `is_active`, timestamps. **Implemented** (`clients.0002`). |
-| 2 | `JOB` | `kind` (`client` by default, or `internal`), `client` (nullable, PROTECT), `site` (optional text) |
-| 2 | `JOB_CLIENT_CHANGE` (new, `jobs`) | job, old and new client, old and new kind, `changed_by`, `changed_at`, `reason`. Append-only. |
 | 4 | `ATTENDANCE_BATCH` | `client_manager` (nullable, PROTECT, validated), `client_manager_requested_id` (nullable integer, raw, used for replay checks), `includes_travel` (nullable) |
 | 4 | `WORK_SESSION` | `includes_travel` (nullable), copied from the accepted clock-out |
 | 5 | `BILLING_WORKDAY` (new, `billing`) | employee, work date, elapsed, deduction, credit and billable seconds, lunch, method version, inputs hash, calculated at and by, `superseded_at` |
@@ -240,8 +262,6 @@ Client Manager or billing fields, and billing never reads them.
 
 | Table | Constraint |
 | --- | --- |
-| ClientManager | **Implemented**: see "Constraints enforced by the database" |
-| Job | An internal job has no client. A client job without a client is allowed: it's "client-pending". |
 | SessionBillable | Unique (`workday`, `work_session`) |
 | BillingWorkday | One current version (`superseded_at` null) per employee and work date |
 | BillingAllocation | `seconds` > 0; a non-billable allocation needs a reason |
@@ -249,27 +269,31 @@ Client Manager or billing fields, and billing never reads them.
 | Invoice | `number` unique when set; an issued document has a number. **One original invoice per (`invoice_run`, `client`, `job`, `client_manager`)**: a partial unique constraint where `document_type = invoice`, `is_supplementary = false` and `replaces` is null, with `nulls_distinct=False`. Supplementary invoices, credit notes and replacements are excluded; at most one *draft* of each per group or credited invoice. |
 | DocumentSequence | Unique (series, year) |
 
-`JobClientChange`, `BillingAllocationChange` and issued `Invoice` and
-`InvoiceLine` rows refuse changes. `BillingAllocation` rows are voided,
-never deleted, and locked ones never change.
+`BillingAllocationChange` and issued `Invoice` and `InvoiceLine` rows will
+refuse changes, as `JobClientChange` already does. `BillingAllocation` rows are
+voided, never deleted, and locked ones never change.
 
 ### Planned rules with no schema impact
 
 - **Eligible session** (payroll and billing): closed and not rejected. This
   is a query rule; no status is written.
-- **Lock order** in every service that touches these tables:
-  1. `Job`
-  2. billing allocations
-  3. invoice drafts
-  4. `DocumentSequence`
+- **Lock order** in every service that touches these tables (ADR 012,
+  Phase 2 R1): `Job` → `Client` → `ClientManager` → billing allocations →
+  invoice drafts → `DocumentSequence`. A path takes only the locks it needs,
+  always in this order. **Implemented today:** Job → Client (the job-client
+  workflow) and Client → Client Manager (the clients services). The billing
+  locks arrive with Phases 5 and 6.
 - **Dependencies.**
   - Billing calls payroll's pure `calculate_workday_hours` and nothing
     else from payroll: not `PayrollRun`, `PayrollLine` or payroll
     workflows.
   - Jobs never imports billing.
-  - Job client changes run through the `apps/workflows/` orchestration
-    service (not a Django app; no tables).
+  - Job client changes already run through `apps/workflows/` (a plain
+    package, not a Django app; no tables). The workflow's **billing steps**
+    (refusing a change once an invoice has locked an allocation, and flagging
+    allocations for attribution) are Phase 5 and **not implemented**.
 - **Client Manager contact details** (email and phone) appear only in
   `clients/` endpoints for Managers and Admins.
-  - Employees see only the client name and active Client Manager names on
-    their assigned jobs.
+  - Client Manager **names** for Employees (on their assigned jobs) are
+    Phase 4 and not implemented; today job and assignment payloads carry only
+    the client.

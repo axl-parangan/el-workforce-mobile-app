@@ -69,7 +69,7 @@ All confirmed as future work; nothing implemented yet.
 | Attendance correction requests and correction audit | Employees request corrections from Managers and Admins (D20). LeadHands edit their crew's timesheets through the same workflow. **Recommended design:** append-only correction records that reference the original punch, store the requested and approved values, the requester, the approver and the reason, and recompute the session. Original batches and punches are never edited. Approval follows the same rule as reviews: never your own. |
 | Backdated attendance | Only through the correction workflow. Administrative entries must currently be within 15 minutes of capture. |
 | Job number generation | Format and timing undecided (D12) |
-| Job-to-client relationship | **Planned:** ADR 012, Phase 2 (D13) |
+| Job-to-client relationship | **Implemented 2026-12-02 (ADR 012, Phase 2):** a job has at most one client, or none (client-pending); see CB2 to CB5 (D13) |
 | Detailed GPS authorization | Locations are captured only at punch time; no background tracking (D14) |
 | Payroll visibility, employee self-payroll setting, pay-rate restrictions | Deferred (D15). Pay is hourly only. |
 | Report permissions | Deferred (D16) |
@@ -87,7 +87,7 @@ All confirmed as future work; nothing implemented yet.
 | --- | --- |
 | Q1 | A LeadHand creating a job becomes its LeadHand and gets an active assignment |
 | Q2 | Job numbers are entered by hand |
-| Q3 | LeadHands edit only name, address, start date and end date on jobs they manage |
+| Q3 | LeadHands edit only name, address, start date and end date on jobs they manage. **Amended 2026-12-02 (ADR 012):** `site` is added to these fields. |
 | Q4 | Designation auto-assigns; replacing keeps the previous LeadHand on the crew; ending the LeadHand's assignment clears the designation |
 | Q5 | An assignment can end while the employee is clocked in; clock-out still works |
 | Q6 | Offline punches captured before an assignment ended, and dated on or before its end date, are accepted |
@@ -106,7 +106,7 @@ All confirmed as future work; nothing implemented yet.
 | # | Question | Current behaviour |
 | --- | --- | --- |
 | J1 | **Offline clock-in on a job whose status changed before sync.** Q6 covers ended assignments, not job status. A punch captured while the job was active, but synced after it was put on hold or completed, is rejected `job_not_active`. | Rejected. It stays visible in rejected events for staff. |
-| J2 | **Superuser Django admin bypasses the services.** It can, for example, designate a LeadHand without an assignment. | Superuser-only; route it through the services if needed |
+| J2 | **Superuser Django admin bypasses the services.** It can, for example, designate a LeadHand without an assignment. | Superuser-only; route it through the services if needed. **Partly addressed 2026-12-02 (ADR 012, Phase 2 D6):** `Job.client` and `Job.kind` are read-only in the admin, so the admin cannot bypass the audited client-change workflow. Other job fields are unchanged. |
 
 ## Mobile Jobs & Assignments integration decisions (approved 2026-11-10)
 
@@ -171,9 +171,18 @@ All confirmed as future work; nothing implemented yet.
 
 ## Client billing decisions (approved 2026-12-02)
 
-The full design is in [ADR 012](../decisions/012-client-billing.md). It's
-**approved but not yet implemented**, and is delivered in Phases 1–6, each
-with its own approval gate.
+The full design is in [ADR 012](../decisions/012-client-billing.md). It is
+delivered in Phases 1 to 6, each with its own approval gate.
+
+- **Implemented (2026-12-02):** Phase 1 (clients and Client Managers) and
+  Phase 2 (a job's client, kind and site; client reassignment through
+  `apps/workflows`; the client change history API).
+- **Not implemented:** Phase 2d (reconciliation report), Phase 2e (mobile
+  integration for jobs), and Phases 3 to 6.
+
+Labels such as `D2` or `A1` are reused by different decision sets. ADR 012's
+[Label index](../decisions/012-client-billing.md#label-index) says which set
+each belongs to; this section writes the set ("Phase 2 D2").
 
 The design review's labels map to the decisions below as follows (ADR 012,
 "Decision labels"):
@@ -192,12 +201,12 @@ The design review's labels map to the decisions below as follows (ADR 012,
 | # | Decision |
 | --- | --- |
 | CB1 | Clients gain `uses_client_managers` and Client Managers (name, optional email and phone, active flag). Names are unique per client, ignoring case and surrounding spaces; reusing a name reactivates the record. Nothing is deleted. **Implemented 2026-12-02 (Phase 1)** with D1–D7: an active duplicate is a 409 with the existing id (D1); reactivation keeps the stored name and replaces email or phone only with non-blank values, and clearing needs `PATCH` (D2); inner spaces are kept (D3); Client deletion is disabled in the admin (D4); database checks for non-blank (D5) and trimmed (D7) names, using Python's whitespace set; `db_default` on both booleans (D6). D8 (a delete-blocking trigger) declined. |
-| CB2 | A job is `client` or `internal`. A client job may be **client-pending** (no client yet). That's a legitimate state, so the database only checks that internal jobs have no client (K2). Optional `site` text. |
-| CB3 | Client changes are audited in `JobClientChange`. Crew Leaders set the client at creation and change it on jobs they manage; Managers and Admins on any job; only Managers and Admins set `internal`. A reason is required once the job has sessions. |
-| CB4 | Client changes run through the `apps/workflows/` orchestration service (a plain package, not a Django app). It calls the jobs service and then the billing service in one transaction, through `PUT jobs/{id}/client/`. No jobs ↔ billing imports and no signals (K6). Locked allocations block the change. |
-| CB5 | Lock order everywhere: Job → billing allocations → invoice drafts → `DocumentSequence` |
+| CB2 | A job is `client` or `internal`. A client job may be **client-pending** (no client yet). That's a legitimate state, so the database only checks that internal jobs have no client (K2), plus that `kind` is valid (Phase 2 P1). Optional `site` text of up to 200 characters. **Implemented 2026-12-02 (Phase 2, migration `jobs.0002`).** Every existing job became a client job with no client and an empty site, so all are client-pending; none was classified automatically. |
+| CB3 | Client changes are audited in the append-only `JobClientChange`. Crew Leaders set an active client at creation and change it on **client** jobs they manage (never clearing it, never changing `kind`); Managers and Admins on any job; only Managers and Admins set `internal` or clear a client. A reason is required for any actual change once the job has any work session, in any state (kind-only changes included). **Implemented 2026-12-02 (Phase 2b).** |
+| CB4 | Client changes run through the `apps/workflows/` orchestration package (a plain package, not a Django app), through `PUT jobs/{id}/client/`. No jobs ↔ billing imports and no signals (K6). **Implemented 2026-12-02 for the jobs steps:** one transaction that locks the job and applies the change and its audit row. **Not implemented (Phase 5):** the billing steps, so a change is not yet refused because an invoice locked an allocation, and allocations are not yet flagged. |
+| CB5 | Lock order everywhere (Phase 2 R1, which amends the earlier order that omitted the client rows): Job → Client → Client Manager → billing allocations → invoice drafts → `DocumentSequence`. A path takes only the locks it needs, always in this order. **Implemented today:** Job → Client (the workflow) and Client → Client Manager (the Phase 1 services). The billing locks arrive with Phases 5 and 6. |
 | CB6 | Employees and Crew Leaders choose a Client Manager at clock-in; Manager and Admin choices are ignored (A1). One choice per group punch. An invalid choice never rejects a punch: the validated FK stays null and the raw id is kept for replay checks (K1). |
-| CB7 | **Employee access to Client Managers.** Employees receive the client name and the **active Client Manager names** only through `assignments/mine/` and the job payloads they can already see. They get no `clients.view`, no client browsing and no email or phone. Contact details are for Managers and Admins only (`clients.manage`); job, assignment and attendance payloads never include them for Employees or Crew Leaders (K7). |
+| CB7 | **Employee access to Client Managers.** Employees receive the client name and the **active Client Manager names** only through `assignments/mine/` and the job payloads they can already see (**Phase 4, not implemented:** today those payloads carry the client only, Phase 2 D1). They get no `clients.view`, no client browsing and no email or phone. Contact details are for Managers and Admins only (`clients.manage`); job, assignment and attendance payloads never include them for Employees or Crew Leaders (K7). |
 | CB8 | Travel is a yes/no answer at every clock-out, one per group, asked before lunch. It's informational, and billing can't edit it (A2). |
 | CB9 | Flags no longer set `pending`; they stay recorded, and `location.requires_review` is kept for API compatibility but is informational (K5). Eligibility for payroll and billing is "closed and not rejected". Historical data is unchanged. A new `flagged=true` filter is added, and the existing pending-review `exceptions/` queue is kept (K4). |
 | CB10 | When every session of a day is rejected, there's no eligible session and no paid-lunch credit: `lunch=None`. `calculate_workday_hours` is unchanged (K3, U2). |
@@ -210,7 +219,30 @@ The design review's labels map to the decisions below as follows (ADR 012,
 | CB17 | Invoices are viewed **in the app only**: no PDF, CSV, email or external delivery (U1, A6). Hours only: no money, rates or tax. |
 | CB18 | Crew Leaders have no invoicing access, read or write. They allocate time only on jobs they manage (A4). |
 | CB19 | Pay periods: Sunday to Saturday, 14 days, anchored on 2026-11-22, defined once in the shared `common/pay_periods.py` (K8) |
-| CB20 | Existing jobs become client-pending. A read-only reconciliation command suggests internal jobs; people resolve them in the app. No historical attendance, review, closure or payroll data is modified. |
+| CB20 | Existing jobs become client-pending. A read-only reconciliation command suggests internal jobs; people resolve them in the app. No historical attendance, review, closure or payroll data is modified. **Status:** the migration made every existing job client-pending (done, 2026-12-02). The reconciliation command is Phase 2d and the app screens Phase 2e, **neither implemented**; until then Managers and Admins can classify jobs only through the API. |
+
+### Phase 2 implementation decisions (approved and implemented 2026-12-02)
+
+Written with their decision set, as ADR 012 defines them. The operational detail
+is in [jobs.md](../api/jobs.md); the rules are in ADR 012.
+
+| Decision | Summary | Status |
+| --- | --- | --- |
+| Phase 2 D1 | Assignment items carry the client only; Client Manager names wait for Phase 4 | Client-only payloads implemented. **Client Manager names: Phase 4, not implemented.** |
+| Phase 2 D2, Correction B | Only active clients can be newly selected; a job keeps a client deactivated later; a no-op to the same client succeeds without checking it | Implemented |
+| Phase 2 D3 | Managers and Admins may clear a client; Crew Leaders may switch to another active client but not clear it | Implemented |
+| Phase 2 D4 | A no-op reassignment is 200 and writes no audit row | Implemented |
+| Phase 2 D5, history D1 to D3 | History: Managers and Admins company-wide, Crew Leaders on jobs they manage now (client or internal); gated by `jobs.set_client`; clients shown as `{id, name}` | Implemented |
+| Phase 2 D6 | `Job.client` and `Job.kind` are read-only in the admin; `site` is editable | Implemented |
+| Phase 2 D7, R2 | `client_change_requires_reason` is always present: boolean if the viewer may change the client, otherwise `null` | Implemented |
+| Phase 2 D8 | No audit row when a job is created | Implemented |
+| Phase 2 D9 | The reconciliation command may suggest internal jobs and never writes | **Deferred (Phase 2d), not implemented** |
+| Phase 2 R1 | The unified lock order (see CB5) | Implemented as far as it applies today |
+| Phase 2 R3 | A reason is also required for kind-only changes when the job has sessions | Implemented |
+| Phase 2 P1 to P4 | Database kind checks; the null-safe no-change check on audit rows; `site` at most 200 characters; internal to client-pending is not allowed and the previous client is never restored | Implemented |
+| Phase 2 C2 | Job presentation lives in `apps/jobs/selectors/presentation.py`, shared with workflows | Implemented |
+| Phase 2 A1 (field authorisation) | Restricted fields are refused with 403 before validation, even for `null` or invalid values; the service repeats the check. Accepted consequence: `lead_hand_id: null` from an Employee or Crew Leader is 403. | Implemented |
+| Phase 2b-3 confirmations | A Crew Leader clearing a client gets 403 `client_clear_forbidden`; `client_id: null` on an already-pending job is a 200 no-op; reasons are stored stripped with no length limit | Implemented |
 
 ### Raised by client billing (open, not blocking)
 
@@ -221,6 +253,12 @@ The design review's labels map to the decisions below as follows (ADR 012,
 | CB-c | Travel pay or travel billing rules | Travel is only recorded |
 | CB-d | Correcting the clock-in Client Manager choice in attendance | Not possible; billing allocations attribute the time instead |
 | CB-e | A Crew Leader screen for browsing clients | Crew Leaders hold `clients.view`, but in Phase 1 it is API-only (names, no contact details). The mobile Clients screens are Manager and Admin only. |
+| CB-f | **Existing jobs still need manual classification.** Every job that existed before `jobs.0002` is client-pending. | No job is classified automatically. Managers and Admins classify jobs with `PUT jobs/{id}/client/` (API only for now); every change is audited. |
+| CB-g | **Reconciliation report** that lists client-pending jobs and suggests internal candidates | **Phase 2d, not implemented** (Phase 2 D9). It will never write. |
+| CB-h | **Mobile integration for jobs**: client picker, internal switch, `site`, reassignment, history | **Phase 2e, not implemented.** The app does not send or show the new fields; older app versions keep working because the new fields are additive. |
+| CB-i | **Client Manager selection at clock-in**, and Client Manager names in assignment payloads | **Phase 4, not implemented.** |
+| CB-j | **Billing allocations and invoice protections** | **Phases 5 and 6, not implemented.** In particular, **client reassignment does not yet check billing allocations**: no allocations exist, so nothing can be locked by an invoice. The check (refusing a change once any allocation is locked, flagging unlocked ones) is added to the workflow in Phase 5. |
+| CB-k | **Historical client names are current names.** The audit row stores only the client's id, so a client renamed later appears under its new name in old history rows. | By decision there are no name snapshots (no schema change). History clients are `{id, name}`; `uses_client_managers` is left out because it is a current setting. |
 
 ## Resolved
 
@@ -235,7 +273,7 @@ The design review's labels map to the decisions below as follows (ADR 012,
 | Work-day timezone | Company timezone, `America/Toronto` | ADR 008 |
 | Team notes | Notes are per job, everyone can create them, authors can't edit or delete them, they have urgency categories and work offline. The `workers_can_create_notes` setting is superseded. | ADR 009 (2026-11-10 update) |
 | How a LeadHand is linked to a job | They manage a job when they are its `lead_hand` **and** hold an active assignment on it | ADR 011 |
-| Clients | A separate table with no client logins. Client Managers, job clients, billing allocations and in-app invoices are planned. | ADR 010, ADR 012 |
+| Clients | A separate table with no client logins. Client Managers (Phase 1) and job clients, kind, site, the client-change workflow and its history (Phase 2) are implemented. Billing allocations and in-app invoices are planned. | ADR 010, ADR 012 |
 | Roles | Four roles (Admin, Manager, LeadHand, Employee = stored `worker`), one per user; all are employees | ADR 011 |
 | Manager scope | Company-wide (D2). Manages LeadHand and Employee accounts, not Managers (D8). | ADR 011 |
 | Admin and Manager attendance for others | Administrative entries: location stored but not flagged, optional reason, must be current (D3) | ADR 011 |
