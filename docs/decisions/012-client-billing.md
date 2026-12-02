@@ -5,9 +5,10 @@
   - **Phase 1**: clients and Client Managers.
   - **Phase 2**: a job's client, kind and site; client reassignment through
     `apps/workflows`; the client change history API.
+  - **Phase 2d**: the read-only `report_job_reconciliation` command
+    ([runbook](../development/job-reconciliation.md)).
 
-  **Not yet implemented:** the Phase 2 reconciliation command (2d) and mobile
-  screens (2e), and Phases 3–6.
+  **Not yet implemented:** the Phase 2 mobile screens (2e), and Phases 3–6.
 - Date: 2026-12-02
 - Supersedes: the "Future direction" section of ADR 010
 - Amends:
@@ -109,7 +110,7 @@ authorisation (A1)".
 | D6 | In the Django admin `Job.client` and `Job.kind` are read-only and `site` stays editable; every client or kind change goes through the audited workflow |
 | D7 | `client_change_requires_reason` is in every job payload; the app uses it as guidance and the server re-checks |
 | D8 | Creating a job writes no `JobClientChange` row |
-| D9 | The reconciliation command may **suggest** internal jobs from a keyword list but never writes or classifies. **Not implemented (Phase 2d).** |
+| D9 | The reconciliation command may **suggest** internal jobs from a keyword list but never writes or classifies. **Implemented (Phase 2d)**, see the [runbook](../development/job-reconciliation.md). |
 | R1 | Unified lock order: Job → Client → Client Manager → billing allocations → invoice drafts → `DocumentSequence` |
 | R2 | `client_change_requires_reason` is always present: a boolean for viewers who may change the job's client, otherwise `null` |
 | R3 | A reason is also required for kind-only changes when the job has sessions |
@@ -852,10 +853,18 @@ Notes:
 | `timekeeping/0005` | New fields are null; nothing is rewritten |
 | `billing/0001` | New tables only |
 
-- **Not implemented (Phase 2d, Phase 2 D9):** a read-only
-  `report_job_reconciliation` command that lists client-pending jobs and
-  suggests internal candidates (ADMIN, OFFICE, DEMO, TRAINING, N/A, vehicles).
-  It never applies changes.
+- **Implemented (Phase 2d, Phase 2 D9):** a read-only, advisory
+  `report_job_reconciliation` command
+  ([runbook](../development/job-reconciliation.md)). It has no `--apply`
+  option and never changes data. It examines only `job_number` and `name`, in
+  a PostgreSQL `READ ONLY` transaction.
+  - **Conservative rules:** ADMIN/office, Training and Demo/test matches are
+    **always ambiguous**, even on an exact match. Placeholders such as N/A are
+    never internal. An existing client or a client-style job number downgrades
+    a match to ambiguous. Vehicles and company premises use the normal
+    strong (exact) and possible (contained) tiers.
+  - Its suggestions are not business decisions; a person reviews them.
+  - The first operational review should use `--scope all`.
 - **No job is classified automatically.** Managers and Admins resolve client-
   pending jobs, and each change is audited. Today that is possible only through
   the API (`PUT jobs/{id}/client/`); the app screens are Phase 2e (not
@@ -868,7 +877,7 @@ Notes:
 | 0 | This ADR and the documentation updates | Approved 2026-12-02 |
 | 1 | Clients and Client Managers: models, API, capabilities, mobile screens (Manager and Admin only; Crew Leaders' `clients.view` is API-only for now) | **Implemented 2026-12-02** |
 | 2 | Job client, site and kind; `JobClientChange`; `apps/workflows` (jobs step); jobs API and client change history | **Implemented 2026-12-02** as 2a (model and migration), 2b-1 to 2b-4 (API, workflow, history). Documentation: 2b-5. |
-| 2d | `report_job_reconciliation` command (Phase 2 D9) | Not started |
+| 2d | `report_job_reconciliation` command (Phase 2 D9) | **Implemented 2026-12-02** (advisory, read-only) |
 | 2e | Mobile screens for job client, kind, site, reassignment and history | Not started |
 | 3 | Flags informational; `flagged` filter; payroll selector fix | Not started. Can run alongside 1–2; updated tests approved |
 | 4 | Clock-in Client Manager and travel (server first, then mobile); Client Manager names in assignment payloads | Not started. Phases 1–3 deployed |
@@ -889,8 +898,9 @@ npm audit and device QA remain separate tasks.
 - **Until Phase 5, `PUT jobs/{id}/client/` has no billing steps.** It doesn't
   yet refuse a change because an invoice locked an allocation, or flag
   allocations; no allocations exist yet.
-- **Until Phase 2d and 2e,** every existing job is client-pending and can be
-  classified only through the API.
+- **Until Phase 2e,** every existing job is client-pending and can be
+  classified only through the API. The Phase 2d report suggests candidates but
+  classifies nothing.
 - **Client change history shows each client's current name.** The audit row
   stores only the client id, so a renamed client appears under its new name in
   old rows; there are no name snapshots.

@@ -224,5 +224,6 @@ production-ready:
 - [API conventions](docs/api/README.md)
 - [Open questions (triaged)](docs/development/open-questions.md)
 - [Data model](docs/development/data-model.md)
+- [Job reconciliation report (runbook)](docs/development/job-reconciliation.md)
 - [ADR 010: Clients](docs/decisions/010-clients.md)
 - [ADR 011: Roles and centralised authorization](docs/decisions/011-roles-and-authorization.md)

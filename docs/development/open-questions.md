@@ -177,8 +177,9 @@ delivered in Phases 1 to 6, each with its own approval gate.
 - **Implemented (2026-12-02):** Phase 1 (clients and Client Managers) and
   Phase 2 (a job's client, kind and site; client reassignment through
   `apps/workflows`; the client change history API).
-- **Not implemented:** Phase 2d (reconciliation report), Phase 2e (mobile
-  integration for jobs), and Phases 3 to 6.
+- **Implemented (Phase 2d):** the read-only reconciliation report.
+- **Not implemented:** Phase 2e (mobile integration for jobs), and
+  Phases 3 to 6.
 
 Labels such as `D2` or `A1` are reused by different decision sets. ADR 012's
 [Label index](../decisions/012-client-billing.md#label-index) says which set
@@ -219,7 +220,7 @@ The design review's labels map to the decisions below as follows (ADR 012,
 | CB17 | Invoices are viewed **in the app only**: no PDF, CSV, email or external delivery (U1, A6). Hours only: no money, rates or tax. |
 | CB18 | Crew Leaders have no invoicing access, read or write. They allocate time only on jobs they manage (A4). |
 | CB19 | Pay periods: Sunday to Saturday, 14 days, anchored on 2026-11-22, defined once in the shared `common/pay_periods.py` (K8) |
-| CB20 | Existing jobs become client-pending. A read-only reconciliation command suggests internal jobs; people resolve them in the app. No historical attendance, review, closure or payroll data is modified. **Status:** the migration made every existing job client-pending (done, 2026-12-02). The reconciliation command is Phase 2d and the app screens Phase 2e, **neither implemented**; until then Managers and Admins can classify jobs only through the API. |
+| CB20 | Existing jobs become client-pending. A read-only reconciliation command suggests internal jobs; people resolve them in the app. No historical attendance, review, closure or payroll data is modified. **Status:** the migration made every existing job client-pending (done, 2026-12-02). The reconciliation command (Phase 2d) is implemented and advisory; the app screens (Phase 2e) are **not implemented**, so Managers and Admins can classify jobs only through the API. |
 
 ### Phase 2 implementation decisions (approved and implemented 2026-12-02)
 
@@ -236,7 +237,7 @@ is in [jobs.md](../api/jobs.md); the rules are in ADR 012.
 | Phase 2 D6 | `Job.client` and `Job.kind` are read-only in the admin; `site` is editable | Implemented |
 | Phase 2 D7, R2 | `client_change_requires_reason` is always present: boolean if the viewer may change the client, otherwise `null` | Implemented |
 | Phase 2 D8 | No audit row when a job is created | Implemented |
-| Phase 2 D9 | The reconciliation command may suggest internal jobs and never writes | **Deferred (Phase 2d), not implemented** |
+| Phase 2 D9 | The reconciliation command may suggest internal jobs and never writes | Implemented (Phase 2d) |
 | Phase 2 R1 | The unified lock order (see CB5) | Implemented as far as it applies today |
 | Phase 2 R3 | A reason is also required for kind-only changes when the job has sessions | Implemented |
 | Phase 2 P1 to P4 | Database kind checks; the null-safe no-change check on audit rows; `site` at most 200 characters; internal to client-pending is not allowed and the previous client is never restored | Implemented |
@@ -253,8 +254,8 @@ is in [jobs.md](../api/jobs.md); the rules are in ADR 012.
 | CB-c | Travel pay or travel billing rules | Travel is only recorded |
 | CB-d | Correcting the clock-in Client Manager choice in attendance | Not possible; billing allocations attribute the time instead |
 | CB-e | A Crew Leader screen for browsing clients | Crew Leaders hold `clients.view`, but in Phase 1 it is API-only (names, no contact details). The mobile Clients screens are Manager and Admin only. |
-| CB-f | **Existing jobs still need manual classification.** Every job that existed before `jobs.0002` is client-pending. | No job is classified automatically. Managers and Admins classify jobs with `PUT jobs/{id}/client/` (API only for now); every change is audited. |
-| CB-g | **Reconciliation report** that lists client-pending jobs and suggests internal candidates | **Phase 2d, not implemented** (Phase 2 D9). It will never write. |
+| CB-f | **Existing jobs still need manual classification.** Every job that existed before `jobs.0002` is client-pending. | **Still open.** No job is classified automatically. Managers and Admins classify jobs with `PUT jobs/{id}/client/` (API only until Phase 2e); every change is audited. The report helps but decides nothing. |
+| CB-g | **Reconciliation report** that lists client-pending jobs and suggests internal candidates | **Implemented (Phase 2d)**: see the [runbook](job-reconciliation.md). Read-only, no `--apply`. **Limits:** the rules come from the workbook and may need tuning on the real job list (run `--scope all` on a copy first); ADMIN/office, Training and Demo are always ambiguous until the business rules are set; only `job_number` and `name` are matched; command-line only, no app screen. |
 | CB-h | **Mobile integration for jobs**: client picker, internal switch, `site`, reassignment, history | **Phase 2e, not implemented.** The app does not send or show the new fields; older app versions keep working because the new fields are additive. |
 | CB-i | **Client Manager selection at clock-in**, and Client Manager names in assignment payloads | **Phase 4, not implemented.** |
 | CB-j | **Billing allocations and invoice protections** | **Phases 5 and 6, not implemented.** In particular, **client reassignment does not yet check billing allocations**: no allocations exist, so nothing can be locked by an invoice. The check (refusing a change once any allocation is locked, flagging unlocked ones) is added to the workflow in Phase 5. |
