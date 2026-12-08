@@ -28,6 +28,7 @@ const MANAGER = [
   'attendance.review',
   'attendance.view_any',
   'clients.manage',
+  'payroll.manage',
   'clients.view',
   'employees.view_any',
   'jobs.edit_any',

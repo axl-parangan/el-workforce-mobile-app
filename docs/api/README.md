@@ -84,7 +84,10 @@ Domain endpoints:
   [workforce.md](workforce.md).
 - **Clients**: clients and Client Managers (Managers and Admins manage;
   Crew Leaders browse names). See [clients.md](clients.md).
-- Payroll and team notes endpoints are not implemented yet.
+- **Payroll**: pay periods, a preview, and payroll runs (create, regenerate,
+  approve, mark paid, cancel) for Managers and Admins (`payroll.manage`).
+  See [payroll.md](payroll.md).
+- Team notes endpoints are not implemented yet.
 
 A database constraint violation that reaches the API returns **409**
 `conflict` instead of a 500.

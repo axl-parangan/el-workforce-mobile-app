@@ -33,7 +33,15 @@ export function reviewBlocker(
     return 'You cannot review your own timesheet. Another Manager or Admin will review it.';
   }
   if (session.session_status === 'open') return 'Open sessions can be reviewed once they close.';
+  if (isPayrollLocked(session)) {
+    return `This session is in a ${session.payroll_status} payroll run, so its review can no longer change.`;
+  }
   return null;
+}
+
+/** The server refuses reviews of sessions in approved or paid payroll runs. */
+export function isPayrollLocked(session: StaffSession): boolean {
+  return session.payroll_status === 'approved' || session.payroll_status === 'paid';
 }
 
 export function StaffSessionScreen() {
@@ -62,7 +70,9 @@ export function StaffSessionScreen() {
               </Body>
             ))}
           </Card>
-          {reviewBlocker(user, session) ? (
+          {isPayrollLocked(session) && can(user, Capability.attendanceReview) ? (
+            <ReviewForm session={session} disabledReason={reviewBlocker(user, session)} />
+          ) : reviewBlocker(user, session) ? (
             <Body muted>{reviewBlocker(user, session)}</Body>
           ) : (
             <ReviewForm session={session} />
@@ -73,7 +83,14 @@ export function StaffSessionScreen() {
   );
 }
 
-function ReviewForm({ session }: { session: StaffSession }) {
+/** With ``disabledReason`` the buttons are disabled and the reason is shown. */
+function ReviewForm({
+  session,
+  disabledReason = null,
+}: {
+  session: StaffSession;
+  disabledReason?: string | null;
+}) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -100,17 +117,24 @@ function ReviewForm({ session }: { session: StaffSession }) {
     <Card>
       <Heading>Review</Heading>
       {error ? <Banner tone="danger">{error}</Banner> : null}
+      {disabledReason ? (
+        <Banner tone="info" testID="review-locked">
+          {disabledReason}
+        </Banner>
+      ) : null}
       <TextField
         label="Reason"
         value={reason}
         onChangeText={setReason}
         placeholder={`Required, e.g. Confirmed with the ${TERMS.crewLeader}`}
         multiline
+        editable={!disabledReason}
       />
       <Button
         label="Approve"
         testID="approve"
         busy={mutation.isPending}
+        disabled={Boolean(disabledReason)}
         onPress={() => decide('approved')}
       />
       <Button
@@ -118,6 +142,7 @@ function ReviewForm({ session }: { session: StaffSession }) {
         variant="danger"
         testID="reject"
         busy={mutation.isPending}
+        disabled={Boolean(disabledReason)}
         onPress={() => decide('rejected')}
       />
       <Body muted>Decisions are kept as history. Punches and location data are never changed.</Body>

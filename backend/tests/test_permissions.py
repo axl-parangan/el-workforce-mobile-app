@@ -62,6 +62,8 @@ EXPECTED = {
         C.CLIENTS_VIEW,
         C.CLIENTS_MANAGE,
         C.JOBS_SET_CLIENT,
+        # 2026-12-09 (payroll MVP): payroll runs, lines and amounts.
+        C.PAYROLL_MANAGE,
     },
 }
 EXPECTED[Role.ADMIN] = EXPECTED[Role.MANAGER] | {C.ACCOUNTS_MANAGE_MANAGERS}
@@ -87,6 +89,7 @@ def test_leadhand_is_not_a_junior_manager():
         C.JOBS_EDIT_ANY,
         C.EMPLOYEES_VIEW_ANY,
         C.CLIENTS_MANAGE,
+        C.PAYROLL_MANAGE,
     ):
         assert company_wide not in leadhand
     # jobs.view_any is shared with LeadHands (2026-11-21); it only widens what they see.
@@ -112,6 +115,7 @@ def test_employees_get_job_creation_and_nothing_else_new():
         C.CLIENTS_MANAGE,
         # Employees create client-pending jobs only (ADR 012).
         C.JOBS_SET_CLIENT,
+        C.PAYROLL_MANAGE,
     ):
         assert forbidden not in worker
 

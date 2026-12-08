@@ -1,0 +1,92 @@
+"""Payroll API input validation and output shaping (no business rules here).
+
+Decimals are sent as strings: hours and rates with 4 decimals, money with 2.
+Dates and datetimes are ISO 8601. People are ``{id, name}`` only.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from rest_framework import serializers
+
+from apps.payroll.models import PayrollRun
+from apps.payroll.services.runs import approvable_from
+from common.pay_periods import PayPeriod, period_for
+
+HOURS = Decimal("0.0001")
+MONEY = Decimal("0.01")
+_FOUR_DECIMALS = {"hours_paid", "hourly_rate", "hourly_rates"}
+
+
+class PeriodStartSerializer(serializers.Serializer):
+    """``period_start``: the first day (a Sunday) of a pay period on the schedule."""
+
+    period_start = serializers.DateField()
+
+    def validate_period_start(self, value: date) -> PayPeriod:
+        period = period_for(value)
+        if period.start != value:
+            raise serializers.ValidationError(
+                f"{value} does not start a pay period. Periods are 14 days from Sunday "
+                f"2026-11-22; the period containing {value} starts on {period.start}."
+            )
+        return period
+
+
+class AroundSerializer(serializers.Serializer):
+    around = serializers.DateField(required=False)
+
+
+def _encode(value, key: str | None = None):
+    if isinstance(value, dict):
+        return {k: _encode(v, k) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_encode(v, key) for v in value]
+    if isinstance(value, Decimal):
+        return str(value.quantize(HOURS if key in _FOUR_DECIMALS else MONEY))
+    if isinstance(value, datetime):
+        return serializers.DateTimeField().to_representation(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    return value
+
+
+def person(user) -> dict | None:
+    if user is None:
+        return None
+    employee = getattr(user, "employee", None)
+    return {"id": user.pk, "name": user.get_full_name() or (employee.name if employee else "")}
+
+
+def run_data(run: PayrollRun) -> dict:
+    """The run itself: identity, period, status and who did what (no lines)."""
+    return {
+        "id": run.pk,
+        "period_start": run.period_start.isoformat(),
+        "period_end": run.period_end.isoformat(),
+        "status": run.status,
+        "created_by": person(run.created_by),
+        "created_at": _encode(run.created_at),
+        "approved_by": person(run.approved_by),
+        "approved_at": _encode(run.approved_at),
+        "paid_at": _encode(run.paid_at),
+        "approvable_from": _encode(approvable_from(run.period_end)),
+    }
+
+
+def run_list_data(run: PayrollRun) -> dict:
+    """A list row: the run plus totals annotated by the list query."""
+    return {
+        **run_data(run),
+        "line_count": run.line_count,
+        "payable_seconds": run.total_payable_seconds or 0,
+        "final_amount": _encode(run.total_final_amount or Decimal(0)),
+    }
+
+
+def summary_data(summary: dict) -> dict:
+    """A preview or run summary, encoded. ``excluded`` is passed through only if present."""
+    data = {key: value for key, value in summary.items() if key not in ("run_id", "status")}
+    return _encode(data)

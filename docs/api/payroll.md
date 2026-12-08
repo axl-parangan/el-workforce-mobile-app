@@ -1,0 +1,235 @@
+# Payroll API
+
+Base path: `/api/v1/payroll/`. Every endpoint requires
+`Authorization: Bearer <access token>` **and the capability
+`payroll.manage`** (Managers and Admins). Employees and Crew Leaders get
+**403** `permission_denied` on every endpoint, before anything is looked up.
+
+Design: [ADR 005](../decisions/005-mixed-pay-structures.md). Errors use the
+standard envelope ([README](README.md)).
+
+- **Hourly pay only.** No overtime, deductions, taxes or net pay.
+- **Pay periods** are 14 days, Sunday to Saturday, anchored on Sunday
+  2026-11-22. Periods are ranges of company-timezone (America/Toronto) work
+  dates.
+- **Decimals are strings.** Hours (`hours_paid`) and rates (`hourly_rates`)
+  have 4 decimals; money (`gross_pay`, `adjustment_amount`, `final_amount`)
+  has 2. Time components are whole **seconds** (integers).
+- **People** are `{id, name}`. No email addresses.
+
+## Endpoints
+
+| Method | Path | Capability | Success | Errors |
+| --- | --- | --- | --- | --- |
+| GET | `periods/` | `payroll.manage` | 200 | 400, 401, 403 |
+| GET | `preview/?period_start=` | `payroll.manage` | 200 | 400, 401, 403 |
+| GET | `runs/` | `payroll.manage` | 200 | 401, 403, 404 (page past the end) |
+| POST | `runs/` | `payroll.manage` | 201 | 400, 401, 403, 409 `payroll_run_exists` |
+| GET | `runs/{id}/` | `payroll.manage` | 200 | 401, 403, 404 |
+| POST | `runs/{id}/regenerate/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft` |
+| POST | `runs/{id}/approve/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft`, `payroll_period_not_ended`, `payroll_run_stale` |
+| POST | `runs/{id}/mark-paid/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_approved` |
+| POST | `runs/{id}/cancel/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft` |
+
+`OPTIONS` is answered on every path. Other methods are **405**.
+
+## What a run pays
+
+- **One line per eligible session**: closed and not rejected. Approval is
+  not required.
+- **What a run for period P picks up:** every eligible session not yet on any
+  payroll line with a work date on or before P's end. Earlier dates are
+  included and marked `is_prior_period: true`.
+- **Payable time** per line, in seconds:
+  `payable = elapsed − lunch deduction + travel`.
+  - An unpaid lunch deducts 30 minutes, once per employee-day.
+  - Travel is answered at each clock-out.
+- **`hours_paid`** is `payable_seconds / 3600` rounded to 4 decimals, so that
+  a day's lines add up to the day's rounded hours.
+- **`gross_pay`** is `hours_paid × rate`, rounded half-up to cents per line.
+  - The rate is the employee's hourly rate when the lines were generated.
+  - An employee's total is the sum of their lines. It may differ by a cent
+    from total hours × rate.
+- **Excluded employee-days** are listed, never paid:
+  - `incomplete`: a session is still open, or a refused clock-out has not
+    been reviewed;
+  - `no_hourly_rate`: the employee's rate is 0.
+
+  Inactive employees are paid for the sessions they worked.
+- **Review warnings** are for display only and never change pay. They are
+  given per employee-day, when the value is strictly over its threshold:
+  - `travel_over_3h`: the day's travel is over 180 minutes;
+  - `payable_over_14h`: the day's payable time is over 14 hours;
+  - `session_over_16h`: one session is longer than 16 hours.
+
+## Lifecycle
+
+`draft` → `approved` → `paid`; only a draft can be `cancelled`.
+
+- **At most one non-cancelled run per period.**
+- **Regenerate** a draft to rebuild its lines from current attendance and
+  rates. The rate change applies only then.
+- **Approve** is refused:
+  - until the period is over: from 00:00 America/Toronto on the Sunday after
+    its last day (`approvable_from` in every run payload);
+  - when the draft is **stale**: a line would be added or removed, or any
+    seconds, hours, rate or gross would differ if it were regenerated now.
+    Regenerate, check it, then approve. The approver may be the creator.
+- **Approved and paid runs and their lines are read-only.** Their sessions can
+  no longer be reviewed (`session_in_locked_payroll` from
+  `POST staff/attendance/{id}/review/`). Corrections after approval are a
+  future adjustment workflow.
+- **Cancel** deletes a draft's lines, so their sessions can be paid by a new
+  run.
+
+Staff session payloads show where each session stands:
+`payroll_status` = `unpaid`, `draft`, `approved` or `paid`, with no amounts
+(see [timekeeping.md](timekeeping.md#staff-attendance-and-review)).
+
+## `GET periods/`
+
+The pay period around a date, with the 3 before and the 2 after, and each
+one's non-cancelled run if any.
+
+- `around` (optional, `YYYY-MM-DD`): defaults to today in the company
+  timezone. An invalid date is **400** `validation_error`.
+- `is_current` and `has_ended` are relative to `today`, not to `around`.
+
+```json
+{"today": "2026-12-09",
+ "results": [
+  {"period_start": "2026-10-25", "period_end": "2026-11-07", "is_current": false, "has_ended": true, "run": null},
+  {"period_start": "2026-11-08", "period_end": "2026-11-21", "is_current": false, "has_ended": true, "run": null},
+  {"period_start": "2026-11-22", "period_end": "2026-12-05", "is_current": false, "has_ended": true,
+   "run": {"id": 260, "status": "draft"}},
+  {"period_start": "2026-12-06", "period_end": "2026-12-19", "is_current": true, "has_ended": false, "run": null},
+  {"period_start": "2026-12-20", "period_end": "2027-01-02", "is_current": false, "has_ended": false, "run": null},
+  {"period_start": "2027-01-03", "period_end": "2027-01-16", "is_current": false, "has_ended": false, "run": null}]}
+```
+
+## `GET preview/?period_start=YYYY-MM-DD`
+
+What a new run for the period would hold now. **Nothing is stored.**
+
+- The response has the same shape as a run's summary (below), with
+  `period_start`, `period_end`, `employees`, `totals`, `warnings` and
+  `excluded`.
+- Sessions already on a line of another run, including a draft, are not
+  previewed again.
+- **400** `validation_error` (details on `period_start`) when it is missing,
+  not a date, or **not the first day of a period on the schedule**:
+
+```json
+{"error": {"code": "validation_error", "message": "Invalid input.",
+  "details": {"period_start": ["2026-11-23 does not start a pay period. Periods are 14 days from Sunday 2026-11-22; the period containing 2026-11-23 starts on 2026-11-22."]}}}
+```
+
+## `GET runs/`
+
+Runs, newest period first, with the standard pagination (`?page`,
+`?page_size` up to 100). Each row has the run's line count and totals:
+
+```json
+{"count": 1, "next": null, "previous": null, "results": [
+  {"id": 260, "period_start": "2026-11-22", "period_end": "2026-12-05", "status": "draft",
+   "created_by": {"id": 6, "name": "Max Manager"}, "created_at": "2026-12-08T15:44:35.399448-05:00",
+   "approved_by": null, "approved_at": null, "paid_at": null,
+   "approvable_from": "2026-12-06T00:00:00-05:00",
+   "line_count": 2, "payable_seconds": 29700, "final_amount": "206.25"}]}
+```
+
+Cancelled runs are listed too, with `line_count: 0`.
+
+## `POST runs/`
+
+Body: `{"period_start": "2026-11-22"}`. Creates a **draft** with its lines
+and returns **201** with the run detail.
+
+- **400** `validation_error`: `period_start` is missing, invalid or off the
+  schedule.
+- **409** `payroll_run_exists`: a draft, approved or paid run already exists
+  for the period. `details`: `{"run_id", "status"}`.
+
+Drafts may be created for any period, including the current one and future
+ones. Approval waits for the period's end.
+
+## `GET runs/{id}/`
+
+The run and its summary:
+
+- `employees`: per employee, the totals, `hourly_rates` (the rate snapshots
+  used), per-job subtotals (`jobs`: `job_number` and the job's
+  `client_name`, `""` without a client), and per-day detail (`days`, with
+  `is_prior_period` and `warnings`).
+- `totals`: the run's totals.
+- `warnings`: every employee-day that has a warning.
+- `excluded`: **draft runs only.** These are the employee-days up to the
+  period's end that are not on any line and cannot be paid yet, recalculated
+  at request time.
+  - For approved and paid runs the key is **left out**: exclusions are not
+    stored, so a list recalculated later would not say what was held back at
+    approval.
+  - Each entry has `reasons` and `incomplete_reasons` (codes), plus
+    `reason_labels` and `incomplete_labels` (text).
+
+The time and money fields are `elapsed_seconds`, `lunch_deduction_seconds`,
+`travel_seconds`, `payable_seconds`, `hours_paid`, `gross_pay`,
+`adjustment_amount` and `final_amount`.
+
+```json
+{"id": 260, "period_start": "2026-11-22", "period_end": "2026-12-05", "status": "draft",
+ "created_by": {"id": 6, "name": "Max Manager"}, "created_at": "2026-12-08T15:44:35.399448-05:00",
+ "approved_by": null, "approved_at": null, "paid_at": null,
+ "approvable_from": "2026-12-06T00:00:00-05:00",
+ "employees": [
+  {"employee_id": 991, "employee_name": "Ana Crew", "hourly_rates": ["25.0000"],
+   "elapsed_seconds": 30600, "lunch_deduction_seconds": 1800, "travel_seconds": 900,
+   "payable_seconds": 29700, "hours_paid": "8.2500", "gross_pay": "206.25",
+   "adjustment_amount": "0.00", "final_amount": "206.25",
+   "jobs": [
+    {"job_id": 721, "job_number": "J-100", "client_name": "Acme Construction",
+     "elapsed_seconds": 14400, "lunch_deduction_seconds": 0, "travel_seconds": 900,
+     "payable_seconds": 15300, "hours_paid": "4.2500", "gross_pay": "106.25",
+     "adjustment_amount": "0.00", "final_amount": "106.25"},
+    {"job_id": 722, "job_number": "J-200", "client_name": "",
+     "elapsed_seconds": 16200, "lunch_deduction_seconds": 1800, "travel_seconds": 0,
+     "payable_seconds": 14400, "hours_paid": "4.0000", "gross_pay": "100.00",
+     "adjustment_amount": "0.00", "final_amount": "100.00"}],
+   "days": [
+    {"work_date": "2026-11-24", "is_prior_period": false,
+     "elapsed_seconds": 30600, "lunch_deduction_seconds": 1800, "travel_seconds": 900,
+     "payable_seconds": 29700, "hours_paid": "8.2500", "gross_pay": "206.25",
+     "adjustment_amount": "0.00", "final_amount": "206.25", "warnings": []}]}],
+ "totals": {"elapsed_seconds": 30600, "lunch_deduction_seconds": 1800, "travel_seconds": 900,
+            "payable_seconds": 29700, "hours_paid": "8.2500", "gross_pay": "206.25",
+            "adjustment_amount": "0.00", "final_amount": "206.25"},
+ "warnings": [],
+ "excluded": [
+  {"employee_id": 992, "employee_name": "Bo Field", "work_date": "2026-11-25",
+   "reasons": ["incomplete"], "reason_labels": ["Incomplete day"],
+   "incomplete_reasons": ["open_session"], "incomplete_labels": ["A session is still open"]}]}
+```
+
+A warning entry looks like:
+`{"employee_id": 991, "employee_name": "Ana Crew", "work_date": "2026-11-24", "warnings": ["travel_over_3h"]}`.
+
+## Actions: `POST runs/{id}/regenerate/`, `approve/`, `mark-paid/`, `cancel/`
+
+No body. Each returns **200** with the run detail after the change.
+
+| Action | From | To | Refused with (409) |
+| --- | --- | --- | --- |
+| `regenerate/` | draft | draft (lines rebuilt) | `payroll_run_not_draft` |
+| `approve/` | draft | approved | `payroll_run_not_draft`; `payroll_period_not_ended` (`details`: `period_end`, `approvable_from`); `payroll_run_stale` (`details`: `added_session_ids`, `removed_session_ids`, `changed_session_ids`) |
+| `mark-paid/` | approved | paid | `payroll_run_not_approved` |
+| `cancel/` | draft | cancelled (lines deleted) | `payroll_run_not_draft` |
+
+Every 409 that comes from the run's status has `details: {"status": "<current status>"}`.
+Approval checks, in order: status, then the period's end, then staleness.
+Nothing changes when an action is refused.
+
+**Concurrency.** Payroll writes take one exclusive lock, so runs change one
+at a time. Session reviews take the same lock in shared mode. So a review and
+an approval never interleave:
+- either the review commits first, and the approval sees it as stale;
+- or the approval commits first, and the review is refused.

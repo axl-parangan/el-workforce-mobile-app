@@ -76,6 +76,11 @@ class Capability(StrEnum):
     # Create and edit clients and Client Managers; see Client Manager email and phone.
     CLIENTS_MANAGE = "clients.manage"
 
+    # --- Payroll (ADR 005) -----------------------------------------------------------------
+    # Preview, create, regenerate, approve, mark paid and cancel payroll runs; read
+    # their lines, rates and amounts.
+    PAYROLL_MANAGE = "payroll.manage"
+
 
 _EMPLOYEE = frozenset(
     {
@@ -113,6 +118,7 @@ _MANAGER = _EMPLOYEE | {
     Capability.CLIENTS_VIEW,
     Capability.CLIENTS_MANAGE,
     Capability.JOBS_SET_CLIENT,
+    Capability.PAYROLL_MANAGE,
 }
 
 # Admin: everything a Manager can do, plus managing Managers.
