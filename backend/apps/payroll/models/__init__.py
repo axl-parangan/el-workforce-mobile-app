@@ -1,3 +1,15 @@
-from .payroll import PayrollLine, PayrollRun, PayrollRunStatus
+from .payroll import (
+    LOCKED_STATUSES,
+    PayrollLine,
+    PayrollLockedError,
+    PayrollRun,
+    PayrollRunStatus,
+)
 
-__all__ = ["PayrollLine", "PayrollRun", "PayrollRunStatus"]
+__all__ = [
+    "LOCKED_STATUSES",
+    "PayrollLine",
+    "PayrollLockedError",
+    "PayrollRun",
+    "PayrollRunStatus",
+]

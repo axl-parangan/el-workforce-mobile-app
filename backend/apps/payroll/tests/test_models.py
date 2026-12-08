@@ -34,12 +34,21 @@ def session(make_assignment):
     )
 
 
-def line_for(run, session, *, adjustment=Decimal("0.00"), final=None):
+def line_for(run, session, *, adjustment=Decimal("0.00"), final=None, **seconds):
     hours, rate = Decimal("7.7500"), Decimal("18.3330")
     gross = calculate_hourly_pay(approved_hours=hours, hourly_rate=rate)
+    time = {
+        "elapsed_seconds": 29_700,
+        "lunch_deduction_seconds": 1_800,
+        "travel_seconds": 0,
+        "payable_seconds": 27_900,
+        **seconds,
+    }
     return PayrollLine.objects.create(
         payroll_run=run,
         session=session,
+        work_date=session.work_date,
+        **time,
         hours_paid=hours,
         hourly_rate_applied=rate,
         gross_pay=gross,
@@ -104,3 +113,31 @@ def test_approved_and_paid_run(admin_user):
     )
 
     assert run.status == PayrollRunStatus.PAID
+
+
+@pytest.mark.parametrize(
+    "seconds",
+    [
+        {"payable_seconds": 27_901},  # not elapsed - lunch + travel
+        {"travel_seconds": 60},  # payable no longer matches
+        {"lunch_deduction_seconds": 30_000, "payable_seconds": -300},
+        {"lunch_deduction_seconds": 30_000, "travel_seconds": 300, "payable_seconds": 0},
+        {"elapsed_seconds": -1, "payable_seconds": 27_899},
+    ],
+)
+def test_line_time_must_add_up_and_never_be_negative(run, session, seconds):
+    """payable = elapsed - lunch + travel; lunch never exceeds elapsed; nothing negative."""
+    with pytest.raises(IntegrityError):
+        line_for(run, session, **seconds)
+
+
+def test_line_time_that_adds_up_is_stored(run, session):
+    line = line_for(
+        run, session, travel_seconds=900, payable_seconds=28_800, lunch_deduction_seconds=1_800
+    )
+    line.refresh_from_db()
+    assert (line.elapsed_seconds, line.payable_seconds, line.work_date) == (
+        29_700,
+        28_800,
+        session.work_date,
+    )
