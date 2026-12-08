@@ -49,7 +49,7 @@ described below.
 | --- | --- |
 | K1 | The raw requested Client Manager id is kept for the replay comparison, alongside the validated Client Manager FK |
 | K2 | Client-pending jobs are allowed; the only database rule is that internal jobs have no client |
-| K3 | If no eligible sessions remain because all are rejected, `lunch=None` is passed and no paid-lunch credit is granted |
+| K3 | If no eligible sessions remain because all are rejected, `lunch=None` is passed, so no lunch rule applies (the paid-lunch credit itself was removed on 2026-12-09, ADR 005) |
 | K4 | A `flagged=true` filter is added, and the existing pending-review `exceptions/` queue is kept |
 | K5 | `location.requires_review` stays for API compatibility, documented as informational |
 | K6 | Cross-domain job client changes go through `apps/workflows/`, with no jobs ↔ billing imports and no signals |
@@ -574,6 +574,12 @@ Clock-in rules:
 
 Travel:
 
+> **Superseded 2026-12-09 (payroll MVP, CB8).** Travel is now a duration,
+> `AttendanceBatchItem.travel_minutes` (0–480 in 5-minute steps), and it is
+> **paid** at the normal rate. It is already captured (`timekeeping/0005`),
+> so Phase 4 no longer adds `includes_travel` to `AttendanceBatch` or
+> `WorkSession`. The rules below about *when* it is asked still apply.
+
 - Travel is asked at **every** clock-out:
   - clock out of this job only;
   - the clock-out half of a job switch;
@@ -581,7 +587,8 @@ Travel:
   - Manager and Admin group clock-outs.
 - A group gives one answer.
 - Travel is asked **before** the lunch question.
-- It's informational. Billing users can't edit it (A2).
+- ~~It's informational.~~ It is paid (see the note above). Billing users
+  can't edit it (A2).
 
 Payloads and release order:
 
@@ -591,6 +598,11 @@ Payloads and release order:
   silently drops unknown fields.
 
 ### Flags become informational (Phase 3)
+
+**Status:** implemented 2026-12-09 with the payroll MVP (CP-1), separately
+from billing. The billing side of eligibility waits for Phase 5. The lunch
+formula itself was changed on 2026-12-09 (ADR 005): an unpaid lunch deducts
+30 minutes and there is no paid-lunch credit.
 
 - `add_exception_flags` still records every flag, but **no flag sets
   `review_status = pending` any more**.
@@ -604,9 +616,9 @@ Payloads and release order:
 - **Eligibility for payroll and billing is "closed and not rejected"**. It's
   a query rule: no status is written and no reviewer is invented.
   `WorkSession` requires a reviewer for approved or rejected sessions.
-- `payroll.selectors.workdays.workday_hours` excludes rejected sessions. If
-  none remain, it passes `lunch=None`, which means no paid-lunch credit
-  (K3, U2). `calculate_workday_hours` itself is unchanged.
+- `payroll.selectors.workdays` excludes rejected sessions. If none remain, it
+  passes `lunch=None` (K3, U2). It also holds back incomplete days (an open
+  session, or an unreviewed `clock_out_rejected` session); see ADR 005.
 
 ### Billing calculation (Phase 5)
 
@@ -879,7 +891,7 @@ Notes:
 | 2 | Job client, site and kind; `JobClientChange`; `apps/workflows` (jobs step); jobs API and client change history | **Implemented 2026-12-02** as 2a (model and migration), 2b-1 to 2b-4 (API, workflow, history). Documentation: 2b-5. |
 | 2d | `report_job_reconciliation` command (Phase 2 D9) | **Implemented 2026-12-02** (advisory, read-only) |
 | 2e | Mobile screens for job client, kind, site, reassignment and history | Not started |
-| 3 | Flags informational; `flagged` filter; payroll selector fix | Not started. Can run alongside 1–2; updated tests approved |
+| 3 | Flags informational; `flagged` filter; payroll selector fix | **Implemented 2026-12-09** (payroll MVP CP-1) |
 | 4 | Clock-in Client Manager and travel (server first, then mobile); Client Manager names in assignment payloads | Not started. Phases 1–3 deployed |
 | 5 | Billing calculation, allocations, reconciliation; workflow billing steps | Not started. Phase 4; migration design shown |
 | 6 | In-app invoicing | Not started. Phase 5 |

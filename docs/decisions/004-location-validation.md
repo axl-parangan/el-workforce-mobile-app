@@ -4,7 +4,7 @@
 - Date: 2026-11-06 (revised: bad GPS data never rejects a punch; jobs
   without a geofence)
 - Amended by: [ADR 012](012-client-billing.md) (2026-12-02): flags become
-  informational from client-billing Phase 3. See "Amendment" below.
+  informational, implemented 2026-12-09. See "Amendment" below.
 
 ## Context
 
@@ -101,17 +101,17 @@ No PostGIS.
   - `location_status`
   - `location_flags`
 
-  When it requires review, the affected `WorkSession`s get
-  `review_status = pending`. *(Until client-billing Phase 3; see the
-  amendment below.)*
+  When it requires review, the flags are recorded on the affected
+  `WorkSession`s. *(Until 2026-12-09 this also set `review_status =
+  pending`; see the amendment below.)*
 - Android mock locations and device clock skew are captured but not yet
   flags. Adding them requires a new `LocationStatus` value, not a schema
   change.
 
 ## Amendment (2026-12-02, ADR 012): flags are informational
 
-Approved with the client-billing design; it takes effect in client-billing
-Phase 3 and isn't implemented yet.
+Approved with the client-billing design. **Implemented 2026-12-09** with the
+payroll MVP (CP-1), independently of the billing work.
 
 **What changes:**
 

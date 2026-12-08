@@ -30,30 +30,132 @@ rate-history table.
 - Calculate at full precision, then round the **final payable amount** to
   **2 decimal places** with **`ROUND_HALF_UP`**
   (`apps/payroll/services/money.py: round_money`).
-- `gross_pay = round_money(hours_paid × hourly_rate_applied)`
-  (`calculate_hourly_pay`).
+- **Time is kept in whole seconds** (approved 2026-12-09). Each line stores
+  `elapsed_seconds`, `lunch_deduction_seconds`, `travel_seconds` and
+  `payable_seconds`; the database enforces `payable = elapsed − lunch +
+  travel`, `lunch ≤ elapsed` and that none is negative.
+- **`hours_paid`** is `payable_seconds / 3600` rounded half-up to 4
+  decimals, per line. Within a day the lines' `hours_paid` must add up to
+  the day's payable hours rounded the same way; where per-line rounding
+  drifts, the largest-remainder method fixes it (each line is rounded down,
+  and the missing 0.0001 h units go to the largest remainders, earliest
+  clock-in first on ties). Without drift this equals per-line half-up.
+- `gross_pay = round_money(hours_paid × hourly_rate_applied)`, per line
+  (`calculate_hourly_pay`), so every line can be reproduced from what it
+  stores.
 - `final_amount = gross_pay + adjustment_amount`. The database enforces this.
+- **An employee's total is the sum of their lines' `final_amount`.** It may
+  differ by a cent from total hours × rate, because money is rounded per
+  line. That is accepted. Example: two lines of 6.0833 h at 17.3333 are
+  105.44 each, 210.88 in total, while 12.1666 h × 17.3333 = 210.8893 would
+  round to 210.89.
 - Calculations are plain functions, isolated from views and database access.
 
 ### Payroll structure
 
-- A `PayrollRun` covers a period, with status draft, approved, paid or
-  cancelled.
+- A `PayrollRun` covers a pay period, with status draft, approved, paid or
+  cancelled (`apps/payroll/services/runs.py`).
 - It has one `PayrollLine` per work session, and a session can be paid only
-  once.
+  once. Each line stores its `work_date` and `is_prior_period`.
+- **Lifecycle (R8, approved 2026-12-09):** draft → approved → paid. Managers
+  and Admins (`payroll.manage`) create, regenerate, approve, mark paid and
+  cancel; the approver may be the creator. API:
+  [docs/api/payroll.md](../api/payroll.md).
+  - Drafts may be created and regenerated for any period. **Approval waits
+    for the period's end:** it is refused (`payroll_period_not_ended`) until
+    00:00 America/Toronto on the Sunday after the period's last day (F2).
+  - **A stale draft is never approved (F1).** Approval recalculates the
+    period as if the draft were regenerated; if any line would be added or
+    removed, or any seconds, `hours_paid`, rate or gross would differ, it is
+    refused (`payroll_run_stale`) and nothing changes.
+  - **Reviews and payroll (R8):** a session on a line of an approved or paid
+    run can no longer be reviewed (`session_in_locked_payroll`). A session
+    in a draft can be; approval then catches the change as stale. Reviews
+    take the payroll lock in shared mode, so a review and an approval never
+    interleave.
+  - At most one non-cancelled run per period. Every payroll write takes one
+    PostgreSQL advisory lock, so runs are built one at a time.
+  - Regenerating a draft deletes and rebuilds its lines from current
+    attendance and rates.
+  - Only a draft can be cancelled. Cancelling deletes its lines, so their
+    sessions can be paid again.
+  - Approved and paid runs and their lines are read-only: the services
+    refuse, and the models refuse to save or delete them (only approved →
+    paid is allowed); bulk updates and deletes of their lines are refused
+    too.
+- **What a run picks up (R9):** every eligible session not yet on any line
+  with a work date on or before the period's end, including earlier dates
+  (marked prior-period). Each employee-day is judged whole, already-paid
+  sessions included.
+- **Excluded employee-days** are listed, not paid: incomplete days (with
+  their reasons) and employees with no hourly rate set (0). **Inactive
+  employees are paid** for the eligible sessions they worked (F3); being
+  inactive never affects eligibility.
+- **Exclusions are reported for drafts only (F4).** They are not stored;
+  for a draft they are recalculated on request. Approved and paid runs leave
+  them out entirely, rather than show a recalculated list (or an empty one)
+  that would not say what was held back at approval.
+- **Review warnings (F5)** are display only and never block or change pay.
+  They are reported per employee-day in previews and run summaries, when the
+  value is strictly over its threshold: `travel_over_3h` (the day's travel
+  over 180 minutes), `payable_over_14h` (the day's payable time over 14
+  hours), `session_over_16h` (one session over 16 hours). The thresholds
+  are named constants in `apps/payroll/services/calculations.py`.
+- **Lunch on the lines (R7):** the day's deduction comes off the session
+  that finished the workday (`WorkdayClosure.final_item`), up to its
+  elapsed time; the rest comes off the day's other eligible sessions, latest
+  clock-in first. Travel stays on its own session. A day's lines add up
+  exactly to its payable seconds. A session picked up later for an
+  already-paid day takes only what the day's deduction still lacks.
+- **Rates** are snapshotted when lines are generated. Editing
+  `Employee.hourly_rate` changes a draft only when it is regenerated, and
+  never changes approved or paid lines.
 - Approved runs are never recalculated in place. Corrections go through
   `adjustment_amount`.
 
-### Lunch (added 2026-11-21)
+### Lunch (revised 2026-12-09; first added 2026-11-21)
 
 - An explicitly finished workday (`WorkdayClosure`) records a paid or unpaid
-  lunch. `calculate_workday_hours` gives, once per employee and workday
-  across all sessions and jobs: elapsed hours, a lunch deduction of
-  `min(1 h, elapsed)`, worked hours, a paid-lunch credit (1 h if paid), and
-  `payable = worked + credit`.
-- Days without a closure keep elapsed time with no deduction.
-- Where the daily deduction and credit are persisted is decided with
-  payroll-run generation; `PayrollLine` is unchanged.
+  lunch. `calculate_workday_hours` applies it once per employee and workday,
+  across all sessions and jobs, in whole seconds:
+  - **unpaid** lunch: a deduction of `min(30 min, elapsed)`;
+  - **paid** lunch: no deduction and no credit;
+  - no closure: no deduction.
+  - `payable = elapsed − deduction`.
+- **Superseded (2026-11-21 rule):** a 1-hour deduction plus a 1-hour credit
+  for a paid lunch. Both are removed; there is no paid-lunch credit.
+- **Travel time** (approved 2026-12-09) is paid at the employee's normal
+  rate and added after the lunch deduction:
+  `payable = eligible elapsed − lunch deduction + travel`. It is captured at
+  every clock-out (`AttendanceBatchItem.travel_minutes`); not answered counts
+  as 0, and travel on a rejected session is not paid. Payroll uses it from
+  CP-3.
+
+### Eligibility and incomplete days (approved 2026-12-09)
+
+Implemented in `apps/payroll/selectors/workdays.py`:
+
+- **A session is payable when it is closed and not rejected** (ADR 012,
+  CB9). Approval is not required. It is a query rule: no status is written.
+- When no eligible session remains (every session rejected), the closure's
+  lunch is ignored and nothing is deducted (CB10/K3).
+- **A day is incomplete, and is held back from payroll as a whole,** when:
+  - any of its sessions is still open (`open_session`); or
+  - a closed session carries `clock_out_rejected` and no Manager or Admin
+    has reviewed it (`clock_out_rejected`). Approving it releases the day
+    and the session counts; rejecting it excludes the session. The flag
+    itself is never cleared.
+- Location and device-time flags never affect eligibility (ADR 004
+  amendment).
+- A session counts entirely on the work date of its clock-in (ADR 008),
+  including one that crosses midnight.
+
+### Pay periods
+
+Biweekly, Sunday to Saturday, anchored on Sunday 2026-11-22 (ADR 012, CB19
+and K8), defined once in `common/pay_periods.py` (`period_for`,
+`current_period`, `next`, `previous`). Periods are ranges of company-timezone
+work dates.
 
 ## Deferred (requires schema additions when needed)
 

@@ -206,7 +206,7 @@ def test_partial_success_and_invalid_events_do_not_block_valid_ones(worker_clien
     assert results[3]["event_id"] is None
 
 
-def test_unreconcilable_clock_out_flags_the_session_for_review(worker_client, job):
+def test_unreconcilable_clock_out_flags_the_session(worker_client, job):
     sync(worker_client, clock_in(job, NOON))
 
     response = sync(worker_client, clock_out(job, MORNING))
@@ -216,7 +216,7 @@ def test_unreconcilable_clock_out_flags_the_session_for_review(worker_client, jo
     session = WorkSession.objects.get()
     assert session.session_status == SessionStatus.OPEN  # not silently closed wrongly
     assert session.exception_flags == ["clock_out_rejected"]
-    assert session.review_status == ReviewStatus.PENDING
+    assert session.review_status == ReviewStatus.NOT_REQUIRED  # flags are informational
 
 
 def test_late_offline_session_overlapping_an_existing_one_is_flagged(

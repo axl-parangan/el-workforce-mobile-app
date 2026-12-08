@@ -56,7 +56,7 @@ describe('Reports', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockStaff.mockImplementation(async (kind: string, params: { session_status?: string }) => ({
-      count: kind === 'exceptions' ? 4 : params.session_status === 'open' ? 7 : 0,
+      count: kind === 'needs_review' ? 4 : params.session_status === 'open' ? 7 : 0,
       results: [],
     }));
     mockRejected.mockResolvedValue({ count: 2, results: [] });
@@ -74,6 +74,9 @@ describe('Reports', () => {
     expect(screen.getByTestId('stat-refused')).toHaveTextContent('2Refused punches');
     expect(screen.getByTestId('stat-active-jobs')).toHaveTextContent('3Active jobs');
     expect(mockStaff).toHaveBeenCalledWith('all', { session_status: 'open', page_size: 1 });
+    // Needs review counts sessions that block payroll, not only the old pending queue.
+    expect(mockStaff).toHaveBeenCalledWith('needs_review', { page_size: 1 });
+    expect(mockStaff).not.toHaveBeenCalledWith('exceptions', expect.anything());
     expect(mockJobs).toHaveBeenCalledWith({ status: 'active', page_size: 1 });
     expect(screen.getByTestId('reports-hours-chart')).toHaveTextContent(/Coming soon/);
   });

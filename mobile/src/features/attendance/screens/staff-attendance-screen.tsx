@@ -19,7 +19,7 @@ import { formatDateTime } from '@/lib/company-time';
 
 import { useRejectedEvents, useStaffSessions } from '../hooks';
 
-type Tab = 'exceptions' | 'all' | 'rejected';
+type Tab = 'flagged' | 'exceptions' | 'all' | 'rejected';
 
 /**
  * Attendance for staff. LeadHands see only the jobs they manage; Managers and
@@ -31,11 +31,11 @@ export function StaffAttendanceScreen() {
   const to = useRolePath();
   const params = useLocalSearchParams<{ jobId?: string; jobNumber?: string }>();
   const jobId = params.jobId ? Number(params.jobId) : undefined;
-  const [tab, setTab] = useState<Tab>('exceptions');
+  const [tab, setTab] = useState<Tab>('flagged');
   const allowed = can(Capability.attendanceViewAny, Capability.attendanceViewCrew);
 
   const sessions = useStaffSessions(
-    tab === 'all' ? 'all' : 'exceptions',
+    tab === 'rejected' ? 'all' : tab,
     jobId,
     allowed && tab !== 'rejected',
   );
@@ -67,9 +67,10 @@ export function StaffAttendanceScreen() {
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'exceptions', label: 'Needs review' },
+          { value: 'flagged', label: 'Flagged' },
+          { value: 'exceptions', label: 'Pending' },
           { value: 'all', label: 'All' },
-          { value: 'rejected', label: 'Refused punches' },
+          { value: 'rejected', label: 'Refused' },
         ]}
       />
       {!can(Capability.attendanceReview) ? (
@@ -79,8 +80,20 @@ export function StaffAttendanceScreen() {
         isLoading={active.isPending}
         error={active.error ? describeError(active.error) : null}
         empty={active.isSuccess && (active.data?.results.length ?? 0) === 0}
-        emptyText={tab === 'exceptions' ? 'Nothing needs review.' : 'Nothing to show.'}
+        emptyText={
+          tab === 'flagged'
+            ? 'No flagged attendance.'
+            : tab === 'exceptions'
+              ? 'Nothing is pending review.'
+              : 'Nothing to show.'
+        }
       />
+      {tab === 'flagged' ? (
+        <Body muted>
+          Location and device-time flags are for information. Flagged sessions are paid unless a
+          Manager or Admin rejects them.
+        </Body>
+      ) : null}
       {tab !== 'rejected' && sessions.data?.results.length ? (
         <ListCard>
           {sessions.data.results.map((session) => (

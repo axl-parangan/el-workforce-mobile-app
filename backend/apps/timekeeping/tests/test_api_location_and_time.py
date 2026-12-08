@@ -50,7 +50,8 @@ def test_outside_geofence_is_accepted_and_flagged(worker_client, job):
     assert body["location"]["distance_meters"] == "111.20"
     session = session_of(body)
     assert session.exception_flags == ["outside_geofence"]
-    assert session.review_status == ReviewStatus.PENDING
+    # Informational (ADR 012): recorded, but the session is not queued for review.
+    assert session.review_status == ReviewStatus.NOT_REQUIRED
 
 
 def test_poor_accuracy_keeps_coordinates_and_flags(worker_client, job):

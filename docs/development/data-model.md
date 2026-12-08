@@ -93,6 +93,8 @@ Each addition is backed by an earlier accepted decision.
 | `JOB` (ADR 012, `jobs.0002`) | `kind` (`client` or `internal`; default and database default `client`), `client` (nullable FK to `CLIENT`, PROTECT, `related_name="jobs"`), `site` (text up to 200 characters; database default empty) | Which client a job is billed to, whether it is an internal job, and where on the site the work is. Existing jobs became client jobs with no client and an empty site. |
 | `JOB_CLIENT_CHANGE` (new, ADR 012, `jobs.0002`) | `job`, `old_kind`, `new_kind`, `old_client` and `new_client` (both nullable, PROTECT), `changed_by` (PROTECT), `changed_at`, `reason` (blank by default) | Append-only audit of every actual change of a job's client or kind. |
 | `ATTENDANCE_BATCH_ITEM` (approved for Phase 1) | `result_code` | A stable, machine-readable outcome, so retries return exactly the original result |
+| `ATTENDANCE_BATCH_ITEM` (approved 2026-12-09, `timekeeping.0005`) | `travel_minutes` (nullable small integer) | Travel to the site answered at clock-out, paid at the normal rate (ADR 005, CB8). Null when not answered. |
+| `PAYROLL_LINE` (approved 2026-12-09, `payroll.0002`) | `work_date`, `is_prior_period`, `elapsed_seconds`, `lunch_deduction_seconds`, `travel_seconds`, `payable_seconds` (whole seconds) | The time breakdown behind `hours_paid`, the day's lunch allocation (R7) and prior-period pickup (R9). The migration refuses to run if lines already exist. |
 
 ## Deviations from the ERD notation
 
@@ -112,11 +114,11 @@ Each addition is backed by an earlier accepted decision.
 | JobClientChange | `jobs_clientchange_kinds_valid`: old and new kind are `client` or `internal`. `jobs_clientchange_old_internal_no_client` and `jobs_clientchange_new_internal_no_client`: an internal kind never has a client on that side. `jobs_clientchange_is_a_change`: the row must record a change, meaning the kind changed, or exactly one client side is NULL, or both are set and differ (a NULL-safe expression: NULL → NULL and A → A with the same kind are rejected). Rows are append-only: model `save()` on an existing row and `delete()` refuse, the QuerySet refuses `update()` and `delete()` (also through `job.client_changes`), and the admin is read-only. |
 | JobAssignment | One **active** assignment per (employee, job); `end_date` ≥ `start_date` |
 | AttendanceBatch | `idempotency_key` is unique; coordinates both set or both empty; accuracy and distance only with coordinates, and ≥ 0 |
-| AttendanceBatchItem | One item per (batch, employee); an accepted item must have an assignment and a `processed_at`; an accepted item has an accepted code (`clocked_in` or `clocked_out`); a rejected item has a rejection code |
+| AttendanceBatchItem | One item per (batch, employee); an accepted item must have an assignment and a `processed_at`; an accepted item has an accepted code (`clocked_in` or `clocked_out`); a rejected item has a rejection code; `timekeeping_item_travel_in_range_and_steps`: `travel_minutes` is NULL, or 0–480 and a multiple of 5 |
 | WorkSession | One **open** session per assignment; reviewer and review time set together; an approved or rejected review needs a reviewer |
 | TimePunch | `batch_item` is unique (one punch per item); one clock-in and one clock-out per session |
 | PayrollRun | `period_end` ≥ `period_start`; approver and approval time set together; approved or paid status needs an approval; `paid_at` needs an approval |
-| PayrollLine | `session` is unique (paid once); hours and rate ≥ 0; `final_amount = gross_pay + adjustment_amount` |
+| PayrollLine | `session` is unique (paid once); hours and rate ≥ 0; `final_amount = gross_pay + adjustment_amount`; `payroll_line_payable_is_elapsed_minus_lunch_plus_travel`; `payroll_line_lunch_within_elapsed`; the four second counts ≥ 0. Lines of approved or paid runs are refused by the model's `save()`/`delete()` and the QuerySet's `update()`/`delete()`. |
 | JobNote | Content is not empty; `deleted_at` and `deleted_by` set together |
 | CompanySettings | Exactly one row (`id = 1`) |
 | ClientManager | `clients_manager_name_not_blank`: the name has a non-whitespace character. `clients_manager_name_trimmed`: no leading or trailing whitespace. Whitespace is exactly Python's `str.isspace()` set (`models.WHITESPACE`). `clients_manager_client_name_ci_unique`: unique (`client_id`, `lower(trim(name))`), covering inactive records. Deletion is refused by the model and its QuerySet (ADR 012). |
@@ -126,7 +128,7 @@ Each addition is backed by an earlier accepted decision.
 Every foreign key uses `PROTECT`, so attendance and payroll history can't be
 deleted from under its references. The one exception is
 `PayrollLine → PayrollRun`, which cascades so that deleting a draft run
-removes its lines. Services block deleting approved runs.
+removes its lines. Approved and paid runs refuse deletion in the model and the services.
 
 ## How the flows map onto the tables
 
@@ -145,9 +147,9 @@ removes its lines. Services block deleting approved runs.
 5. Location is assessed once per batch by `assess_punch_location`. Its result
    (status, flags, sanitised coordinates and distance) is stored on the
    batch.
-6. If the result requires review, the affected sessions get
-   `review_status = pending`. From client-billing Phase 3, flags are
-   recorded but no longer set `pending` (ADR 004 amendment).
+6. Flags are recorded on the affected sessions' `exception_flags` but never
+   change `review_status` (ADR 004 amendment, implemented 2026-12-09).
+   Sessions set `pending` before then keep that status.
 
 **Changing a job's client or kind (ADR 012).**
 
@@ -173,9 +175,10 @@ removes its lines. Services block deleting approved runs.
 
 **Payroll (hourly MVP).**
 
-- A `PayrollLine` per closed (and, where required, approved) session
-  snapshots `hours_paid` and `hourly_rate_applied`, where the rate is
-  `Employee.hourly_rate` at calculation time.
+- A `PayrollLine` per eligible session (closed and not rejected; approval
+  is not required) snapshots its seconds, `hours_paid` and
+  `hourly_rate_applied`, where the rate is `Employee.hourly_rate` when the
+  lines are generated (ADR 005).
 - `gross_pay = round_money(hours × rate)` and
   `final_amount = gross_pay + adjustment_amount`.
 - Approved runs keep their snapshot even if the employee's rate changes
@@ -244,8 +247,7 @@ erDiagram
 
 | Phase | Where | Added |
 | --- | --- | --- |
-| 4 | `ATTENDANCE_BATCH` | `client_manager` (nullable, PROTECT, validated), `client_manager_requested_id` (nullable integer, raw, used for replay checks), `includes_travel` (nullable) |
-| 4 | `WORK_SESSION` | `includes_travel` (nullable), copied from the accepted clock-out |
+| 4 | `ATTENDANCE_BATCH` | `client_manager` (nullable, PROTECT, validated), `client_manager_requested_id` (nullable integer, raw, used for replay checks). *(`includes_travel` dropped: travel is now `ATTENDANCE_BATCH_ITEM.travel_minutes`, added 2026-12-09.)* |
 | 5 | `BILLING_WORKDAY` (new, `billing`) | employee, work date, elapsed, deduction, credit and billable seconds, lunch, method version, inputs hash, calculated at and by, `superseded_at` |
 | 5 | `SESSION_BILLABLE` (new, `billing`) | `workday`, `work_session` (PROTECT), duration, lunch share and billable seconds |
 | 5 | `BILLING_ALLOCATION` (new, `billing`) | `work_session` (PROTECT), `session_billable` (PROTECT), `job`, `client`, `client_manager` (nullable), site and travel snapshots, `seconds`, `billable`, `non_billable_reason`, `source`, `status`, `corrects`, created and updated by and at |
@@ -255,8 +257,9 @@ erDiagram
 | 6 | `INVOICE_LINE` (new, `billing`) | allocation (PROTECT), `credited_line`, work date, employee name, job number and name, site, seconds, travel |
 | 6 | `DOCUMENT_SEQUENCE` (new, `billing`) | series, year, last number |
 
-`PAYROLL_RUN` and `PAYROLL_LINE` are **unchanged**. They get no client,
-Client Manager or billing fields, and billing never reads them.
+`PAYROLL_RUN` and `PAYROLL_LINE` get no client, Client Manager or billing
+fields, and billing never reads them. *(`PAYROLL_LINE` gained its time
+breakdown in `payroll.0002`, for payroll only.)*
 
 ### Planned database constraints
 

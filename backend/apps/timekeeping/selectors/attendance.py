@@ -7,7 +7,7 @@ Session start/end instants are not stored on WorkSession: they are the
 
 from __future__ import annotations
 
-from django.db.models import OuterRef, Prefetch, QuerySet, Subquery
+from django.db.models import F, OuterRef, Prefetch, Q, QuerySet, Subquery
 
 from apps.accounts.models import User
 from apps.jobs.models import AssignmentStatus, Job, JobAssignment
@@ -18,6 +18,7 @@ from apps.timekeeping.models import (
     BatchItemResult,
     PunchType,
     ReviewStatus,
+    SessionExceptionFlag,
     SessionStatus,
     TimePunch,
     WorkdayClosure,
@@ -60,13 +61,18 @@ def sessions_for_display(queryset: QuerySet[WorkSession] | None = None) -> Query
     punches = TimePunch.objects.select_related(
         "batch_item__batch__performed_by", "batch_item__batch__job"
     )
-    return with_workday(
-        with_punch_times(
-            queryset.select_related("assignment__employee", "assignment__job", "reviewed_by")
+    return (
+        with_workday(
+            with_punch_times(
+                queryset.select_related("assignment__employee", "assignment__job", "reviewed_by")
+            )
         )
-    ).prefetch_related(
-        Prefetch("punches", queryset=punches),
-        Prefetch("reviews", queryset=WorkSessionReview.objects.select_related("reviewed_by")),
+        # The status of the payroll run holding the session, if any (no amounts).
+        .annotate(payroll_run_status=F("payroll_line__payroll_run__status"))
+        .prefetch_related(
+            Prefetch("punches", queryset=punches),
+            Prefetch("reviews", queryset=WorkSessionReview.objects.select_related("reviewed_by")),
+        )
     )
 
 
@@ -126,11 +132,19 @@ def staff_session_list(
     review_status: str | None = None,
     session_status: str | None = None,
     exceptions_only: bool = False,
+    flagged: bool = False,
+    needs_review: bool = False,
 ) -> QuerySet[WorkSession]:
     queryset = staff_sessions_for_user(user)
     if exceptions_only:
-        # Sessions waiting for a reviewer: location or synchronisation exceptions.
+        # Sessions still waiting for a reviewer. Flags no longer queue sessions
+        # (ADR 012), so this lists sessions left pending from before (K4).
         queryset = queryset.filter(review_status=ReviewStatus.PENDING)
+    if flagged:
+        # Sessions with any exception flag, whatever their review status (K4).
+        queryset = queryset.exclude(exception_flags=[])
+    if needs_review:
+        queryset = queryset.filter(_needs_review())
     if employee_id is not None:
         queryset = queryset.filter(assignment__employee_id=employee_id)
     if review_status:
@@ -143,6 +157,17 @@ def staff_session_list(
         work_date_to=work_date_to,
         job_id=job_id,
     ).order_by("-work_date", "-clock_in_at", "-id")
+
+
+def _needs_review() -> Q:
+    """Sessions a reviewer should decide: older ``pending`` sessions, and closed
+    sessions with a rejected clock-out that nobody has reviewed yet (those hold
+    their day back from payroll, ADR 005)."""
+    return Q(review_status=ReviewStatus.PENDING) | Q(
+        session_status=SessionStatus.CLOSED,
+        exception_flags__contains=[SessionExceptionFlag.CLOCK_OUT_REJECTED],
+        review_status=ReviewStatus.NOT_REQUIRED,
+    )
 
 
 def staff_rejected_items(

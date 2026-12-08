@@ -12,7 +12,8 @@ class WorkSession(models.Model):
 
     Authorised by a job assignment (which identifies the employee and job).
     ``work_date`` is derived from the clock-in instant in the company
-    timezone (ADR 008). Location exceptions set ``review_status`` to pending.
+    timezone (ADR 008). Exception flags are informational and never change
+    ``review_status`` (ADR 012); older sessions may still be ``pending``.
     """
 
     assignment = models.ForeignKey(
@@ -33,8 +34,9 @@ class WorkSession(models.Model):
         related_name="reviewed_work_sessions",
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
-    # Why the session needs review; a set kept sorted and free of duplicates by
-    # services.sessions.add_exception_flags. Never cleared by a review.
+    # Location, device-time and clock-out exceptions; a set kept sorted and free
+    # of duplicates by services.sessions.add_exception_flags. Informational
+    # (ADR 012): never cleared, never changes review_status.
     exception_flags = ArrayField(
         models.CharField(max_length=32, choices=SessionExceptionFlag.choices),
         default=list,

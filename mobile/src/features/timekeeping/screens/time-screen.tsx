@@ -36,6 +36,7 @@ import {
 import { capturePunchLocation } from '@/lib/location';
 
 import { SyncStatus } from '../components/sync-status';
+import { TravelDialog } from '../components/travel-question';
 import { clockInWarnings } from '../eligibility';
 import { newPunch, useAttendanceView, useMySessions, usePunch, useWeekSessions } from '../hooks';
 import { LUNCH_LABELS, toLocationPayload, type Lunch } from '../punch-events';
@@ -89,6 +90,10 @@ function TimeClock() {
   const punch = usePunch();
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [travelAsk, setTravelAsk] = useState<{
+    prompt: string;
+    resolve: (minutes: number | null) => void;
+  } | null>(null);
 
   const active = uniqueByJob(assignments.data?.data ?? []);
   const jobsById = new Map((assignedJobs.data?.data ?? []).map((job) => [job.id, job]));
@@ -144,8 +149,20 @@ function TimeClock() {
     });
   }
 
+  /** Asked at every clock-out, before any lunch question. Null when cancelled. */
+  function askTravel(jobId: number): Promise<number | null> {
+    return new Promise((resolve) =>
+      setTravelAsk({ prompt: `How long did the travel to ${label(jobId)} take?`, resolve }),
+    );
+  }
+
+  function answerTravel(minutes: number | null) {
+    travelAsk?.resolve(minutes);
+    setTravelAsk(null);
+  }
+
   /** Ends the session. With ``lunch`` it also finishes the workday; without it, it never does. */
-  async function clockOut(jobId: number, lunch?: Lunch) {
+  async function clockOut(jobId: number, travel: number, lunch?: Lunch) {
     await run(async () => {
       const { capturedAt, location } = await capture();
       const [outcome] = await punch([
@@ -154,6 +171,7 @@ function TimeClock() {
           job_id: jobId,
           captured_at: capturedAt,
           location,
+          travel_minutes: travel,
           ...(lunch ? { finish_workday: { lunch } } : {}),
         }),
       ]);
@@ -161,10 +179,17 @@ function TimeClock() {
     });
   }
 
+  async function clockOutOfJob(jobId: number) {
+    const travel = await askTravel(jobId);
+    if (travel !== null) await clockOut(jobId, travel);
+  }
+
   /** The lunch question is asked only here, never for a job switch. No default. */
   async function finishWorkday(jobId: number) {
+    const travel = await askTravel(jobId);
+    if (travel === null) return;
     const lunch = await askLunch();
-    if (lunch) await clockOut(jobId, lunch);
+    if (lunch) await clockOut(jobId, travel, lunch);
   }
 
   async function switchTo(fromJobId: number, toJobId: number) {
@@ -173,7 +198,9 @@ function TimeClock() {
       `Clock out of ${label(fromJobId)} and clock in to ${label(toJobId)} now.`,
       'Switch',
     );
-    if (!ok || !(await confirmClockIn(toJobId))) return;
+    if (!ok) return;
+    const travel = await askTravel(fromJobId);
+    if (travel === null || !(await confirmClockIn(toJobId))) return;
     await run(async () => {
       const { capturedAt, location } = await capture();
       // One instant for both: the server processes the clock-out first (Q13).
@@ -183,6 +210,7 @@ function TimeClock() {
           job_id: fromJobId,
           captured_at: capturedAt,
           location,
+          travel_minutes: travel,
         }),
         newPunch({ action_type: 'clock_in', job_id: toJobId, captured_at: capturedAt, location }),
       ]);
@@ -233,7 +261,7 @@ function TimeClock() {
               variant="secondary"
               testID="clock-out"
               busy={Boolean(busy)}
-              onPress={() => void clockOut(open.jobId)}
+              onPress={() => void clockOutOfJob(open.jobId)}
             />
             <Body muted>
               Moving to another job? Use “Switch here” below, or clock out of this job only. Your
@@ -253,7 +281,8 @@ function TimeClock() {
               <StatusBadge label="Done" tone="neutral" />
             </View>
             <Body muted>
-              To work again today, ask a Manager: a finished workday can only be corrected by them.
+              You can&apos;t clock in again today. A finished workday can&apos;t be changed in the
+              app yet; if it was finished by mistake, tell your Manager.
             </Body>
           </>
         ) : (
@@ -334,6 +363,12 @@ function TimeClock() {
       </ListCard>
 
       <RecentAndWeek openSince={open?.since ?? null} />
+      <TravelDialog
+        visible={travelAsk !== null}
+        prompt={travelAsk?.prompt}
+        onAnswer={(minutes) => answerTravel(minutes)}
+        onCancel={() => answerTravel(null)}
+      />
     </Screen>
   );
 }

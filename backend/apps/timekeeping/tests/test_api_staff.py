@@ -11,7 +11,7 @@ from apps.timekeeping.models import (
     WorkSessionReview,
 )
 
-from .conftest import NOON, OUTSIDE, event, url
+from .conftest import EVENING, MORNING, NOON, OUTSIDE, event, url
 
 pytestmark = pytest.mark.django_db
 
@@ -41,14 +41,47 @@ def test_admin_sees_all_attendance(admin_client, flagged_session):
     assert body["results"][0]["reviews"] == []
 
 
-def test_exceptions_list_contains_only_sessions_pending_review(
+def test_exceptions_list_contains_only_sessions_left_pending_review(
+    admin_client, flagged_session, client_for, make_employee, job, assign
+):
+    """Flags no longer queue sessions (ADR 012); the queue keeps older pending ones (K4)."""
+    clean = make_employee(role=Role.WORKER)
+    assign(clean, job)
+    client_for(clean.user).post(url("clock-in"), event(job), format="json")
+    assert admin_client.get(url("staff:exceptions")).json()["count"] == 0
+
+    WorkSession.objects.filter(pk=flagged_session.pk).update(review_status=ReviewStatus.PENDING)
+    body = admin_client.get(url("staff:exceptions")).json()
+
+    assert [s["id"] for s in body["results"]] == [flagged_session.pk]
+
+
+def test_flagged_filter_lists_sessions_with_any_flag_whatever_their_review(
     admin_client, flagged_session, client_for, make_employee, job, assign
 ):
     clean = make_employee(role=Role.WORKER)
     assign(clean, job)
     client_for(clean.user).post(url("clock-in"), event(job), format="json")
+    review(admin_client, flagged_session, decision="approved")
 
-    body = admin_client.get(url("staff:exceptions")).json()
+    flagged = admin_client.get(url("staff:list"), {"flagged": "true"}).json()
+    everything = admin_client.get(url("staff:list"), {"flagged": "false"}).json()
+
+    assert [s["id"] for s in flagged["results"]] == [flagged_session.pk]
+    assert flagged["results"][0]["review_status"] == "approved"
+    assert everything["count"] == 2  # only ``true`` filters
+    assert admin_client.get(url("staff:list"), {"flagged": "maybe"}).status_code == 400
+
+
+def test_flagged_filter_respects_the_leadhand_scope(
+    leadhand_client, flagged_session, client_for, make_job, make_employee, assign
+):
+    elsewhere = make_job(job_number="J-OTHER")
+    other = make_employee(role=Role.WORKER)
+    assign(other, elsewhere)
+    client_for(other.user).post(url("clock-in"), event(elsewhere, location=None), format="json")
+
+    body = leadhand_client.get(url("staff:list"), {"flagged": "true"}).json()
 
     assert [s["id"] for s in body["results"]] == [flagged_session.pk]
 
@@ -178,7 +211,8 @@ def test_only_admins_can_review(leadhand_client, flagged_session):
 
     assert response.status_code == 403
     flagged_session.refresh_from_db()
-    assert flagged_session.review_status == ReviewStatus.PENDING
+    assert flagged_session.review_status == ReviewStatus.NOT_REQUIRED
+    assert not flagged_session.reviews.exists()
 
 
 def test_reviewing_an_unknown_session_is_404(admin_client):
@@ -197,3 +231,34 @@ def test_staff_detail_includes_review_history(admin_client, flagged_session):
 
     assert len(body["reviews"]) == 1
     assert body["clock_in"]["location"]["status"] == "outside_geofence"
+
+
+def test_needs_review_lists_pending_and_unreviewed_rejected_clock_outs(
+    admin_client, worker_client, flagged_session, client_for, make_employee, job, assign
+):
+    other = make_employee(role=Role.WORKER)
+    assign(other, job)
+    other_client = client_for(other.user)
+    other_client.post(url("clock-in"), event(job, captured_at=NOON), format="json")
+    other_client.post(url("clock-out"), event(job, captured_at=MORNING), format="json")  # refused
+    other_client.post(url("clock-out"), event(job, captured_at=EVENING), format="json")
+    rejected_clock_out = WorkSession.objects.get(assignment__employee=other)
+    old_pending = flagged_session  # location flag only: not listed unless pending
+    still_open = make_employee(role=Role.WORKER)
+    assign(still_open, job)
+    open_client = client_for(still_open.user)
+    open_client.post(url("clock-in"), event(job, captured_at=NOON), format="json")
+    open_client.post(url("clock-out"), event(job, captured_at=MORNING), format="json")  # stays open
+
+    def listed():
+        body = admin_client.get(url("staff:list"), {"needs_review": "true"}).json()
+        return sorted(s["id"] for s in body["results"])
+
+    assert listed() == [rejected_clock_out.pk]
+
+    WorkSession.objects.filter(pk=old_pending.pk).update(review_status=ReviewStatus.PENDING)
+    assert listed() == sorted([rejected_clock_out.pk, old_pending.pk])
+
+    review(admin_client, rejected_clock_out, decision="approved")
+    assert listed() == [old_pending.pk]
+    assert admin_client.get(url("staff:list"), {"needs_review": "false"}).json()["count"] == 3

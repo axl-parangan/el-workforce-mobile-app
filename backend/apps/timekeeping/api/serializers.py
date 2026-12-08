@@ -9,6 +9,8 @@ from rest_framework import serializers
 
 from apps.jobs.models import Job
 from apps.timekeeping.models import (
+    MAX_TRAVEL_MINUTES,
+    TRAVEL_STEP_MINUTES,
     AttendanceBatch,
     AttendanceBatchItem,
     BatchSource,
@@ -91,13 +93,29 @@ class _EventSerializer(serializers.Serializer):
     location = RawValueField(required=False, allow_null=True, default=None)
     # Optional (older app versions never send it). Clock-outs only.
     finish_workday = FinishWorkdaySerializer(required=False, allow_null=True, default=None)
+    # Optional (older app versions never send it). Clock-outs only: minutes of travel
+    # to the site, 0-480 in steps of 5; 0 means none, null means not answered.
+    travel_minutes = serializers.IntegerField(
+        required=False, allow_null=True, default=None, min_value=0, max_value=MAX_TRAVEL_MINUTES
+    )
+
+    def validate_travel_minutes(self, value):
+        if value is not None and value % TRAVEL_STEP_MINUTES:
+            raise serializers.ValidationError(
+                f"Use steps of {TRAVEL_STEP_MINUTES} minutes (0 for no travel)."
+            )
+        return value
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        action = attrs.get("action_type") or self.context.get("action_type")
+        if attrs.get("travel_minutes") is not None and action != PunchType.CLOCK_OUT:
+            raise serializers.ValidationError(
+                {"travel_minutes": ["Travel time is only given at clock-out."]}
+            )
         finish = attrs.get("finish_workday")
         if finish is None:
             return attrs
-        action = attrs.get("action_type") or self.context.get("action_type")
         if action != PunchType.CLOCK_OUT:
             raise serializers.ValidationError(
                 {"finish_workday": ["Only a clock-out can finish the workday."]}
@@ -140,6 +158,7 @@ class _EventSerializer(serializers.Serializer):
                 (entry["employee_id"], entry["lunch"])
                 for entry in (finish or {}).get("employees", [])
             ),
+            travel_minutes=data.get("travel_minutes"),
         )
 
 
@@ -230,6 +249,8 @@ def _location(batch: AttendanceBatch) -> dict:
         "status": batch.location_status,
         "flags": list(batch.location_flags),
         # Administrative entries keep their location for reference only (ADR 011).
+        # Informational since ADR 012 (K5): kept for compatibility; it no longer
+        # queues the session for review.
         "requires_review": batch.source != BatchSource.ADMIN_ENTRY
         and flags_require_review(batch.location_flags),
         "latitude": _decimal(batch.latitude),
@@ -268,6 +289,8 @@ def item_result_data(item: AttendanceBatchItem) -> dict:
         "processed_at": _datetime(item.processed_at),
         # The workday this clock-out finished, if it finished one.
         "workday": _closure_data(getattr(item, "workday_closure", None)),
+        # Clock-outs: the travel answered for this employee (null if not answered).
+        "travel_minutes": item.travel_minutes,
     }
 
 
@@ -316,6 +339,7 @@ class WorkSessionSerializer(serializers.ModelSerializer):
     duration_seconds = serializers.SerializerMethodField()
     reviewed_by = serializers.SerializerMethodField()
     workday = serializers.SerializerMethodField()
+    travel_minutes = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkSession
@@ -330,6 +354,7 @@ class WorkSessionSerializer(serializers.ModelSerializer):
             "clock_in",
             "clock_out",
             "duration_seconds",
+            "travel_minutes",
             "reviewed_by",
             "reviewed_at",
             "workday",
@@ -356,6 +381,11 @@ class WorkSessionSerializer(serializers.ModelSerializer):
         if start is None or end is None:
             return None
         return int((end - start).total_seconds())
+
+    def get_travel_minutes(self, session) -> int | None:
+        """Travel answered at the clock-out that closed the session (null if none)."""
+        punch = self._punch(session, PunchType.CLOCK_OUT)
+        return punch.batch_item.travel_minutes if punch else None
 
     def get_reviewed_by(self, session):
         return _user(session.reviewed_by)
@@ -387,10 +417,16 @@ class WorkSessionReviewSerializer(serializers.ModelSerializer):
 
 class StaffWorkSessionSerializer(WorkSessionSerializer):
     reviews = WorkSessionReviewSerializer(many=True, read_only=True)
+    payroll_status = serializers.SerializerMethodField()
 
     class Meta(WorkSessionSerializer.Meta):
-        fields = (*WorkSessionSerializer.Meta.fields, "reviews")
+        fields = (*WorkSessionSerializer.Meta.fields, "reviews", "payroll_status")
         read_only_fields = fields
+
+    def get_payroll_status(self, session) -> str:
+        """``unpaid``, or the status of the payroll run holding the session (``draft``,
+        ``approved`` or ``paid``). Never any amount. Cancelled runs hold no lines."""
+        return getattr(session, "payroll_run_status", None) or "unpaid"
 
 
 class RejectedEventSerializer(serializers.ModelSerializer):
@@ -455,6 +491,11 @@ class StaffSessionFilterSerializer(SessionFilterSerializer):
     employee_id = serializers.IntegerField(required=False, min_value=1)
     review_status = serializers.ChoiceField(choices=ReviewStatus.choices, required=False)
     session_status = serializers.ChoiceField(choices=SessionStatus.choices, required=False)
+    # Only ``true`` filters: sessions with any exception flag (ADR 012, K4).
+    flagged = serializers.BooleanField(required=False)
+    # Only ``true`` filters: pending sessions, and closed sessions with an
+    # unreviewed rejected clock-out (they hold their day back from payroll).
+    needs_review = serializers.BooleanField(required=False)
 
 
 class RejectedEventFilterSerializer(serializers.Serializer):

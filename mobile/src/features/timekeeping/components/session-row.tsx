@@ -27,7 +27,15 @@ export function SessionRow({
   onPress: () => void;
   showEmployee?: boolean;
 }) {
-  const flagged = session.review_status === 'pending' || session.review_status === 'rejected';
+  const hasFlags = session.exception_flags.length > 0;
+  const flagged =
+    session.review_status === 'pending' || session.review_status === 'rejected' || hasFlags;
+  const label =
+    session.session_status === 'open'
+      ? 'Open'
+      : session.review_status === 'not_required' && hasFlags
+        ? 'Flagged'
+        : (REVIEW_LABELS[session.review_status] ?? session.review_status);
   const title = showEmployee
     ? `${session.employee.name} · ${session.job.job_number}`
     : `${session.job.job_number} · ${session.job.name}`;
@@ -40,11 +48,7 @@ export function SessionRow({
       chevron
       right={
         <StatusBadge
-          label={
-            session.session_status === 'open'
-              ? 'Open'
-              : (REVIEW_LABELS[session.review_status] ?? session.review_status)
-          }
+          label={label}
           tone={session.session_status === 'open' ? 'info' : flagged ? 'warning' : 'neutral'}
         />
       }

@@ -1,35 +1,73 @@
-"""Read the inputs of ``calculate_workday_hours`` from stored attendance.
+"""One employee's workday as payroll sees it, read from stored attendance.
 
-Payroll-run generation and per-day payroll storage are deliberately not
-implemented yet (decision 2026-11-21); this only gathers one employee's
-closed sessions for a work date (all jobs) and its WorkdayClosure, if any.
+The rules themselves are pure and live in ``apps.payroll.services.calculations``
+(``evaluate_workday``): a session counts when it is closed and not rejected;
+a day with an open session, or an unreviewed ``clock_out_rejected`` session,
+is incomplete and held back (ADR 005). This module only reads the inputs.
+
+Sessions belong to the work date of their clock-in (ADR 008), so a session
+that crosses midnight counts entirely on the day it started.
 """
 
 from __future__ import annotations
 
 from datetime import date
 
-from apps.payroll.services.calculations import WorkdayHours, calculate_workday_hours
-from apps.timekeeping.models import SessionStatus, WorkdayClosure, WorkSession
+from django.db.models import OuterRef, QuerySet, Subquery
+
+from apps.payroll.services.calculations import (
+    INCOMPLETE_CLOCK_OUT_REJECTED,
+    INCOMPLETE_OPEN_SESSION,
+    SessionFacts,
+    Workday,
+    evaluate_workday,
+)
+from apps.timekeeping.models import PunchType, TimePunch, WorkdayClosure, WorkSession
 from apps.timekeeping.selectors.attendance import with_punch_times
 from apps.workforce.models import Employee
 
+__all__ = [
+    "INCOMPLETE_CLOCK_OUT_REJECTED",
+    "INCOMPLETE_OPEN_SESSION",
+    "SessionFacts",
+    "Workday",
+    "evaluate_workday",
+    "facts_of",
+    "with_payroll_facts",
+    "workday",
+]
 
-def workday_hours(employee: Employee, work_date: date) -> WorkdayHours:
-    """Hours for ``employee`` on ``work_date``. Open sessions are not counted."""
-    sessions = with_punch_times(
-        WorkSession.objects.filter(
-            assignment__employee=employee,
-            work_date=work_date,
-            session_status=SessionStatus.CLOSED,
-        )
+
+def with_payroll_facts(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
+    """Annotate punch times and the travel of the accepted clock-out (one query)."""
+    travel = TimePunch.objects.filter(
+        session=OuterRef("pk"), punch_type=PunchType.CLOCK_OUT
+    ).values("batch_item__travel_minutes")[:1]
+    return with_punch_times(queryset).annotate(travel_minutes=Subquery(travel))
+
+
+def facts_of(session: WorkSession) -> SessionFacts:
+    """From a session annotated by ``with_payroll_facts``."""
+    return SessionFacts(
+        id=session.pk,
+        session_status=session.session_status,
+        review_status=session.review_status,
+        exception_flags=tuple(session.exception_flags),
+        clock_in_at=session.clock_in_at,
+        clock_out_at=session.clock_out_at,
+        travel_minutes=session.travel_minutes,
     )
-    durations = [
-        session.clock_out_at - session.clock_in_at
-        for session in sessions
-        if session.clock_in_at is not None and session.clock_out_at is not None
-    ]
+
+
+def workday(employee: Employee, work_date: date) -> Workday:
+    """The workday of ``employee`` on ``work_date`` (every job), from stored attendance."""
+    sessions = with_payroll_facts(
+        WorkSession.objects.filter(assignment__employee=employee, work_date=work_date)
+    )
     closure = WorkdayClosure.objects.filter(employee=employee, work_date=work_date).first()
-    return calculate_workday_hours(
-        session_durations=durations, lunch=closure.lunch if closure else None
+    return evaluate_workday(
+        employee_id=employee.pk,
+        work_date=work_date,
+        sessions=[facts_of(s) for s in sessions],
+        lunch=closure.lunch if closure else None,
     )

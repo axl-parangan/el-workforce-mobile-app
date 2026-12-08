@@ -57,14 +57,26 @@ export function syncPunches(events: PunchPayload[]) {
 
 // --- Staff ---------------------------------------------------------------------------
 
-export type StaffListKind = 'all' | 'exceptions';
+/**
+ * `flagged`: sessions with any exception flag (informational, ADR 012).
+ * `exceptions`: sessions still pending review (left from before flags became informational).
+ * `needs_review`: those, plus closed sessions with an unreviewed rejected clock-out
+ * (they hold their day back from payroll).
+ */
+export type StaffListKind = 'all' | 'flagged' | 'exceptions' | 'needs_review';
 
 export function listStaffSessions(
   kind: StaffListKind,
   params: { job_id?: number; session_status?: 'open' | 'closed'; page_size?: number } = {},
 ) {
   const path = kind === 'exceptions' ? '/staff/attendance/exceptions/' : '/staff/attendance/';
-  return apiRequest(withQuery(path, params), { schema: paginatedSchema(staffSessionSchema) });
+  const query =
+    kind === 'flagged'
+      ? { ...params, flagged: true }
+      : kind === 'needs_review'
+        ? { ...params, needs_review: true }
+        : params;
+  return apiRequest(withQuery(path, query), { schema: paginatedSchema(staffSessionSchema) });
 }
 
 export function listRejectedEvents(params: { job_id?: number; page_size?: number } = {}) {

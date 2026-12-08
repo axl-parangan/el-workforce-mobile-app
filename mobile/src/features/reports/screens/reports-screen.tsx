@@ -31,7 +31,7 @@ export function ReportsScreen() {
   );
   const review = useCount(
     'needs-review',
-    () => listStaffSessions('exceptions', { page_size: 1 }),
+    () => listStaffSessions('needs_review', { page_size: 1 }),
     allowed,
   );
   const refused = useCount('refused', () => listRejectedEvents({ page_size: 1 }), allowed);

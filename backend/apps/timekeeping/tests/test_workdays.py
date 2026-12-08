@@ -8,7 +8,7 @@ import pytest
 from django.utils import timezone
 
 from apps.accounts.models import Role
-from apps.payroll.selectors.workdays import workday_hours
+from apps.payroll.selectors.workdays import workday
 from apps.timekeeping.models import AttendanceBatch, TimePunch, WorkdayClosure, WorkSession
 
 from .conftest import AFTERNOON, EVENING, MORNING, NOON, event, url
@@ -78,11 +78,27 @@ def test_multi_job_days_get_exactly_one_closure(
         clock_out(worker_client, job, at=EVENING, lunch="paid")
 
     assert WorkdayClosure.objects.filter(employee=worker, work_date=DAY).count() == 1
-    hours = workday_hours(worker, DAY)
+    hours = workday(worker, DAY).hours
     assert hours.elapsed_hours == Decimal(9)
-    assert hours.lunch_deduction_hours == Decimal(1)
-    assert hours.paid_lunch_credit_hours == Decimal(1)  # once, not per job
+    assert hours.lunch_deduction_hours == Decimal(0)  # paid lunch: no deduction
     assert hours.payable_hours == Decimal(9)
+
+
+def test_an_unpaid_lunch_is_deducted_once_on_a_multi_job_day(
+    worker_client, worker, job, other_job, assign
+):
+    assign(worker, other_job)
+    clock_in(worker_client, job, at=MORNING)
+    clock_out(worker_client, job, at=SWITCH)
+    clock_in(worker_client, other_job, at=SWITCH)
+    clock_out(worker_client, other_job, at=AFTERNOON)
+    clock_in(worker_client, job, at=AFTERNOON)
+    clock_out(worker_client, job, at=EVENING, lunch="unpaid")
+
+    hours = workday(worker, DAY).hours
+    assert hours.elapsed_hours == Decimal(9)
+    assert hours.lunch_deduction_hours == Decimal("0.5")  # once, not per job
+    assert hours.payable_hours == Decimal("8.5")
 
 
 def test_actual_times_are_never_changed(worker_client, worker, job):
@@ -140,7 +156,7 @@ def test_earlier_offline_punches_arriving_later_are_still_accepted(worker_client
         "clocked_out",
     ]
     assert WorkdayClosure.objects.filter(employee=worker).count() == 1
-    assert workday_hours(worker, DAY).elapsed_hours == Decimal(10)
+    assert workday(worker, DAY).hours.elapsed_hours == Decimal(10)
 
 
 def test_a_finished_day_cannot_be_finished_again(worker_client, worker, job):
@@ -226,7 +242,8 @@ def test_retrying_the_final_clock_out_never_duplicates(worker_client, worker, jo
     assert synced["status"] == "processed"
     assert synced["batch"]["replayed"] is True
     assert WorkdayClosure.objects.count() == 1
-    assert workday_hours(worker, DAY).paid_lunch_credit_hours == Decimal(1)
+    assert workday(worker, DAY).lunch == "paid"
+    assert workday(worker, DAY).hours.payable_hours == Decimal(9)
 
 
 @pytest.mark.parametrize(
@@ -257,7 +274,7 @@ def test_offline_day_synced_together_and_repeatedly(worker_client, worker, job):
     assert all(r["batch"]["replayed"] for r in again)
     assert WorkSession.objects.filter(assignment__employee=worker).count() == 1
     assert WorkdayClosure.objects.filter(employee=worker).count() == 1
-    assert workday_hours(worker, DAY).payable_hours == Decimal(8)
+    assert workday(worker, DAY).hours.payable_hours == Decimal("8.5")
 
 
 def test_another_users_token_cannot_replay_a_final_clock_out(
@@ -311,8 +328,8 @@ def test_leadhand_finishes_each_crew_members_day_with_their_own_lunch(leadhand_c
     assert response.status_code == 201
     lunches = {r["employee"]["id"]: r["workday"]["lunch"] for r in response.json()["results"]}
     assert lunches == {member.pk: "paid", field_hand.pk: "unpaid"}
-    assert workday_hours(member, DAY).payable_hours == Decimal(9)
-    assert workday_hours(field_hand, DAY).payable_hours == Decimal(8)
+    assert workday(member, DAY).hours.payable_hours == Decimal(9)
+    assert workday(field_hand, DAY).hours.payable_hours == Decimal("8.5")
 
 
 def test_group_finish_needs_a_choice_for_every_selected_employee(leadhand_client, job, crew):

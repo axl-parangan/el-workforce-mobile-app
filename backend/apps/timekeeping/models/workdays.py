@@ -12,8 +12,8 @@ class WorkdayClosure(models.Model):
     Created by the accepted clock-out that finished the day (``final_item``),
     which carries the event id, performer, source and finish time
     (``final_item.batch.captured_at``). At most one per employee and work date,
-    so the lunch deduction and any paid-lunch credit apply at most once per
-    workday, however many sessions or jobs it had. Days without a closure keep
+    so the unpaid-lunch deduction applies at most once per workday, however
+    many sessions or jobs it had (ADR 005). Days without a closure keep
     the previous behaviour (no lunch deduction).
 
     Never edited or reopened here; corrections are a separate, future workflow.

@@ -15,7 +15,7 @@ Errors use the standard envelope (`docs/api/README.md`).
 | GET | `timekeeping/sessions/{id}/` | Every role, with an employee record | One of my sessions (404 if not mine) |
 | GET | `timekeeping/jobs/{job_id}/crew/` | LeadHand (jobs they manage), Manager, Admin | Assigned crew and who is clocked in |
 | GET | `staff/attendance/` | LeadHand (jobs they manage), Manager, Admin | Attendance records |
-| GET | `staff/attendance/exceptions/` | LeadHand (jobs they manage), Manager, Admin | Sessions pending review |
+| GET | `staff/attendance/exceptions/` | LeadHand (jobs they manage), Manager, Admin | Sessions still pending review (left from before flags became informational) |
 | GET | `staff/attendance/rejected-events/` | LeadHand (jobs they manage), Manager, Admin | Rejected punches (sync exceptions) |
 | GET | `staff/attendance/{id}/` | LeadHand (jobs they manage), Manager, Admin | Session with review history |
 | POST | `staff/attendance/{id}/review/` | Manager, Admin; **never your own timesheet** | Approve or reject a session |
@@ -66,6 +66,7 @@ The same fields are used by every punch endpoint and by each sync event.
 | `action_type` | Sync events only: `clock_in` or `clock_out`. |
 | `reason` | Group and sync events only. Optional, at most 500 characters, and stored as `entry_reason`. It is mainly for administrative entries. |
 | `finish_workday` | Clock-outs only, optional (see *Finishing the workday*). Self punch: `{"lunch": "paid"\|"unpaid"}`. Group punch: `{"employees": [{"employee_id": 4, "lunch": "paid"}, …]}` with exactly one choice per `employee_ids` entry. Never defaulted; anything else is a 400. |
+| `travel_minutes` | Clock-outs only, optional (see *Travel time*). How long the travel to the site took, in minutes: an integer from 0 to 480 in steps of 5; `0` means no travel, `null` or omitted means not answered. A group clock-out gives one value, copied to every employee's result. A non-null value on a clock-in is a 400. |
 
 A request is rejected with **400** only when it is structurally invalid:
 - a missing or malformed `event_id`
@@ -244,6 +245,9 @@ location flags apply.
   online or through sync, by the same user and with the same job, action,
   time and employees, returns the stored result with `replayed: true`. It
   never creates anything new. The original `source` is preserved.
+- The `finish_workday` choice and `travel_minutes` are part of the event: a
+  retry with a different lunch or travel value (including adding or dropping
+  it) is a different event.
 - Re-using an `event_id` for a **different** event, or from a different user,
   returns **409** `idempotency_key_conflict`. Another user's event is never
   revealed.
@@ -301,6 +305,29 @@ in at A at 07:00, clock out of A and into B at 10:30, clock out of B at
   above. Retries replay stored results and never create duplicate sessions
   or punches.
 
+## Travel time
+
+Approved 2026-12-09; it replaces the planned yes/no travel answer (ADR 012,
+CB8).
+
+- **Every clock-out asks how long the travel to the site took**: clock out
+  of this job only, the clock-out half of a job switch, Finish workday, and
+  group clock-outs. The app asks it before the lunch question.
+- **Stored per employee** on the clock-out's batch item
+  (`AttendanceBatchItem.travel_minutes`, migration `timekeeping/0005`). The
+  database also enforces 0–480 in steps of 5.
+- **Responses.** Each result has `travel_minutes`. Sessions (own and staff
+  views) have `travel_minutes`: the value given at the clock-out that closed
+  the session, or `null` (open sessions, no answer, older app versions).
+- **A rejected clock-out keeps its answer** on its item, so a retry with a
+  different value is an idempotency conflict, unlike a rejected
+  `finish_workday` (W-d).
+- **Pay** (payroll MVP): travel is paid at the employee's normal rate and
+  added after the lunch deduction (`payable = eligible elapsed − lunch +
+  travel`). Not answered counts as 0. Travel on a rejected session is not
+  paid.
+- **Older app versions** never send it; their clock-outs store `null`.
+
 ## Finishing the workday
 
 Approved 2026-11-21. A clock-out that moves the employee to another job is a
@@ -331,10 +358,11 @@ workday and records the lunch arrangement.
   clock-out is not stored, so its retry replays the rejection either way;
   nothing was finalised.
 - **Payroll** (`apps/payroll/services/calculations.py:
-  calculate_workday_hours`): `payable = elapsed − min(1 h, elapsed) + (1 h if
-  lunch is paid)`, once per workday across all sessions and jobs. Days
-  without a closure keep elapsed time with no deduction. Elapsed, worked
-  hours and the paid-lunch credit stay separate.
+  calculate_workday_hours`, rule approved 2026-12-09): an **unpaid** lunch
+  deducts **30 minutes**, once per workday across all sessions and jobs,
+  capped at the elapsed time. A **paid** lunch deducts nothing and credits
+  nothing. Days without a closure keep elapsed time with no deduction.
+  Only eligible sessions count (closed and not rejected); see ADR 005.
 - **Older app versions** never send `finish_workday` and are unaffected.
 
 ## Location flags
@@ -353,9 +381,17 @@ The geofence is a circle around the job's coordinates, 100 m by default.
 | `geofence_not_configured` | The job has no coordinates | kept | no |
 
 - A location problem **never** rejects a punch.
-- If any flag requires review, it is added to each affected session's
-  `exception_flags`, without duplicates, and the session's `review_status`
-  becomes `pending`.
+- **Flags are informational** (ADR 012; ADR 004 amendment, implemented
+  2026-12-09). A flag that "requires review" in the table above, and the
+  `future_timestamp` and `clock_out_rejected` flags, are added to each
+  affected session's `exception_flags`, without duplicates, but **never
+  change `review_status`**. Sessions left `pending` from before keep that
+  status. `location.requires_review` stays in the output for compatibility
+  and is informational.
+- Payroll counts a session when it is **closed and not rejected**; approval
+  is not required. A day with an open session, or with a closed session
+  flagged `clock_out_rejected` that no Manager or Admin has reviewed yet, is
+  held back from payroll (ADR 005).
 
 ## Status, history and crew
 
@@ -370,7 +406,7 @@ The geofence is a circle around the job's coordinates, 100 m by default.
 {
   "id": 88, "employee": {"id": 3, "name": "Wendy Worker"},
   "job": {"id": 12, "job_number": "J-100", "name": "Warehouse fit-out"},
-  "work_date": "2026-03-10", "session_status": "closed", "review_status": "pending",
+  "work_date": "2026-03-10", "session_status": "closed", "review_status": "not_required",
   "exception_flags": ["outside_geofence"],
   "clock_in":  {"punch_id": 140, "at": "2026-03-10T08:00:00-04:00", "received_at": "…", "event_id": "…",
                 "source": "mobile_offline_sync", "performed_by": {"id": 7, "email": "…"}, "location": {"…": "…"}},
@@ -386,9 +422,25 @@ The geofence is a circle around the job's coordinates, 100 m by default.
 
 ## Staff attendance and review
 
-- The staff lists add the filters `employee_id`, `review_status` and
-  `session_status`. Each session also includes `reviews`, newest first.
-- `exceptions/` lists sessions with `review_status = pending`.
+- Staff sessions (lists and detail) carry `payroll_status`: `unpaid`, or the
+  status of the payroll run holding the session (`draft`, `approved`,
+  `paid`). No amount is ever included. A cancelled run holds no lines, so
+  its sessions are `unpaid` again. Employees' own session payloads do not
+  carry it.
+- The staff lists add the filters `employee_id`, `review_status`,
+  `session_status`, `flagged` and `needs_review`. Each session also includes `reviews`,
+  newest first.
+- `flagged=true` lists sessions with any exception flag, whatever their
+  review status (K4). Any other boolean value, or leaving it out, applies no
+  filter; a non-boolean value is a 400.
+- `needs_review=true` lists the sessions a reviewer should decide: sessions
+  still `pending`, plus closed sessions flagged `clock_out_rejected` that no
+  one has reviewed (they hold their day back from payroll). The app's
+  Reports "Needs review" tile counts this list. Like `flagged`, only `true`
+  filters.
+- `exceptions/` lists sessions with `review_status = pending`. Flags no
+  longer create such sessions, so it holds only sessions left pending from
+  before (K4).
 - `rejected-events/` lists rejected results with their event's device time,
   source, performer and code. Filters: `job_id`, `employee_id`.
 - `POST staff/attendance/{id}/review/` (Manager or Admin) takes
@@ -399,6 +451,11 @@ The geofence is a circle around the job's coordinates, 100 m by default.
   - `reason` is required and must not be blank.
   - Only **closed** sessions can be reviewed; an open one gets **409**
     `session_open`.
+  - A session on a line of an **approved or paid payroll run** can no longer
+    be reviewed: **409** `session_in_locked_payroll`, with
+    `{"payroll_run_id", "payroll_run_status"}` in `details`. A session in a
+    **draft** run can be reviewed; approving that draft is then refused as
+    stale until it is regenerated (see [payroll.md](payroll.md)).
   - Each decision appends a `WorkSessionReview`. These rows can't be edited
     or deleted.
   - The session's `review_status`, `reviewed_by` and `reviewed_at` show the

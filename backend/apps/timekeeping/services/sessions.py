@@ -25,7 +25,6 @@ from apps.timekeeping.models import (
     BatchItemResult,
     ItemResultCode,
     PunchType,
-    ReviewStatus,
     SessionExceptionFlag,
     SessionStatus,
     TimePunch,
@@ -55,13 +54,17 @@ def process_item(
 
 
 def add_exception_flags(session: WorkSession, flags: Iterable[str]) -> None:
-    """Merge flags into the session (sorted, no duplicates) and queue it for review."""
+    """Merge flags into the session (sorted, no duplicates).
+
+    Flags are informational (ADR 012, "Flags become informational"; ADR 004
+    amendment): they are always recorded but never change ``review_status``.
+    Sessions already ``pending`` from before keep that status.
+    """
     merged = sorted(set(session.exception_flags) | set(flags))
     if merged == sorted(session.exception_flags):
         return
     session.exception_flags = merged
-    session.review_status = ReviewStatus.PENDING
-    session.save(update_fields=["exception_flags", "review_status", "updated_at"])
+    session.save(update_fields=["exception_flags", "updated_at"])
 
 
 # --- Clock-in ----------------------------------------------------------------------

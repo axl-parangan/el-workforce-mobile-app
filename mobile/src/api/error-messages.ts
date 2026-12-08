@@ -11,7 +11,7 @@ const CODE_MESSAGES: Record<string, string> = {
   already_clocked_in: 'Already clocked in to another session.',
   no_open_session: 'There is no open session to clock out of.',
   workday_finished:
-    'Your workday is already finished. A Manager must correct it before you clock in again today.',
+    "Your workday is already finished, so you can't clock in again today. Tell your Manager if this is a mistake.",
   workday_already_finished: 'This workday was already finished.',
   open_session_on_other_job: 'The open session is on a different job.',
   not_job_lead_hand: 'You do not manage this job.',

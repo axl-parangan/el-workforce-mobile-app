@@ -42,7 +42,7 @@ The remaining questions are triaged by their impact on it.
 | Clocked in to two jobs at once | **Implemented:** not allowed (`already_clocked_in`) |
 | LeadHand clocking out employees who clocked themselves in, or were clocked in by others | **Implemented:** allowed on jobs they manage |
 | LeadHand's own punches | **Implemented:** need an active assignment; none is created automatically |
-| Who reviews sessions, and does pending review block payroll? | **Implemented:** Managers and Admins decide, never on their own timesheet. LeadHands view the jobs they manage. **Superseded by ADR 012 (planned, Phase 3):** flags no longer set `pending`, and payroll and billing count every closed, non-rejected session. |
+| Who reviews sessions, and does pending review block payroll? | **Implemented:** Managers and Admins decide, never on their own timesheet. LeadHands view the jobs they manage. **Since 2026-12-09 (ADR 012, CB9):** flags no longer set `pending`, and payroll counts every closed, non-rejected session; approval is not required. An unreviewed `clock_out_rejected` session holds its day back (ADR 005). |
 | Events queued under user A, synced after user B signs in on the same device | Not allowed. They wait for user A. |
 | Shift crossing midnight | **Implemented:** counts toward the clock-in's work date |
 | Rounding of worked hours | None. `hours_paid` is the exact duration, to 4 dp. |
@@ -73,7 +73,7 @@ All confirmed as future work; nothing implemented yet.
 | Detailed GPS authorization | Locations are captured only at punch time; no background tracking (D14) |
 | Payroll visibility, employee self-payroll setting, pay-rate restrictions | Deferred (D15). Pay is hourly only. |
 | Report permissions | Deferred (D16) |
-| Travel hours | **Planned:** a yes/no travel answer at every clock-out, informational for billing (ADR 012, Phase 4). Travel pay is still deferred. (D17) |
+| Travel hours | **Implemented 2026-12-09:** the travel duration is asked at every clock-out and paid at the normal rate (CB8, `docs/api/timekeeping.md` "Travel time"). The yes/no answer planned for ADR 012 Phase 4 is replaced. (D17) |
 | Invoicing | **Planned:** in-app, hours-only invoices (ADR 012, Phase 6). PDF, CSV and email delivery are still deferred. (D18) |
 | Settings, permission-management and audit-log restrictions for Managers; a comprehensive audit log | Deferred (D19) |
 | Runtime-editable permissions | Deferred (D7) |
@@ -155,7 +155,7 @@ All confirmed as future work; nothing implemented yet.
 | # | Decision |
 | --- | --- |
 | W1 | New table `WorkdayClosure(employee, work_date, lunch, final_item, created_at)`, unique per employee and work date (migration `timekeeping/0004`). Existing tables unchanged. |
-| W2 | `payable = elapsed − min(1 h, elapsed) + (1 h if paid)`, once per workday; no closure → elapsed, no deduction; no minimum day length |
+| W2 | **Revised 2026-12-09:** unpaid lunch → `payable = elapsed − min(30 min, elapsed)`; paid lunch → no deduction and no credit; once per workday; no closure → elapsed, no deduction; no minimum day length. *(Was: `elapsed − min(1 h, elapsed) + (1 h if paid)`.)* |
 | W3 | Employees finish their own day; LeadHands (managed jobs) and Managers/Admins finish others' days through group clock-out, with one lunch choice per employee |
 | W4 | Clock-in at or after the finish time on that work date → `workday_finished`; earlier late punches still processed; no automatic reopening |
 | W5 | A pure calculation function only; no payroll-run generation or per-day payroll storage yet |
@@ -165,9 +165,10 @@ All confirmed as future work; nothing implemented yet.
 | # | Question | Current behaviour |
 | --- | --- | --- |
 | W-a | **Correcting a finished workday** (wrong lunch, finished too early) | Not possible. Needs the future Manager/Admin correction workflow with a reason and audit trail. |
-| W-b | **Paid lunch on a day shorter than one hour** | The approved formula gives 1 payable hour (the fixed credit) |
-| W-c | **Where the daily deduction and credit are stored in payroll** | Decided with payroll-run generation |
+| W-b | ~~Paid lunch on a day shorter than one hour~~ | **Resolved 2026-12-09:** there is no paid-lunch credit any more, so a paid lunch never adds time |
+| W-c | ~~Where the daily deduction and credit are stored in payroll~~ | **Resolved 2026-12-09:** on each `PayrollLine` (`lunch_deduction_seconds`, plus elapsed, travel and payable seconds), allocated per R7 (ADR 005) |
 | W-d | **Retry of a rejected finishing clock-out with a different lunch** | Replays the rejection; the intent of rejected items is not stored |
+| W-e | **Billing formula still assumes the old paid-lunch credit.** ADR 012's Phase 5 billing calculation (`B = min(E, E − D + C)`, with C the paid-lunch credit) predates the 2026-12-09 lunch rule, which removed the credit and changed the deduction to 30 minutes (unpaid only). | Not changed. Must be revisited when billing resumes (Phase 5). |
 
 ## Client billing decisions (approved 2026-12-02)
 
@@ -192,7 +193,7 @@ The design review's labels map to the decisions below as follows (ADR 012,
 | --- | --- | --- |
 | K1 | Raw requested Client Manager id kept for replay comparison, alongside the validated FK | CB6 |
 | K2 | Client-pending jobs allowed; only internal jobs must have no client | CB2 |
-| K3 | All sessions rejected → `lunch=None`, no paid-lunch credit | CB10 |
+| K3 | All sessions rejected → `lunch=None`, so no lunch deduction applies (the paid-lunch credit was removed 2026-12-09) | CB10 |
 | K4 | `flagged=true` filter added; pending-review `exceptions/` queue kept | CB9 |
 | K5 | `location.requires_review` kept for API compatibility, documented as informational | CB9 |
 | K6 | `apps/workflows/` for job client changes; no jobs ↔ billing imports or signals | CB4 |
@@ -208,9 +209,9 @@ The design review's labels map to the decisions below as follows (ADR 012,
 | CB5 | Lock order everywhere (Phase 2 R1, which amends the earlier order that omitted the client rows): Job → Client → Client Manager → billing allocations → invoice drafts → `DocumentSequence`. A path takes only the locks it needs, always in this order. **Implemented today:** Job → Client (the workflow) and Client → Client Manager (the Phase 1 services). The billing locks arrive with Phases 5 and 6. |
 | CB6 | Employees and Crew Leaders choose a Client Manager at clock-in; Manager and Admin choices are ignored (A1). One choice per group punch. An invalid choice never rejects a punch: the validated FK stays null and the raw id is kept for replay checks (K1). |
 | CB7 | **Employee access to Client Managers.** Employees receive the client name and the **active Client Manager names** only through `assignments/mine/` and the job payloads they can already see (**Phase 4, not implemented:** today those payloads carry the client only, Phase 2 D1). They get no `clients.view`, no client browsing and no email or phone. Contact details are for Managers and Admins only (`clients.manage`); job, assignment and attendance payloads never include them for Employees or Crew Leaders (K7). |
-| CB8 | Travel is a yes/no answer at every clock-out, one per group, asked before lunch. It's informational, and billing can't edit it (A2). |
-| CB9 | Flags no longer set `pending`; they stay recorded, and `location.requires_review` is kept for API compatibility but is informational (K5). Eligibility for payroll and billing is "closed and not rejected". Historical data is unchanged. A new `flagged=true` filter is added, and the existing pending-review `exceptions/` queue is kept (K4). |
-| CB10 | When every session of a day is rejected, there's no eligible session and no paid-lunch credit: `lunch=None`. `calculate_workday_hours` is unchanged (K3, U2). |
+| CB8 | **Revised 2026-12-09:** travel is a **duration** (`travel_minutes`, 0–480 in 5-minute steps) asked at every clock-out, one per group, before lunch. It is paid at the employee's normal rate, added after the lunch deduction, and not paid on rejected sessions. *(Was: a yes/no answer, informational only.)* Billing can't edit it (A2). **Status:** captured since 2026-12-09 (`timekeeping/0005`); paid from payroll CP-3. |
+| CB9 | Flags no longer set `pending`; they stay recorded, and `location.requires_review` is kept for API compatibility but is informational (K5). Eligibility for payroll and billing is "closed and not rejected". Historical data is unchanged. A new `flagged=true` filter is added, and the existing pending-review `exceptions/` queue is kept (K4). **Status:** implemented 2026-12-09 for payroll (payroll MVP CP-1); the billing side waits for Phase 5. |
+| CB10 | When every session of a day is rejected, there's no eligible session: `lunch=None`, so no lunch deduction applies (K3, U2). **Status:** implemented 2026-12-09. `calculate_workday_hours` was changed separately by the 2026-12-09 lunch rule (W2). |
 | CB11 | Billing calculates once per employee and day: B = min(E, E − D + C). The non-billable remainder is spread across sessions by largest remainders, internal sessions included. Calculations are versioned (`BillingWorkday`, `SessionBillable`). |
 | CB12 | `BillingAllocation` references both `work_session` and the exact `session_billable` version (PROTECT). Recalculation never silently changes manual allocations: only untouched defaults are rebuilt; others are flagged `needs_attribution`. |
 | CB13 | **Billing → Payroll dependency.** Billing uses only payroll's pure `calculate_workday_hours`. It never uses `PayrollRun`, `PayrollLine` or payroll run workflows. `InvoiceRun` is independent of `PayrollRun`. Enforced by an import-graph test. |
@@ -251,7 +252,7 @@ is in [jobs.md](../api/jobs.md); the rules are in ADR 012.
 | --- | --- | --- |
 | CB-a | Client portal or client user accounts | Not planned (ADR 010, Q3) |
 | CB-b | Invoice delivery: PDF, CSV, email | Deferred; invoices are viewed in the app |
-| CB-c | Travel pay or travel billing rules | Travel is only recorded |
+| CB-c | Travel billing rules | Travel is recorded and paid (CB8); how billing uses it is decided when billing resumes |
 | CB-d | Correcting the clock-in Client Manager choice in attendance | Not possible; billing allocations attribute the time instead |
 | CB-e | A Crew Leader screen for browsing clients | Crew Leaders hold `clients.view`, but in Phase 1 it is API-only (names, no contact details). The mobile Clients screens are Manager and Admin only. |
 | CB-f | **Existing jobs still need manual classification.** Every job that existed before `jobs.0002` is client-pending. | **Still open.** No job is classified automatically. Managers and Admins classify jobs with `PUT jobs/{id}/client/` (API only until Phase 2e); every change is audited. The report helps but decides nothing. |
