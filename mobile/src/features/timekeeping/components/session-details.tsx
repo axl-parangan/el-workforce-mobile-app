@@ -2,6 +2,7 @@ import { Body, Card, Heading } from '@/components/ui';
 import { formatDateTime } from '@/lib/company-time';
 
 import type { Session } from '../schemas';
+import { formatTravel } from '../travel';
 import { REVIEW_LABELS, sessionTimes } from './session-row';
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -53,6 +54,14 @@ export function SessionDetails({ session }: { session: Session }) {
           {session.session_status === 'open' ? 'Open' : 'Closed'} ·{' '}
           {REVIEW_LABELS[session.review_status] ?? session.review_status}
         </Body>
+        {session.session_status === 'closed' ? (
+          <Body testID="session-travel">
+            Travel:{' '}
+            {typeof session.travel_minutes === 'number'
+              ? formatTravel(session.travel_minutes)
+              : 'not answered'}
+          </Body>
+        ) : null}
         {session.exception_flags.length ? (
           <Body muted>Flags: {session.exception_flags.join(', ').replace(/_/g, ' ')}</Body>
         ) : null}

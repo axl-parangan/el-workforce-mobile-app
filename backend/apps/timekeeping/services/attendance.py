@@ -96,6 +96,9 @@ class AttendanceEvent:
     finish_workday: bool = False
     lunch: str | None = None
     lunches: tuple[tuple[int, str], ...] = ()
+    # Clock-outs only: travel to the site in minutes (None = not answered). One
+    # value per event; a group clock-out copies it to every employee's item.
+    travel_minutes: int | None = None
 
     @property
     def is_group(self) -> bool:
@@ -145,7 +148,9 @@ def record_attendance(
                 pk__in=[employee.pk for employee in employees]
             )
             for employee in locked.order_by("pk"):
-                item = AttendanceBatchItem.objects.create(batch=batch, employee=employee)
+                item = AttendanceBatchItem.objects.create(
+                    batch=batch, employee=employee, travel_minutes=event.travel_minutes
+                )
                 item.batch = batch
                 process_item(item, exception_flags=flags, finish_lunch=event.lunch_for(employee.pk))
     except IntegrityError:
@@ -235,6 +240,7 @@ def _replay(batch: AttendanceBatch, *, actor: User, event: AttendanceEvent) -> A
         and batch.captured_at == event.captured_at
         and {item.employee_id for item in batch.items.all()} == expected_employees
         and _same_workday_finish(batch, event)
+        and all(item.travel_minutes == event.travel_minutes for item in batch.items.all())
     )
     if not same_event:
         raise IdempotencyConflictError(

@@ -72,6 +72,10 @@ beforeEach(() => {
 });
 afterEach(() => alertSpy.mockRestore());
 
+async function answerTravel(testID: string) {
+  await fireEvent.press(await screen.findByTestId(testID));
+}
+
 it('explains when the account has no employee record', async () => {
   mockUser = makeUser('worker', { employee: null });
   await render(<TimeScreen />);
@@ -134,10 +138,12 @@ it('switches jobs with one timestamp, clock-out first', async () => {
   expect(screen.getByText('Clocked in')).toBeTruthy();
 
   await fireEvent.press(screen.getByTestId('switch-2'));
+  await answerTravel('travel-15');
 
   await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
   const [[out, into]] = mockPunch.mock.calls[0]! as [PunchPayload[]];
-  expect(out).toMatchObject({ action_type: 'clock_out', job_id: 1 });
+  expect(out).toMatchObject({ action_type: 'clock_out', job_id: 1, travel_minutes: 15 });
+  expect(into!.travel_minutes).toBeUndefined(); // never on a clock-in
   expect(into).toMatchObject({ action_type: 'clock_in', job_id: 2 });
   expect(out!.captured_at).toBe(into!.captured_at);
   expect(out!.event_id).not.toBe(into!.event_id);
@@ -165,6 +171,7 @@ it('offers a manual clock-back-in when the new job refuses the clock-in (M8)', a
   });
   const { rerender } = await render(<TimeScreen />);
   await fireEvent.press(screen.getByTestId('switch-2'));
+  await answerTravel('travel-0');
 
   expect(await screen.findByTestId('punch-notice')).toHaveTextContent(
     /Clocked out of J-1 · Job 1 at .*, but the clock-in at J-2 · Job 2 was refused: The job is not active\./,
@@ -190,10 +197,64 @@ it('clocks out of the open session’s job', async () => {
   expect(screen.getByText(/not sent yet/)).toBeTruthy();
 
   await fireEvent.press(screen.getByTestId('clock-out'));
+  await answerTravel('travel-45');
   await waitFor(() => expect(mockPunch).toHaveBeenCalled());
   expect(mockPunch.mock.calls[0]![0]).toEqual([
-    expect.objectContaining({ action_type: 'clock_out', job_id: 2 }),
+    expect.objectContaining({ action_type: 'clock_out', job_id: 2, travel_minutes: 45 }),
   ]);
+});
+
+describe('travel time', () => {
+  const openOnJob1 = {
+    open: { jobId: 1, since: '2026-03-10T07:00:00-04:00', sessionId: 5 },
+    provisional: false,
+    finished: null,
+  };
+
+  it('offers the presets and Other, with nothing preselected', async () => {
+    mockView = openOnJob1;
+    await render(<TimeScreen />);
+    expect(screen.queryByTestId('travel-question')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('clock-out'));
+
+    expect(await screen.findByText(/How long did the travel to J-1 · Job 1 take\?/)).toBeTruthy();
+    for (const id of [0, 15, 30, 45, 60, 90, 120]) {
+      expect(screen.getByTestId(`travel-${id}`)).toBeTruthy();
+    }
+    expect(screen.getByText('None')).toBeTruthy();
+    expect(screen.getByText('1 h 30')).toBeTruthy();
+    expect(screen.getByTestId('travel-other')).toBeTruthy();
+    expect(mockPunch).not.toHaveBeenCalled(); // no answer, no punch
+  });
+
+  it('records nothing when the travel question is cancelled', async () => {
+    mockView = openOnJob1;
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('finish-workday'));
+    await answerTravel('travel-cancel');
+
+    expect(alertSpy).not.toHaveBeenCalled(); // no lunch question either
+    expect(mockPunch).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('travel-question')).toBeNull();
+  });
+
+  it('takes Other in 5-minute steps', async () => {
+    mockView = openOnJob1;
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('clock-out'));
+    await answerTravel('travel-other');
+
+    await fireEvent.changeText(screen.getByTestId('travel-other-minutes'), '37');
+    await fireEvent.press(screen.getByTestId('travel-other-confirm'));
+    expect(screen.getByText('Use steps of 5 minutes.')).toBeTruthy();
+    expect(mockPunch).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(screen.getByTestId('travel-other-minutes'), '135');
+    await fireEvent.press(screen.getByTestId('travel-other-confirm'));
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    expect(mockPunch.mock.calls[0]![0][0]!.travel_minutes).toBe(135);
+  });
 });
 
 describe('finishing the workday', () => {
@@ -207,6 +268,9 @@ describe('finishing the workday', () => {
     mockView = openOnJob1;
     await render(<TimeScreen />);
     await fireEvent.press(screen.getByTestId('finish-workday'));
+    // Travel comes first: the lunch question is not asked until it is answered.
+    expect(alertSpy).not.toHaveBeenCalled();
+    await answerTravel('travel-60');
 
     await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
     const [title, message, buttons] = alertSpy.mock.calls[0]!;
@@ -221,6 +285,7 @@ describe('finishing the workday', () => {
       expect.objectContaining({
         action_type: 'clock_out',
         job_id: 1,
+        travel_minutes: 60,
         finish_workday: { lunch: 'paid' },
       }),
     ]);
@@ -234,6 +299,7 @@ describe('finishing the workday', () => {
     alertSpy.mockImplementation((_t, _m, buttons) => buttons?.[1]?.onPress?.());
     await render(<TimeScreen />);
     await fireEvent.press(screen.getByTestId('finish-workday'));
+    await answerTravel('travel-0');
     await waitFor(() => expect(mockPunch).toHaveBeenCalled());
     expect(mockPunch.mock.calls[0]![0][0]!.finish_workday).toEqual({ lunch: 'unpaid' });
   });
@@ -243,6 +309,8 @@ describe('finishing the workday', () => {
     alertSpy.mockImplementation((_t, _m, buttons) => buttons?.[0]?.onPress?.());
     await render(<TimeScreen />);
     await fireEvent.press(screen.getByTestId('finish-workday'));
+    await answerTravel('travel-30');
+    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     expect(mockPunch).not.toHaveBeenCalled();
   });
 
@@ -251,11 +319,13 @@ describe('finishing the workday', () => {
     await render(<TimeScreen />);
 
     await fireEvent.press(screen.getByTestId('clock-out'));
+    await answerTravel('travel-0');
     await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
     expect(mockPunch.mock.calls[0]![0][0]!.finish_workday).toBeUndefined();
     expect(alertSpy).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByTestId('switch-2'));
+    await answerTravel('travel-0');
     await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(2));
     const titles = alertSpy.mock.calls.map(([title]) => title);
     expect(titles).not.toContain('Finish your workday?');

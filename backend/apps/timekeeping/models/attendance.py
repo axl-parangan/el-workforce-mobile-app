@@ -2,10 +2,14 @@ from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Mod
+from django.db.models.lookups import Exact
 from django.utils import timezone
 
 from .choices import (
     ACCEPTED_RESULT_CODES,
+    MAX_TRAVEL_MINUTES,
+    TRAVEL_STEP_MINUTES,
     BatchItemResult,
     BatchSource,
     ItemResultCode,
@@ -99,6 +103,11 @@ class AttendanceBatchItem(models.Model):
     )
     result_message = models.TextField(blank=True)
     processed_at = models.DateTimeField(null=True, blank=True)
+    # Clock-outs only: how long the travel to the site took, in minutes (paid at the
+    # employee's rate; approved 2026-12-09). Null when not answered (older app
+    # versions, clock-ins); 0 means no travel. A group clock-out copies its one
+    # value to every employee's item.
+    travel_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -119,6 +128,14 @@ class AttendanceBatchItem(models.Model):
                 condition=~Q(result_status=BatchItemResult.REJECTED)
                 | (~Q(result_code="") & ~Q(result_code__in=ACCEPTED_RESULT_CODES)),
                 name="timekeeping_item_rejected_has_rejection_code",
+            ),
+            models.CheckConstraint(
+                condition=Q(travel_minutes__isnull=True)
+                | Q(
+                    Q(travel_minutes__lte=MAX_TRAVEL_MINUTES),
+                    Exact(Mod("travel_minutes", TRAVEL_STEP_MINUTES), 0),
+                ),
+                name="timekeeping_item_travel_in_range_and_steps",
             ),
         ]
 

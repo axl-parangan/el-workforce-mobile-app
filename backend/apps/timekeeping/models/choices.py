@@ -56,6 +56,10 @@ class ItemResultCode(models.TextChoices):
 
 ACCEPTED_RESULT_CODES = (ItemResultCode.CLOCKED_IN, ItemResultCode.CLOCKED_OUT)
 
+#: Travel time answered at clock-out: 0 to 8 hours, in 5-minute steps (approved 2026-12-09).
+MAX_TRAVEL_MINUTES = 480
+TRAVEL_STEP_MINUTES = 5
+
 
 class SessionExceptionFlag(models.TextChoices):
     """Why a work session needs review. Stored without duplicates on WorkSession."""

@@ -26,6 +26,8 @@ export const itemResultSchema = z.object({
   processed_at: z.string().nullable(),
   // The workday this clock-out finished. Missing from older servers.
   workday: z.object({ work_date: z.string(), lunch: lunchValue }).nullable().catch(null),
+  // Clock-outs: the travel answered (minutes). Missing from older servers.
+  travel_minutes: z.number().int().nullable().optional().catch(null),
 });
 export type ItemResult = z.infer<typeof itemResultSchema>;
 
@@ -68,6 +70,8 @@ export const sessionSchema = z.object({
   clock_in: punchSchema,
   clock_out: punchSchema,
   duration_seconds: z.number().int().nullable(),
+  // Travel answered at the clock-out that closed the session. Missing from older servers.
+  travel_minutes: z.number().int().nullable().optional().catch(null),
   reviewed_by: userRef,
   reviewed_at: z.string().nullable(),
   // The finished workday this session belongs to, if any.
@@ -84,6 +88,8 @@ export const sessionSchema = z.object({
 export type Session = z.infer<typeof sessionSchema>;
 
 export const staffSessionSchema = sessionSchema.extend({
+  // unpaid, or the status of the payroll run holding the session. Missing from older servers.
+  payroll_status: z.enum(['unpaid', 'draft', 'approved', 'paid']).optional().catch(undefined),
   reviews: z.array(
     z.object({
       id: z.number().int(),

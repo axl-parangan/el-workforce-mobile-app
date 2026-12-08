@@ -21,6 +21,7 @@ import { useJob } from '@/features/jobs/hooks';
 import { jobPermissions } from '@/features/jobs/permissions';
 import { submitPunch } from '@/features/timekeeping/api';
 import { SyncStatus } from '@/features/timekeeping/components/sync-status';
+import { TravelQuestion } from '@/features/timekeeping/components/travel-question';
 import { newPunch, timekeepingKeys, useCrew, usePunch } from '@/features/timekeeping/hooks';
 import {
   LUNCH_LABELS,
@@ -84,13 +85,22 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
   // M7: an online-only punch that failed to send is retried with the same event id.
   const [unsent, setUnsent] = useState<PunchPayload | null>(null);
   const [finishing, setFinishing] = useState(false);
+  // Travel is asked at every clock-out, once for the group, before any lunch question.
+  const [travelFor, setTravelFor] = useState<'clock_out' | 'finish' | null>(null);
+  const [travel, setTravel] = useState<number | null>(null);
 
   const members = crew.data?.data.crew ?? [];
   const picked = members.filter((m) => selected.has(m.employee.id));
 
+  function resetClockOut() {
+    setFinishing(false);
+    setTravelFor(null);
+    setTravel(null);
+  }
+
   function toggle(employeeId: number) {
     setUnsent(null);
-    setFinishing(false);
+    resetClockOut();
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(employeeId)) next.delete(employeeId);
@@ -134,8 +144,15 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
     }
   }
 
-  /** ``lunches`` (clock-out only) finishes each employee's workday with their own choice. */
-  async function record(action: PunchPayload['action_type'], lunches?: Map<number, Lunch>) {
+  /**
+   * ``travel`` (clock-out only) is the group's one travel answer; ``lunches``
+   * (clock-out only) finishes each employee's workday with their own choice.
+   */
+  async function record(
+    action: PunchPayload['action_type'],
+    travelMinutes?: number,
+    lunches?: Map<number, Lunch>,
+  ) {
     const capturedAt = nowIso();
     setBusy('Getting your location…');
     const location = toLocationPayload(await capturePunchLocation());
@@ -147,6 +164,9 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
         captured_at: capturedAt,
         location,
         employee_ids: ids,
+        ...(action === 'clock_out' && travelMinutes !== undefined
+          ? { travel_minutes: travelMinutes }
+          : {}),
         ...(onlineOnly && reason.trim() ? { reason: reason.trim() } : {}),
         ...(lunches
           ? {
@@ -157,7 +177,17 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
           : {}),
       }),
     );
-    setFinishing(false);
+    resetClockOut();
+  }
+
+  function answerTravel(minutes: number) {
+    if (travelFor === 'finish') {
+      setTravel(minutes);
+      setTravelFor(null);
+      setFinishing(true);
+    } else {
+      void record('clock_out', minutes);
+    }
   }
 
   return (
@@ -244,16 +274,27 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
             label={`Clock out of this job (${picked.length})`}
             variant="secondary"
             testID="crew-clock-out"
-            disabled={picked.length === 0 || finishing}
+            disabled={picked.length === 0 || finishing || travelFor !== null}
             busy={Boolean(busy)}
-            onPress={() => void record('clock_out')}
+            onPress={() => setTravelFor('clock_out')}
           />
-          {finishing ? (
+          {travelFor !== null ? (
+            <TravelQuestion
+              prompt={`How long did the travel to this site take? One answer for the ${countOf(
+                picked.length,
+                'person',
+                'people',
+              )} selected.`}
+              busy={Boolean(busy)}
+              onAnswer={answerTravel}
+              onCancel={resetClockOut}
+            />
+          ) : finishing && travel !== null ? (
             <FinishWorkdayPanel
               members={picked}
               busy={Boolean(busy)}
-              onCancel={() => setFinishing(false)}
-              onConfirm={(lunches) => void record('clock_out', lunches)}
+              onCancel={resetClockOut}
+              onConfirm={(lunches) => void record('clock_out', travel, lunches)}
             />
           ) : (
             <Button
@@ -262,12 +303,13 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
               testID="crew-finish-workday"
               disabled={picked.length === 0}
               busy={Boolean(busy)}
-              onPress={() => setFinishing(true)}
+              onPress={() => setTravelFor('finish')}
             />
           )}
           <Body muted>
             Clock out of this job when the crew moves to another job: their workday stays open.
             Finish workday when they are done for the day; you will choose each person&apos;s lunch.
+            Every clock-out asks how long the travel to this site took.
           </Body>
         </>
       )}

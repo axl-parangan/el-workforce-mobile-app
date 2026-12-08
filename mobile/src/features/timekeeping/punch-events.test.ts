@@ -1,4 +1,10 @@
-import { compareByProcessingOrder, toLocationPayload, type PunchPayload } from './punch-events';
+import {
+  compareByProcessingOrder,
+  punchPayloadSchema,
+  toLocationPayload,
+  toSyncEvent,
+  type PunchPayload,
+} from './punch-events';
 
 function punch(action: PunchPayload['action_type'], at: string): PunchPayload {
   return {
@@ -37,5 +43,23 @@ describe('toLocationPayload', () => {
       }),
     ).toEqual({ latitude: 43.6, longitude: -79.3, accuracy_meters: 8 });
     expect(toLocationPayload({ status: 'unavailable', reason: 'permission_denied' })).toBeNull();
+  });
+});
+
+describe('travel_minutes in the outbox payload', () => {
+  it('is sent with a clock-out, including 0 for no travel', () => {
+    const out = { ...punch('clock_out', '2026-03-10T17:00:00-04:00'), travel_minutes: 30 };
+    expect(toSyncEvent(out)).toMatchObject({ travel_minutes: 30 });
+    expect(toSyncEvent({ ...out, travel_minutes: 0 })).toMatchObject({ travel_minutes: 0 });
+  });
+
+  it('is left out when not answered, so older queued events sync unchanged', () => {
+    // A clock-out queued by an older app version, read back from the outbox as stored JSON.
+    const stored = JSON.parse(JSON.stringify(punch('clock_out', '2026-03-10T17:00:00-04:00')));
+    const payload = punchPayloadSchema.parse(stored);
+
+    expect(payload.travel_minutes).toBeUndefined();
+    expect(toSyncEvent(payload)).not.toHaveProperty('travel_minutes');
+    expect(toSyncEvent({ ...payload, travel_minutes: null })).not.toHaveProperty('travel_minutes');
   });
 });

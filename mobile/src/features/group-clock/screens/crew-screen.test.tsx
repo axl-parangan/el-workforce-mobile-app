@@ -134,7 +134,9 @@ it('tells a LeadHand an offline group punch was saved', async () => {
   await render(<CrewScreen />);
   await fireEvent.press(screen.getByTestId('crew-30'));
   await fireEvent.press(screen.getByTestId('crew-clock-out'));
+  await fireEvent.press(screen.getByTestId('travel-30'));
   expect(await screen.findByTestId('crew-result')).toHaveTextContent(/Saved on this phone for 1/);
+  expect((mockPunch.mock.calls[0] as [PunchPayload[]])[0][0]!.travel_minutes).toBe(30);
 });
 
 it('keeps Manager group punches online-only and retries with the same event id (M7)', async () => {
@@ -173,6 +175,11 @@ describe('finishing crew workdays', () => {
     await fireEvent.press(screen.getByTestId('crew-40')); // no app account
     await fireEvent.press(screen.getByTestId('crew-finish-workday'));
 
+    // Travel first, one answer for the group; the lunch panel appears after it.
+    expect(screen.queryByTestId('crew-finish-confirm')).toBeNull();
+    expect(screen.getByText(/One answer for the 2 people selected/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('travel-45'));
+
     // Nothing preselected: confirming is impossible until everyone has a choice.
     expect(screen.getByText('Choose a lunch for everyone')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('crew-finish-confirm'));
@@ -188,6 +195,7 @@ describe('finishing crew workdays', () => {
     expect(payload).toMatchObject({
       action_type: 'clock_out',
       employee_ids: [30, 40],
+      travel_minutes: 45,
       finish_workday: {
         employees: [
           { employee_id: 30, lunch: 'paid' },
@@ -205,10 +213,37 @@ describe('finishing crew workdays', () => {
     await renderScreen();
     await fireEvent.press(screen.getByTestId('crew-30'));
     await fireEvent.press(screen.getByTestId('crew-clock-out'));
+    await fireEvent.press(screen.getByTestId('travel-0'));
 
     await waitFor(() => expect(mockPunch).toHaveBeenCalled());
     const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
     expect(payload!.finish_workday).toBeUndefined();
+    expect(payload!.travel_minutes).toBe(0);
+  });
+
+  it('cancelling the travel question records nothing', async () => {
+    mockUser = makeUser('leadhand');
+    await renderScreen();
+    await fireEvent.press(screen.getByTestId('crew-30'));
+    await fireEvent.press(screen.getByTestId('crew-clock-out'));
+    await fireEvent.press(screen.getByTestId('travel-cancel'));
+
+    expect(screen.queryByTestId('travel-question')).toBeNull();
+    expect(mockPunch).not.toHaveBeenCalled();
+  });
+
+  it('group clock-ins never ask about travel', async () => {
+    mockUser = makeUser('leadhand');
+    mockPunch.mockImplementation(async ([payload]: PunchPayload[]) => [
+      { kind: 'queued', payload, reason: 'offline' },
+    ]);
+    await renderScreen();
+    await fireEvent.press(screen.getByTestId('crew-30'));
+    await fireEvent.press(screen.getByTestId('crew-clock-in'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalled());
+    expect(screen.queryByTestId('travel-question')).toBeNull();
+    expect((mockPunch.mock.calls[0] as [PunchPayload[]])[0][0]!.travel_minutes).toBeUndefined();
   });
 
   it('Managers finish online-only with per-employee lunches', async () => {
@@ -217,11 +252,13 @@ describe('finishing crew workdays', () => {
     await renderScreen();
     await fireEvent.press(screen.getByTestId('crew-30'));
     await fireEvent.press(screen.getByTestId('crew-finish-workday'));
+    await fireEvent.press(screen.getByTestId('travel-90'));
     await fireEvent.press(screen.getByTestId('lunch-30-unpaid'));
     await fireEvent.press(screen.getByTestId('crew-finish-confirm'));
 
     await waitFor(() => expect(mockSubmit).toHaveBeenCalled());
     expect(mockSubmit.mock.calls[0]![0]).toMatchObject({
+      travel_minutes: 90,
       finish_workday: { employees: [{ employee_id: 30, lunch: 'unpaid' }] },
     });
     expect(mockPunch).not.toHaveBeenCalled();
