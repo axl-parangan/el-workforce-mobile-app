@@ -1,6 +1,7 @@
 /**
- * Payroll, Invoicing and Reports: placeholders never show invented figures,
- * and Reports shows only counts returned by existing endpoints.
+ * Invoicing and Reports: placeholders never show invented figures, and Reports
+ * shows only counts returned by existing endpoints. (Payroll is a real screen
+ * since the payroll MVP: see features/payroll.)
  */
 import { render, screen, waitFor } from '@testing-library/react-native';
 
@@ -9,7 +10,6 @@ import { makeUser } from '@/test-utils/fixtures';
 import { renderWithQuery } from '@/test-utils/render';
 
 import { InvoicingScreen } from './invoicing/screens/invoicing-screen';
-import { PayrollScreen } from './payroll/screens/payroll-screen';
 import { ReportsScreen } from './reports/screens/reports-screen';
 
 let mockUser: CurrentUser;
@@ -29,18 +29,6 @@ jest.mock('@/features/jobs/api', () => ({
 function allText() {
   return screen.toJSON() ? JSON.stringify(screen.toJSON()) : '';
 }
-
-it('Payroll shows its structure without any pay figures', async () => {
-  await render(<PayrollScreen />);
-
-  expect(screen.getByText('Current period')).toBeTruthy();
-  expect(screen.getByText('Not yet available')).toBeTruthy();
-  expect(screen.getByLabelText('Gross: not available')).toBeTruthy();
-  expect(screen.getByLabelText('Net: not available')).toBeTruthy();
-  expect(screen.getByText('No pay periods yet')).toBeTruthy();
-  expect(allText()).not.toMatch(/\$\d|\d+\.\d h|Paid [A-Z][a-z]{2} \d/);
-  expect(screen.queryByRole('button')).toBeNull(); // nothing pretends to work
-});
 
 it('Invoicing is clearly not available and invents nothing', async () => {
   await render(<InvoicingScreen />);

@@ -43,8 +43,8 @@ describe('internal identifiers are unchanged', () => {
 
   it('keeps the capability-driven dashboard for each role, unchanged', () => {
     const keys = (role: 'worker' | 'leadhand') => dashboardItems(makeUser(role)).map((i) => i.key);
-    expect(keys('worker')).toEqual(['time', 'jobs', 'payroll', 'account']);
-    expect(keys('leadhand')).toEqual(['time', 'jobs', 'payroll', 'team', 'attendance', 'account']);
+    expect(keys('worker')).toEqual(['time', 'jobs', 'account']);
+    expect(keys('leadhand')).toEqual(['time', 'jobs', 'team', 'attendance', 'account']);
   });
 });
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.db.models import Count, Sum
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.request import Request
@@ -13,9 +14,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.authorization import Capability
-from apps.payroll.models import PayrollRun, PayrollRunStatus
+from apps.payroll.models import PayrollRun, PayrollRunEvent, PayrollRunStatus
+from apps.payroll.selectors.export import run_csv
 from apps.payroll.selectors.runs import preview_period, run_summary
 from apps.payroll.services import runs as services
+from common.csv_safety import BOM
 from common.pagination import StandardPagination
 from common.pay_periods import PayPeriod, period_for
 from common.permissions import requires
@@ -42,7 +45,15 @@ def _run_queryset():
 
 def _detail(run: PayrollRun, status_code=status.HTTP_200_OK) -> Response:
     run = _run_queryset().get(pk=run.pk)
-    return Response({**s.run_data(run), **s.summary_data(run_summary(run))}, status=status_code)
+    events = PayrollRunEvent.objects.filter(run=run).select_related("user__employee")
+    return Response(
+        {
+            **s.run_data(run),
+            **s.summary_data(run_summary(run)),
+            "events": [s.event_data(event) for event in events],  # newest first
+        },
+        status=status_code,
+    )
 
 
 class PeriodListView(APIView):
@@ -147,3 +158,34 @@ class MarkPaidView(_RunActionView):
 
 class CancelView(_RunActionView):
     action = "cancel"
+
+
+class ReopenView(APIView):
+    """Approved -> draft, with ``{"reason": "..."}`` (required)."""
+
+    permission_classes = (CanManagePayroll,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        run = get_object_or_404(PayrollRun, pk=pk)
+        reason = _validated(s.ReopenSerializer, request.data)["reason"]
+        return _detail(services.reopen(run, request.user, reason))
+
+
+class ExportView(APIView):
+    """``?kind=summary|detail`` (default summary): the run as a CSV download.
+
+    UTF-8 with a byte-order mark, formula-injection protection. Drafts are named
+    ``…_DRAFT.csv`` and start with a row saying the figures are not final.
+    """
+
+    permission_classes = (CanManagePayroll,)
+
+    def get(self, request: Request, pk: int) -> HttpResponse:
+        run = get_object_or_404(PayrollRun, pk=pk)
+        kind = _validated(s.ExportSerializer, request.query_params)["kind"]
+        filename, text = run_csv(run, kind)
+        response = HttpResponse(
+            (BOM + text).encode("utf-8"), content_type="text/csv; charset=utf-8"
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response

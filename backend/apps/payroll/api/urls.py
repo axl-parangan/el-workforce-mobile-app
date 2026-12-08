@@ -13,4 +13,6 @@ urlpatterns = [
     path("runs/<int:pk>/approve/", views.ApproveView.as_view(), name="run-approve"),
     path("runs/<int:pk>/mark-paid/", views.MarkPaidView.as_view(), name="run-mark-paid"),
     path("runs/<int:pk>/cancel/", views.CancelView.as_view(), name="run-cancel"),
+    path("runs/<int:pk>/reopen/", views.ReopenView.as_view(), name="run-reopen"),
+    path("runs/<int:pk>/export/", views.ExportView.as_view(), name="run-export"),
 ]

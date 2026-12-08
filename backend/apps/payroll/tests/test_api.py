@@ -143,6 +143,8 @@ def endpoints(run_id):
         ("post", url("run-approve", pk=run_id), {}),
         ("post", url("run-mark-paid", pk=run_id), {}),
         ("post", url("run-cancel", pk=run_id), {}),
+        ("post", url("run-reopen", pk=run_id), {"reason": "x"}),
+        ("get", f"{url('run-export', pk=run_id)}?kind=detail", None),
     ]
 
 
@@ -178,8 +180,11 @@ def test_managers_and_admins_use_every_endpoint(client_for, users, worked, role)
     assert api.post(url("run-regenerate", pk=run_id)).status_code == 200
     assert api.post(url("run-approve", pk=run_id)).json()["status"] == "approved"
     assert api.post(url("run-mark-paid", pk=run_id)).json()["status"] == "paid"
+    assert api.get(url("run-export", pk=run_id), {"kind": "detail"}).status_code == 200
     second = api.post(url("runs"), {"period_start": str(PERIOD.next().start)}, format="json")
-    assert api.post(url("run-cancel", pk=second.json()["id"])).json()["status"] == "cancelled"
+    second_id = second.json()["id"]
+    assert api.post(url("run-approve", pk=second_id)).status_code == 409  # not ended
+    assert api.post(url("run-cancel", pk=second_id)).json()["status"] == "cancelled"
 
 
 def test_auth_me_lists_payroll_manage_only_for_managers_and_admins(client_for, users):

@@ -9,10 +9,6 @@ export default function WorkerLayout() {
       <Stack.Screen name="index" options={{ headerShown: false, title: 'Home' }} />
       <Stack.Screen name="time" options={screen('Time Log', 'Track shifts and hours on site.')} />
       <Stack.Screen
-        name="payroll"
-        options={screen('Payroll', 'Pay periods, gross and net at a glance.')}
-      />
-      <Stack.Screen
         name="account"
         options={screen('My Account', 'Profile, sync status and sign-out.')}
       />

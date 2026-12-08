@@ -107,6 +107,18 @@ rate-history table.
   clock-in first. Travel stays on its own session. A day's lines add up
   exactly to its payable seconds. A session picked up later for an
   already-paid day takes only what the day's deduction still lacks.
+- **Reopen and history (CP-4a, approved 2026-12-09).**
+  - An approved run that is not yet paid can be reopened to draft, with a
+    required reason. This clears the approval and keeps the lines.
+  - Every run action appends one `PayrollRunEvent`, in the same transaction:
+    the action, the user, the time, the reason, and the line count and
+    totals right after the action.
+  - Events can never be edited or deleted (model, QuerySet and database
+    checks).
+- **Export (CP-4b).** CSV summary and detail per run, UTF-8 with a BOM and
+  formula-injection protection. Their totals equal the run summary.
+  `payroll_preview` writes the same CSV from a read-only preview, for dry
+  runs ([payroll.md](../api/payroll.md)).
 - **Rates** are snapshotted when lines are generated. Editing
   `Employee.hourly_rate` changes a draft only when it is regenerated, and
   never changes approved or paid lines.

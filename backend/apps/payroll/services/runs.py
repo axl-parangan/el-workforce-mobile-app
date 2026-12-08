@@ -1,8 +1,10 @@
-"""Payroll runs: create, regenerate, approve, mark paid, cancel (ADR 005, R8 and R9).
+"""Payroll runs: create, regenerate, approve, reopen, mark paid, cancel (ADR 005).
 
 Lifecycle: draft -> approved -> paid. Only a draft can be regenerated or
-cancelled. Approved and paid runs and their lines are read-only (also guarded
-by the models).
+cancelled. An approved (not yet paid) run can be reopened to draft with a
+reason. Approved and paid runs and their lines are read-only (also guarded by
+the models). Every action appends one ``PayrollRunEvent`` in the same
+transaction (CP-4a).
 
 Concurrency: every operation runs in one transaction that first takes the
 exclusive payroll lock (``apps.payroll.locks``), so runs are created, rebuilt
@@ -25,14 +27,22 @@ The acting ``user`` is recorded where the model has a field for it
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Count, Sum
 from django.utils import timezone
 from rest_framework import status
 
 from apps.accounts.models import User
 from apps.payroll.locks import lock_payroll
-from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
+from apps.payroll.models import (
+    PayrollLine,
+    PayrollRun,
+    PayrollRunAction,
+    PayrollRunEvent,
+    PayrollRunStatus,
+)
 from apps.payroll.selectors.runs import calculate_period, stored_comparable
 from common.exceptions import ApplicationError
 from common.pay_periods import PayPeriod
@@ -73,6 +83,24 @@ def approvable_from(period_end) -> datetime:
 
 def _lock_payroll() -> None:
     lock_payroll()
+
+
+def _record(run: PayrollRun, action: str, user: User, reason: str = "") -> PayrollRunEvent:
+    """Append the run's history row, with its totals right after the action."""
+    totals = PayrollLine.objects.filter(payroll_run=run).aggregate(
+        line_count=Count("pk"), hours=Sum("hours_paid"), final=Sum("final_amount")
+    )
+    return PayrollRunEvent.objects.create(
+        run=run,
+        action=action,
+        user=user,
+        reason=reason,
+        summary_totals={
+            "line_count": totals["line_count"],
+            "payable_hours": str((totals["hours"] or Decimal(0)).quantize(Decimal("0.0001"))),
+            "final_amount": str((totals["final"] or Decimal(0)).quantize(Decimal("0.01"))),
+        },
+    )
 
 
 def _locked_run(run: PayrollRun, *, expected: str, code: str) -> PayrollRun:
@@ -129,6 +157,7 @@ def create_draft(period: PayPeriod, user: User) -> PayrollRun:
             period_start=period.start, period_end=period.end, created_by=user
         )
         _build_lines(run)
+        _record(run, PayrollRunAction.CREATED, user)
     return run
 
 
@@ -139,6 +168,7 @@ def regenerate(run: PayrollRun, user: User) -> PayrollRun:
         run = _locked_run(run, expected=PayrollRunStatus.DRAFT, code="payroll_run_not_draft")
         PayrollLine.objects.filter(payroll_run=run).delete()
         _build_lines(run)
+        _record(run, PayrollRunAction.REGENERATED, user)
     return run
 
 
@@ -186,6 +216,32 @@ def approve(run: PayrollRun, user: User) -> PayrollRun:
         run.approved_by = user
         run.approved_at = timezone.now()
         run.save(update_fields=["status", "approved_by", "approved_at"])
+        _record(run, PayrollRunAction.APPROVED, user)
+    return run
+
+
+def reopen(run: PayrollRun, user: User, reason: str) -> PayrollRun:
+    """Approved (not yet paid) -> draft, with a required reason (CP-4a).
+
+    Clears the approval. The run can then be regenerated and approved again,
+    and its sessions can be reviewed again; approval re-applies the period-end
+    and stale-draft checks.
+    """
+    reason = (reason or "").strip()
+    if not reason:
+        raise ApplicationError(
+            "A reason is required to reopen a payroll run.",
+            code="validation_error",
+            details={"reason": ["A reason is required."]},
+        )
+    with transaction.atomic():
+        _lock_payroll()
+        run = _locked_run(run, expected=PayrollRunStatus.APPROVED, code="payroll_run_not_approved")
+        run.status = PayrollRunStatus.DRAFT
+        run.approved_by = None
+        run.approved_at = None
+        run.save(update_fields=["status", "approved_by", "approved_at"])
+        _record(run, PayrollRunAction.REOPENED, user, reason)
     return run
 
 
@@ -197,6 +253,7 @@ def mark_paid(run: PayrollRun, user: User) -> PayrollRun:
         run.status = PayrollRunStatus.PAID
         run.paid_at = timezone.now()
         run.save(update_fields=["status", "paid_at"])
+        _record(run, PayrollRunAction.PAID, user)
     return run
 
 
@@ -208,4 +265,5 @@ def cancel(run: PayrollRun, user: User) -> PayrollRun:
         PayrollLine.objects.filter(payroll_run=run).delete()
         run.status = PayrollRunStatus.CANCELLED
         run.save(update_fields=["status"])
+        _record(run, PayrollRunAction.CANCELLED, user)
     return run

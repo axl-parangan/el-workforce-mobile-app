@@ -19,18 +19,11 @@ const keys = (user: CurrentUser | null) => dashboardItems(user).map((item) => it
 
 describe('dashboardItems (from server capabilities only)', () => {
   it('gives Employees their own sections and nothing company-wide', () => {
-    expect(keys(makeUser('worker'))).toEqual(['time', 'jobs', 'payroll', 'account']);
+    expect(keys(makeUser('worker'))).toEqual(['time', 'jobs', 'account']);
   });
 
   it('gives LeadHands Team and Attendance, but no company-wide reports or invoicing', () => {
-    expect(keys(makeUser('leadhand'))).toEqual([
-      'time',
-      'jobs',
-      'payroll',
-      'team',
-      'attendance',
-      'account',
-    ]);
+    expect(keys(makeUser('leadhand'))).toEqual(['time', 'jobs', 'team', 'attendance', 'account']);
   });
 
   it.each(['manager', 'admin'] as const)('gives %s the full operational dashboard', (role) => {
@@ -66,7 +59,20 @@ describe('dashboardItems (from server capabilities only)', () => {
     const soon = dashboardItems(makeUser('manager'))
       .filter((item) => item.comingSoon)
       .map((item) => item.key);
-    expect(soon).toEqual(['payroll', 'invoicing']);
+    expect(soon).toEqual(['invoicing']);
+  });
+
+  it('shows Payroll only with payroll.manage', () => {
+    expect(keys(makeUser('worker'))).not.toContain('payroll');
+    expect(keys(makeUser('leadhand'))).not.toContain('payroll');
+    expect(keys(makeUser('manager'))).toContain('payroll');
+    expect(keys(makeUser('leadhand', { capabilities: ['payroll.manage'] }))).toEqual([
+      'payroll',
+      'account',
+    ]);
+    expect(keys(makeUser('manager', { capabilities: ['attendance.view_own'] }))).not.toContain(
+      'payroll',
+    );
   });
 });
 
@@ -82,7 +88,8 @@ describe('DashboardScreen', () => {
     expect(screen.getByText('Team')).toBeTruthy();
     expect(screen.queryByText('Reports')).toBeNull();
     expect(screen.queryByText('Invoicing')).toBeNull();
-    expect(screen.getByLabelText('Payroll, coming soon')).toBeTruthy();
+    expect(screen.queryByText('Payroll')).toBeNull(); // no payroll.manage
+    expect(screen.queryByLabelText('Payroll, coming soon')).toBeNull();
 
     await fireEvent.press(screen.getByTestId('menu-time'));
     expect(mockPush).toHaveBeenLastCalledWith('/leadhand/time');

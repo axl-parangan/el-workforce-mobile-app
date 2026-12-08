@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 
 
 class PayrollRunStatus(models.TextChoices):
@@ -21,9 +22,10 @@ class PayrollLockedError(ValueError):
 class PayrollRun(models.Model):
     """Payroll for one pay period (ADR 005).
 
-    Lifecycle: draft -> approved -> paid; only a draft can be cancelled.
-    Approved and paid runs are never recalculated in place, and the model
-    refuses to save or delete them except for the approved -> paid step.
+    Lifecycle: draft -> approved -> paid; only a draft can be cancelled, and an
+    approved run can be reopened to draft (with a reason). Approved and paid
+    runs are never recalculated in place, and the model refuses to save or
+    delete them except for the approved -> paid and approved -> draft steps.
     """
 
     period_start = models.DateField()
@@ -85,12 +87,23 @@ class PayrollRun(models.Model):
                 type(self).objects.filter(pk=self.pk).values("status", *self._FROZEN_FIELDS).first()
             )
             if stored is not None and stored["status"] in LOCKED_STATUSES:
+                approved = stored["status"] == PayrollRunStatus.APPROVED
                 marking_paid = (
-                    stored["status"] == PayrollRunStatus.APPROVED
+                    approved
                     and self.status == PayrollRunStatus.PAID
                     and all(getattr(self, f) == stored[f] for f in self._FROZEN_FIELDS)
                 )
-                if not marking_paid:
+                reopening = (
+                    approved
+                    and self.status == PayrollRunStatus.DRAFT
+                    and self.approved_by_id is None
+                    and self.approved_at is None
+                    and all(
+                        getattr(self, f) == stored[f]
+                        for f in ("period_start", "period_end", "created_by_id")
+                    )
+                )
+                if not (marking_paid or reopening):
                     raise PayrollLockedError(
                         f"Payroll run {self.pk} is {stored['status']} and cannot be changed."
                     )
@@ -197,3 +210,66 @@ class PayrollLine(models.Model):
             .values_list("status", flat=True)
             .first()
         )
+
+
+class PayrollRunAction(models.TextChoices):
+    CREATED = "created", "Created"
+    REGENERATED = "regenerated", "Regenerated"
+    APPROVED = "approved", "Approved"
+    REOPENED = "reopened", "Reopened"
+    PAID = "paid", "Marked paid"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+class PayrollRunEventQuerySet(models.QuerySet):
+    """Run history is append-only: bulk updates and deletes are refused."""
+
+    def update(self, **kwargs):
+        raise ValueError("Payroll run events are append-only and cannot be modified.")
+
+    def delete(self):
+        raise ValueError("Payroll run events are append-only and cannot be deleted.")
+
+
+class PayrollRunEvent(models.Model):
+    """Append-only history of a payroll run (CP-4a). One row per run action.
+
+    ``summary_totals`` records the run right after the action:
+    ``{"line_count": int, "payable_hours": "0.0000", "final_amount": "0.00"}``.
+    A reason is required to reopen an approved run.
+    """
+
+    run = models.ForeignKey(PayrollRun, on_delete=models.PROTECT, related_name="events")
+    action = models.CharField(max_length=16, choices=PayrollRunAction.choices)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="payroll_run_events"
+    )
+    at = models.DateTimeField(default=timezone.now)
+    reason = models.TextField(blank=True, default="")
+    summary_totals = models.JSONField(default=dict)
+
+    objects = PayrollRunEventQuerySet.as_manager()
+
+    class Meta:
+        ordering = ("-at", "-id")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(action__in=PayrollRunAction.values),
+                name="payroll_run_event_action_valid",
+            ),
+            models.CheckConstraint(
+                condition=~Q(action=PayrollRunAction.REOPENED) | ~Q(reason__regex=r"^\s*$"),
+                name="payroll_run_event_reopen_needs_reason",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_action_display()} by {self.user} ({self.run})"
+
+    def save(self, *args, **kwargs) -> None:
+        if self.pk is not None:
+            raise ValueError("Payroll run events are append-only and cannot be modified.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Payroll run events are append-only and cannot be deleted.")

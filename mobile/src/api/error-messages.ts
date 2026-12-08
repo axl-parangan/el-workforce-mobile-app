@@ -26,6 +26,11 @@ const CODE_MESSAGES: Record<string, string> = {
   end_date_in_future: 'The end date cannot be in the future.',
   client_forbidden: 'You are not allowed to manage clients.',
   client_manager_name_taken: 'This client already has a Client Manager with this name.',
+  session_in_locked_payroll:
+    'This session is in an approved or paid payroll run, so its review can no longer change.',
+  payroll_run_exists: 'A payroll run already exists for this period.',
+  payroll_run_stale: 'Attendance changed since this draft was made. Regenerate it and check again.',
+  payroll_period_not_ended: 'This pay period has not ended yet, so it cannot be approved.',
 };
 
 export function messageForCode(code: string, fallback?: string): string {

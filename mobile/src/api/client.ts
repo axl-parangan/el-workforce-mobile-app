@@ -112,8 +112,21 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions & { schema?: z.ZodType<T> } = {},
 ): Promise<T | unknown> {
-  const { authenticated = true, schema } = options;
+  const { schema } = options;
+  const response = await authorizedResponse(path, options);
+  if (response.status === 204) return undefined;
 
+  const json: unknown = await response.json();
+  if (!schema) return json;
+
+  const parsed = schema.safeParse(json);
+  if (!parsed.success) throw new ResponseValidationError(path, parsed.error);
+  return parsed.data;
+}
+
+/** Sends the request with the bearer token (refreshing it once on 401); throws on non-2xx. */
+async function authorizedResponse(path: string, options: RequestOptions): Promise<Response> {
+  const { authenticated = true } = options;
   const tokens = authenticated ? await tokenStorage.get() : null;
   let response = await send(path, options, tokens?.access);
 
@@ -127,12 +140,21 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) throw await toApiError(response);
-  if (response.status === 204) return undefined;
+  return response;
+}
 
-  const json: unknown = await response.json();
-  if (!schema) return json;
-
-  const parsed = schema.safeParse(json);
-  if (!parsed.success) throw new ResponseValidationError(path, parsed.error);
-  return parsed.data;
+/**
+ * Downloads a text file (e.g. a CSV export) with the same authentication and
+ * error handling as ``apiRequest``. The byte-order mark, if any, is removed.
+ * ``filename`` comes from ``Content-Disposition`` when the server sends one.
+ */
+export async function apiDownloadText(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ text: string; filename: string | null }> {
+  const response = await authorizedResponse(path, options);
+  const text = (await response.text()).replace(/^\uFEFF/, '');
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return { text, filename: match ? match[1]! : null };
 }

@@ -12,6 +12,7 @@ const fs = require('node:fs') as {
 };
 
 const GROUPS = ['worker', 'leadhand', 'manager', 'admin'] as const;
+const PAYROLL_ROUTES = ['payroll/index.tsx', 'payroll/preview.tsx', 'payroll/runs/[id].tsx'];
 
 function routes(group: string): string[] {
   return fs
@@ -21,7 +22,7 @@ function routes(group: string): string[] {
     .sort();
 }
 
-it('gives Employees their dashboard, time, jobs (and job creation), history, payroll and account', () => {
+it('gives Employees their dashboard, time, jobs (and job creation), history and account', () => {
   expect(routes('worker')).toEqual([
     'account.tsx',
     'history/[id].tsx',
@@ -30,7 +31,6 @@ it('gives Employees their dashboard, time, jobs (and job creation), history, pay
     'jobs/[id]/index.tsx',
     'jobs/index.tsx',
     'jobs/new.tsx',
-    'payroll.tsx',
     'time.tsx',
   ]);
 });
@@ -48,7 +48,12 @@ it('gives LeadHands crew screens and Team, but not LeadHand designation, reports
       'team.tsx',
     ]),
   );
-  for (const route of ['jobs/[id]/lead-hand.tsx', 'reports.tsx', 'invoicing.tsx']) {
+  for (const route of [
+    'jobs/[id]/lead-hand.tsx',
+    'reports.tsx',
+    'invoicing.tsx',
+    ...PAYROLL_ROUTES,
+  ]) {
     expect(leadhand).not.toContain(route);
   }
 });
@@ -70,6 +75,7 @@ it.each(['manager', 'admin'])('gives %s every management screen', (group) => {
       'reports.tsx',
       'invoicing.tsx',
       ...CLIENT_ROUTES,
+      ...PAYROLL_ROUTES,
     ].sort(),
   );
 });
@@ -84,4 +90,18 @@ it.each(GROUPS)('only offers %s dashboard items that exist in its route group', 
     const path = item.path.replace(/^\//, '');
     expect([`${path}.tsx`, `${path}/index.tsx`].some((file) => files.includes(file))).toBe(true);
   }
+});
+
+it.each(['worker', 'leadhand'] as const)(
+  'gives %s no payroll screens and no payroll menu entry',
+  (group) => {
+    expect(routes(group).filter((route) => route.startsWith('payroll'))).toEqual([]);
+    expect(dashboardItems(makeUser(group)).map((i) => i.key)).not.toContain('payroll');
+  },
+);
+
+it.each(['manager', 'admin'] as const)('shows %s the payroll entry, as a real screen', (group) => {
+  const payroll = dashboardItems(makeUser(group)).find((i) => i.key === 'payroll');
+  expect(payroll).toMatchObject({ path: '/payroll' });
+  expect(payroll?.comingSoon).toBeUndefined();
 });

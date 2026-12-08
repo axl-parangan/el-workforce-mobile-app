@@ -138,8 +138,8 @@ from 0.6. Note screenshots of anything clipped, overlapping or hard to read.
 
 ### Employee (`demo.worker`)
 
-- [ ] Dashboard shows exactly: Time Log, Jobs, Payroll (Coming soon),
-  My Account. No Team, Attendance, Reports or Invoicing.
+- [ ] Dashboard shows exactly: Time Log, Jobs, My Account. No Payroll,
+  Team, Attendance, Reports or Invoicing.
 - [ ] **Time Log:** "Today" card; Your jobs; Recent entries with hours;
   This week total. When clocked in: "Clocked in", the job, "Since HH:MM ·
   H:MM:SS" counting every second, **Finish workday** (red) and **Clock out of
@@ -150,13 +150,11 @@ from 0.6. Note screenshots of anything clipped, overlapping or hard to read.
   sessions* and *On this phone* render.
 - [ ] **Jobs:** "Assigned to you" and, after creating one, "Created by you";
   **New job** shows only number, name, address and dates.
-- [ ] **Payroll:** "Current period" with dashes, "Not yet available",
-  "Coming soon", "No pay periods yet"; no amounts, dates or buttons.
 
 ### LeadHand (`demo.lead`)
 
-- [ ] Dashboard: Time Log, Jobs, Payroll (Coming soon), Team, Attendance,
-  My Account. No Reports or Invoicing.
+- [ ] Dashboard: Time Log, Jobs, Team, Attendance, My Account. No Payroll,
+  Reports or Invoicing.
 - [ ] **Jobs:** tabs All jobs / Assigned / I lead / History fit on one line
   (check the small screen); rows show *You lead*, *Assigned* or *Not
   assigned* badges and a chevron.
@@ -167,13 +165,13 @@ from 0.6. Note screenshots of anything clipped, overlapping or hard to read.
 - [ ] **Crew** screen (from Team or the job): checkbox rows, **Clock in
   selected**, **Clock out of this job**, **Finish workday**; the lunch panel
   rows (name, Paid, Unpaid) fit with a long name.
-- [ ] **Attendance:** tabs Needs review / All / Refused punches fit; a
-  session opens with its details.
+- [ ] **Attendance:** tabs Flagged / Pending / All / Refused fit on one line;
+  a session opens with its details.
 
 ### Manager (`demo.manager`)
 
-- [ ] Dashboard: Time Log, Jobs, Payroll and Invoicing (Coming soon),
-  Reports, Team, Attendance, My Account. Scroll to the footer.
+- [ ] Dashboard: Time Log, Jobs, Payroll, Invoicing (Coming soon),
+  Reports, Team, Clients, Attendance, My Account. Scroll to the footer.
 - [ ] **Team:** "On site now X of Y", search, directory rows with initials,
   role or "No app account", and dots. A very long name wraps cleanly.
 - [ ] **Reports:** four tiles (Clocked in now, Active jobs, Needs review,
@@ -303,3 +301,56 @@ Needs a second job: as the Manager, create one and assign the worker to it.
 - [ ] A user without an employee record sees "No employee record is linked".
 - [ ] Large text (font scale 1.3): Time Log, Crew and Jobs remain usable;
   buttons and badges are not clipped.
+
+## 10. Payroll (Manager and Admin)
+
+Use `demo.manager` (and repeat the key steps as `demo.admin`). Work on a copy
+of real data or the demo data; payroll actions are online only.
+
+- [ ] **Visibility:** Payroll appears on the Manager and Admin dashboards
+  only. Signed in as `demo.worker` or `demo.lead`, there is no Payroll entry,
+  and a deep link to `/<role>/payroll` does not open a payroll screen.
+- [ ] **Periods:** the current period is marked "Current period"; earlier
+  ones "Ended", later ones "Upcoming". Each shows its run status (Draft,
+  Approved, Paid, Cancelled) or "No run". **Earlier periods** / **Later
+  periods** move the window. Periods run Sunday to Saturday, two weeks.
+- [ ] **Preview** (tap an ended period without a run): the banner says
+  nothing is stored. Totals card (payable hours, final pay, worked, lunch
+  deducted, travel, gross, adjustments). Employees expand to **By job**
+  (job number · client) and **By day** (worked, lunch, travel → hours ·
+  amount, "Earlier period" and warning badges). Warnings and **Held back**
+  (reason labels, e.g. "Incomplete day · A session is still open") render.
+- [ ] **Create draft:** the confirmation shows the period and totals; Cancel
+  does nothing; Create opens the run. Creating a second draft for the same
+  period shows "A payroll run already exists…" and **Open the existing run**.
+- [ ] **Draft run:** status badge "Draft", "can be approved from <date>",
+  actions **Approve**, **Regenerate**, **Cancel draft**; each confirmation
+  shows the totals. History lists "Created by …".
+- [ ] **Approve before the period ends** (create a draft for the current
+  period): "This period can be approved from <Sunday 00:00>."
+- [ ] **Stale draft:** after creating a draft, reject one of its sessions in
+  Attendance (allowed: the run is a draft), then **Approve**: "Attendance
+  changed since this draft was made. Regenerate it and check again." with a
+  **Regenerate** button; after regenerating, Approve works.
+- [ ] **Approved run:** actions **Mark paid** and **Reopen**; no Held back
+  section. In Attendance, a session of this run shows the review form with
+  **Approve**/**Reject** disabled and "This session is in an approved
+  payroll run…".
+- [ ] **Reopen:** the Reopen button stays disabled until a reason is typed;
+  the confirmation shows the totals and reason; the run returns to Draft and
+  History shows "Reopened by … · Reason: …". The session can be reviewed
+  again.
+- [ ] **Mark paid:** no actions remain; History shows "Marked paid".
+- [ ] **Cancel draft:** the run shows "This run was cancelled and pays
+  nothing."; its period shows the run as cancelled; a new draft can be
+  created for it.
+- [ ] **Export:** **Export summary (CSV)** and **Export detail (CSV)** open
+  the share sheet with the CSV text (share it to email or a notes app and
+  check it). Draft exports start with "DRAFT: these figures are not final…";
+  the share title is `payroll_<start>_<end>_<kind>_DRAFT.csv` (or the
+  status). Totals match the screen.
+- [ ] **Offline:** turn on airplane mode on a run: "Payroll actions need an
+  internet connection." and every action and export button is disabled;
+  nothing is queued (History → On this phone shows no payroll items).
+- [ ] **Large text** (font scale 1.3): the run screen's totals, employee
+  rows and buttons stay readable and reachable.

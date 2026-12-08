@@ -44,8 +44,10 @@ font is not bundled.
 Each role group (`/worker`, `/leadhand`, `/manager`, `/admin`) is a native
 stack whose index is the dashboard. Sections are pushed with a slide
 transition. Every earlier route is kept; Time moved from the role root to
-`/<role>/time`. New sections: `payroll` (all roles), `team` (LeadHand,
-Manager, Admin), `reports` and `invoicing` (Manager, Admin).
+`/<role>/time`. New sections: `team` (LeadHand, Manager, Admin), `reports`
+and `invoicing` (Manager, Admin), and `payroll` (Manager and Admin, with
+`payroll.manage`; since 2026-12-09 a real stack of periods, preview and run
+screens; Employees and Crew Leaders have no payroll section).
 
 The dashboard menu (`features/dashboard/menu.ts`) chooses entries only from
 the capabilities in `/auth/me/`. It grants nothing: every screen and API
@@ -54,7 +56,8 @@ route in that role's group.
 
 ## Placeholders
 
-Payroll and Invoicing have no backend for their content. Their screens show
+Invoicing has no backend for its content (Payroll became a real screen on
+2026-12-09). Their screens show
 the intended structure labelled "Coming soon" / "Not yet available", with
 dashes instead of values and no buttons. Reports shows only counts returned
 by existing endpoints (open sessions, sessions needing review, refused

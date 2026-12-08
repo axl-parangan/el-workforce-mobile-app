@@ -3,6 +3,8 @@ from .payroll import (
     PayrollLine,
     PayrollLockedError,
     PayrollRun,
+    PayrollRunAction,
+    PayrollRunEvent,
     PayrollRunStatus,
 )
 
@@ -11,5 +13,7 @@ __all__ = [
     "PayrollLine",
     "PayrollLockedError",
     "PayrollRun",
+    "PayrollRunAction",
+    "PayrollRunEvent",
     "PayrollRunStatus",
 ]

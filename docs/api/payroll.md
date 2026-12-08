@@ -30,6 +30,8 @@ standard envelope ([README](README.md)).
 | POST | `runs/{id}/approve/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft`, `payroll_period_not_ended`, `payroll_run_stale` |
 | POST | `runs/{id}/mark-paid/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_approved` |
 | POST | `runs/{id}/cancel/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft` |
+| POST | `runs/{id}/reopen/` | `payroll.manage` | 200 | 400 (blank or missing `reason`), 401, 403, 404, 409 `payroll_run_not_approved` |
+| GET | `runs/{id}/export/?kind=summary\|detail` | `payroll.manage` | 200 (CSV) | 400 (bad `kind`), 401, 403, 404 |
 
 `OPTIONS` is answered on every path. Other methods are **405**.
 
@@ -64,7 +66,8 @@ standard envelope ([README](README.md)).
 
 ## Lifecycle
 
-`draft` → `approved` → `paid`; only a draft can be `cancelled`.
+`draft` → `approved` → `paid`; only a draft can be `cancelled`. An approved
+run that is **not yet paid** can be **reopened** to draft, with a reason.
 
 - **At most one non-cancelled run per period.**
 - **Regenerate** a draft to rebuild its lines from current attendance and
@@ -81,6 +84,12 @@ standard envelope ([README](README.md)).
   future adjustment workflow.
 - **Cancel** deletes a draft's lines, so their sessions can be paid by a new
   run.
+- **Reopen** (approved → draft) clears the approval and keeps the lines.
+  - The run can then be regenerated, and its sessions reviewed again.
+  - Approving again applies the period-end and stale checks again.
+  - A paid run can never be reopened.
+- **History.** Every action appends one event, which can never be edited or
+  deleted. The run detail lists them newest first.
 
 Staff session payloads show where each session stands:
 `payroll_status` = `unpaid`, `draft`, `approved` or `paid`, with no amounts
@@ -172,6 +181,13 @@ The run and its summary:
   - Each entry has `reasons` and `incomplete_reasons` (codes), plus
     `reason_labels` and `incomplete_labels` (text).
 
+- `events`: the run's history, newest first. Each event has `id`, `action`
+  (`created`, `regenerated`, `approved`, `reopened`, `paid` or `cancelled`),
+  `user` (`{id, name}`), `at`, `reason` (`""` except for `reopened`) and
+  `summary_totals`.
+  - `summary_totals` is the run right after the action:
+    `{"line_count": 1, "payable_hours": "8.2500", "final_amount": "206.25"}`.
+
 The time and money fields are `elapsed_seconds`, `lunch_deduction_seconds`,
 `travel_seconds`, `payable_seconds`, `hours_paid`, `gross_pay`,
 `adjustment_amount` and `final_amount`.
@@ -213,7 +229,7 @@ The time and money fields are `elapsed_seconds`, `lunch_deduction_seconds`,
 A warning entry looks like:
 `{"employee_id": 991, "employee_name": "Ana Crew", "work_date": "2026-11-24", "warnings": ["travel_over_3h"]}`.
 
-## Actions: `POST runs/{id}/regenerate/`, `approve/`, `mark-paid/`, `cancel/`
+## Actions: `POST runs/{id}/regenerate/`, `approve/`, `mark-paid/`, `cancel/`, `reopen/`
 
 No body. Each returns **200** with the run detail after the change.
 
@@ -223,6 +239,10 @@ No body. Each returns **200** with the run detail after the change.
 | `approve/` | draft | approved | `payroll_run_not_draft`; `payroll_period_not_ended` (`details`: `period_end`, `approvable_from`); `payroll_run_stale` (`details`: `added_session_ids`, `removed_session_ids`, `changed_session_ids`) |
 | `mark-paid/` | approved | paid | `payroll_run_not_approved` |
 | `cancel/` | draft | cancelled (lines deleted) | `payroll_run_not_draft` |
+| `reopen/` | approved | draft (approval cleared, lines kept) | `payroll_run_not_approved` (draft, paid or cancelled) |
+
+`reopen/` takes `{"reason": "Rate was wrong"}`. A missing or blank reason is
+**400** `validation_error`, with details on `reason`.
 
 Every 409 that comes from the run's status has `details: {"status": "<current status>"}`.
 Approval checks, in order: status, then the period's end, then staleness.
@@ -233,3 +253,63 @@ at a time. Session reviews take the same lock in shared mode. So a review and
 an approval never interleave:
 - either the review commits first, and the approval sees it as stale;
 - or the approval commits first, and the review is refused.
+
+## `GET runs/{id}/export/?kind=summary|detail`
+
+The run as a CSV download.
+
+- **Response:** `Content-Type: text/csv; charset=utf-8`, with
+  `Content-Disposition: attachment; filename="payroll_<period_start>_<period_end>_<kind>_<status>.csv"`.
+  - The status part is `DRAFT` for drafts; otherwise `approved`, `paid` or
+    `cancelled`.
+  - `kind` defaults to `summary`; anything else is a 400.
+- **Format:**
+  - UTF-8 with a byte-order mark, so Excel reads accents.
+  - **Formula-injection protection:** a text cell starting with `=`, `+`, `-`,
+    `@`, a tab or a carriage return gets a leading apostrophe. Numbers,
+    including negative amounts, are written as numbers.
+  - Hours have 4 decimals and money 2.
+- **Drafts and cancelled runs** start with a one-cell row saying the figures
+  are not final (`DRAFT: …` or `CANCELLED: …`).
+- **`summary`** columns:
+  - `period_start`, `period_end`, `run_status`;
+  - `employee_number`, `employee_name`, `job_number`, `client`, `days_worked`;
+  - `elapsed_hours`, `lunch_deducted_hours`, `travel_hours`, `payable_hours`;
+  - `hourly_rate`, `gross`, `adjustment`, `final`.
+
+  The rows are:
+  - one row per employee per job;
+  - then each employee's total (`job_number` = `ALL JOBS`);
+  - then a grand total (`employee_name` = `ALL EMPLOYEES`, `days_worked` =
+    employee-days).
+
+  `hourly_rate` is empty when a row covers several rates.
+- **`detail`** columns, one row per line:
+  - `work_date`, `is_prior_period` (`true`/`false`);
+  - `employee_number`, `employee_name`, `job_number`, `client`;
+  - `clock_in`, `clock_out` (America/Toronto, ISO 8601);
+  - the same hours and money columns as the summary;
+  - `review_status`;
+  - `warnings` (codes separated by `;`, for the line's employee-day).
+- **Totals match the run summary exactly.**
+  - `payable_hours` is the sum of the lines' `hours_paid`, and money is the
+    sum of the lines' amounts.
+  - `elapsed_hours`, `lunch_deducted_hours` and `travel_hours` are each row's
+    seconds ÷ 3600, rounded half-up to 4 decimals. They are informational, so
+    the rows may not add up to the total row in the last decimal.
+
+## Dry runs: `python manage.py payroll_preview`
+
+```bash
+python manage.py payroll_preview --period-start 2026-11-22                       # summary to stdout
+python manage.py payroll_preview --period-start 2026-11-22 --kind detail --output /tmp/p.csv
+```
+
+- **Output:** the same CSV as the export, built from the preview (what a new
+  run for the period would hold now).
+  - The first row is `PREVIEW: …` and `run_status` is `preview`.
+  - With `--output`, the file is UTF-8 with a byte-order mark; an existing
+    file is kept unless `--overwrite` is given.
+- **Read-only:** it runs in a PostgreSQL `READ ONLY` transaction that is
+  always rolled back, stores nothing and takes no locks.
+- It is meant for dry runs on a copy of real data.

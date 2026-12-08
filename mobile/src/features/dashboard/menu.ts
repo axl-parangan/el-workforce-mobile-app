@@ -33,14 +33,13 @@ const ITEMS: (DashboardItem & { visible: (user: CurrentUser) => boolean })[] = [
     visible: (u) => can(u, Capability.jobsViewAssigned, Capability.jobsViewAny),
   },
   {
-    // Pay is personal; there is no payroll capability yet, so everyone with
-    // their own attendance sees the placeholder.
+    // Payroll runs (Managers and Admins, payroll.manage). Employees have no
+    // pay view yet; the entry is hidden from anyone without the capability.
     key: 'payroll',
     label: 'Payroll',
     icon: 'dollar',
     path: '/payroll',
-    comingSoon: true,
-    visible: (u) => can(u, Capability.attendanceViewOwn),
+    visible: (u) => can(u, Capability.payrollManage),
   },
   {
     // Invoicing and reports are company-wide: shown with company-wide attendance access.

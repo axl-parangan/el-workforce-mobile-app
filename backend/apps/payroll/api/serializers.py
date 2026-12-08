@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.payroll.models import PayrollRun
+from apps.payroll.models import PayrollRun, PayrollRunEvent
 from apps.payroll.services.runs import approvable_from
 from common.pay_periods import PayPeriod, period_for
 
@@ -33,6 +33,15 @@ class PeriodStartSerializer(serializers.Serializer):
                 f"2026-11-22; the period containing {value} starts on {period.start}."
             )
         return period
+
+
+class ReopenSerializer(serializers.Serializer):
+    # Blank is checked by the service (400 with details on ``reason``).
+    reason = serializers.CharField(allow_blank=True, trim_whitespace=True, max_length=2000)
+
+
+class ExportSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=("summary", "detail"), default="summary")
 
 
 class AroundSerializer(serializers.Serializer):
@@ -90,3 +99,14 @@ def summary_data(summary: dict) -> dict:
     """A preview or run summary, encoded. ``excluded`` is passed through only if present."""
     data = {key: value for key, value in summary.items() if key not in ("run_id", "status")}
     return _encode(data)
+
+
+def event_data(event: PayrollRunEvent) -> dict:
+    return {
+        "id": event.pk,
+        "action": event.action,
+        "user": person(event.user),
+        "at": _encode(event.at),
+        "reason": event.reason,
+        "summary_totals": event.summary_totals,
+    }

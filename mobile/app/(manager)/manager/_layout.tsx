@@ -17,10 +17,7 @@ export default function ManagerLayout() {
         name="invoicing"
         options={screen('Invoicing', 'Invoices sent and their status.')}
       />
-      <Stack.Screen
-        name="payroll"
-        options={screen('Payroll', 'Pay periods, gross and net at a glance.')}
-      />
+      <Stack.Screen name="payroll" options={{ headerShown: false }} />
       <Stack.Screen
         name="account"
         options={screen('My Account', 'Profile, sync status and sign-out.')}

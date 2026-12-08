@@ -1,0 +1,339 @@
+"""Payroll CSV export (CP-4b): a stored run, or a preview of a period. Read-only.
+
+Two kinds:
+
+- ``summary``: one row per employee per job, then one total row per employee
+  (``job_number`` = ``ALL JOBS``) and a grand total row (``employee_name`` =
+  ``ALL EMPLOYEES``).
+- ``detail``: one row per payroll line (session).
+
+Hours have 4 decimals and money 2, as in the API. ``payable_hours`` is the sum
+of the lines' ``hours_paid``, and money the sum of the lines' amounts, so the
+totals equal ``run_summary`` exactly. ``elapsed_hours``, ``lunch_deducted_hours``
+and ``travel_hours`` are each row's seconds / 3600 rounded half-up to 4
+decimals (informational). Drafts, previews and cancelled runs start with a row
+saying the figures are not final.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+
+from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
+from apps.payroll.selectors.runs import calculate_period
+from apps.payroll.services.calculations import workday_warnings
+from apps.timekeeping.models import WorkSession
+from apps.timekeeping.selectors.attendance import with_punch_times
+from common.csv_safety import csv_text
+from common.pay_periods import PayPeriod
+from common.timezones import to_company_time
+
+KINDS = ("summary", "detail")
+
+SUMMARY_COLUMNS = (
+    "period_start",
+    "period_end",
+    "run_status",
+    "employee_number",
+    "employee_name",
+    "job_number",
+    "client",
+    "days_worked",
+    "elapsed_hours",
+    "lunch_deducted_hours",
+    "travel_hours",
+    "payable_hours",
+    "hourly_rate",
+    "gross",
+    "adjustment",
+    "final",
+)
+DETAIL_COLUMNS = (
+    "work_date",
+    "is_prior_period",
+    "employee_number",
+    "employee_name",
+    "job_number",
+    "client",
+    "clock_in",
+    "clock_out",
+    "elapsed_hours",
+    "lunch_deducted_hours",
+    "travel_hours",
+    "payable_hours",
+    "hourly_rate",
+    "gross",
+    "adjustment",
+    "final",
+    "review_status",
+    "warnings",
+)
+
+NOT_FINAL = {
+    PayrollRunStatus.DRAFT: "DRAFT: these figures are not final until the run is approved.",
+    PayrollRunStatus.CANCELLED: "CANCELLED: this run was cancelled and pays nothing.",
+    "preview": "PREVIEW: nothing is stored; these figures are not final.",
+}
+
+_HOURS = Decimal("0.0001")
+_MONEY = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class ExportLine:
+    employee_id: int
+    employee_number: str
+    employee_name: str
+    job_number: str
+    client_name: str
+    work_date: date
+    is_prior_period: bool
+    clock_in: datetime | None
+    clock_out: datetime | None
+    elapsed_seconds: int
+    lunch_deduction_seconds: int
+    travel_seconds: int
+    hours_paid: Decimal
+    hourly_rate: Decimal
+    gross_pay: Decimal
+    adjustment_amount: Decimal
+    final_amount: Decimal
+    review_status: str
+
+
+def _hours(seconds: int) -> Decimal:
+    return (Decimal(seconds) / Decimal(3600)).quantize(_HOURS, ROUND_HALF_UP)
+
+
+def _money(value: Decimal) -> Decimal:
+    return value.quantize(_MONEY)
+
+
+def _session_facts(session_ids) -> dict[int, dict]:
+    """Clock times, review status and employee number of the given sessions (one query)."""
+    return {
+        row["pk"]: row
+        for row in with_punch_times(WorkSession.objects.filter(pk__in=list(session_ids))).values(
+            "pk",
+            "clock_in_at",
+            "clock_out_at",
+            "review_status",
+            "assignment__employee__employee_number",
+        )
+    }
+
+
+def run_lines(run: PayrollRun) -> list[ExportLine]:
+    """A stored run's lines (two queries)."""
+    lines = list(
+        PayrollLine.objects.filter(payroll_run=run).select_related(
+            "session__assignment__employee", "session__assignment__job__client"
+        )
+    )
+    facts = _session_facts(line.session_id for line in lines)
+    return [
+        ExportLine(
+            employee_id=line.session.assignment.employee_id,
+            employee_number=line.session.assignment.employee.employee_number or "",
+            employee_name=line.session.assignment.employee.name,
+            job_number=line.session.assignment.job.job_number,
+            client_name=(
+                line.session.assignment.job.client.name
+                if line.session.assignment.job.client_id
+                else ""
+            ),
+            work_date=line.work_date,
+            is_prior_period=line.is_prior_period,
+            clock_in=facts[line.session_id]["clock_in_at"],
+            clock_out=facts[line.session_id]["clock_out_at"],
+            elapsed_seconds=line.elapsed_seconds,
+            lunch_deduction_seconds=line.lunch_deduction_seconds,
+            travel_seconds=line.travel_seconds,
+            hours_paid=line.hours_paid,
+            hourly_rate=line.hourly_rate_applied,
+            gross_pay=line.gross_pay,
+            adjustment_amount=line.adjustment_amount,
+            final_amount=line.final_amount,
+            review_status=facts[line.session_id]["review_status"],
+        )
+        for line in lines
+    ]
+
+
+def preview_lines(period: PayPeriod) -> list[ExportLine]:
+    """What a new run for ``period`` would hold now (reads only)."""
+    plan = calculate_period(period)
+    facts = _session_facts(line.session_id for line in plan.lines)
+    return [
+        ExportLine(
+            employee_id=line.employee_id,
+            employee_number=facts[line.session_id]["assignment__employee__employee_number"] or "",
+            employee_name=line.employee_name,
+            job_number=line.job_number,
+            client_name=line.client_name,
+            work_date=line.work_date,
+            is_prior_period=line.is_prior_period,
+            clock_in=facts[line.session_id]["clock_in_at"],
+            clock_out=facts[line.session_id]["clock_out_at"],
+            elapsed_seconds=line.hours.elapsed_seconds,
+            lunch_deduction_seconds=line.hours.lunch_deduction_seconds,
+            travel_seconds=line.hours.travel_seconds,
+            hours_paid=line.hours.hours_paid,
+            hourly_rate=line.hourly_rate,
+            gross_pay=line.gross_pay,
+            adjustment_amount=Decimal("0.00"),
+            final_amount=line.gross_pay,
+            review_status=facts[line.session_id]["review_status"],
+        )
+        for line in plan.lines
+    ]
+
+
+def _ordered(lines: list[ExportLine]) -> list[ExportLine]:
+    return sorted(
+        lines,
+        key=lambda x: (
+            x.employee_name,
+            x.employee_id,
+            x.work_date,
+            x.clock_in.timestamp() if x.clock_in else 0.0,
+            x.job_number,
+        ),
+    )
+
+
+def _amounts(lines: list[ExportLine]) -> list[object]:
+    """elapsed, lunch, travel, payable hours, rate, gross, adjustment, final."""
+    rates = {x.hourly_rate for x in lines}
+    return [
+        _hours(sum(x.elapsed_seconds for x in lines)),
+        _hours(sum(x.lunch_deduction_seconds for x in lines)),
+        _hours(sum(x.travel_seconds for x in lines)),
+        sum((x.hours_paid for x in lines), Decimal(0)).quantize(_HOURS),
+        rates.pop().quantize(_HOURS) if len(rates) == 1 else "",
+        _money(sum((x.gross_pay for x in lines), Decimal(0))),
+        _money(sum((x.adjustment_amount for x in lines), Decimal(0))),
+        _money(sum((x.final_amount for x in lines), Decimal(0))),
+    ]
+
+
+def summary_rows(lines: list[ExportLine], *, period: PayPeriod, status: str) -> list[list]:
+    head = [period.start.isoformat(), period.end.isoformat(), status]
+    by_employee: dict[int, list[ExportLine]] = defaultdict(list)
+    for line in _ordered(lines):
+        by_employee[line.employee_id].append(line)
+    rows = []
+    for employee_lines in by_employee.values():
+        first = employee_lines[0]
+        by_job: dict[str, list[ExportLine]] = defaultdict(list)
+        for line in employee_lines:
+            by_job[line.job_number].append(line)
+        for job_number in sorted(by_job):
+            job_lines = by_job[job_number]
+            rows.append(
+                [
+                    *head,
+                    first.employee_number,
+                    first.employee_name,
+                    job_number,
+                    job_lines[0].client_name,
+                    len({x.work_date for x in job_lines}),
+                    *_amounts(job_lines),
+                ]
+            )
+        rows.append(
+            [
+                *head,
+                first.employee_number,
+                first.employee_name,
+                "ALL JOBS",
+                "",
+                len({x.work_date for x in employee_lines}),
+                *_amounts(employee_lines),
+            ]
+        )
+    rows.append(
+        [
+            *head,
+            "",
+            "ALL EMPLOYEES",
+            "ALL JOBS",
+            "",
+            len({(x.employee_id, x.work_date) for x in lines}),
+            *_amounts(lines),
+        ]
+    )
+    return rows
+
+
+def _iso(instant: datetime | None) -> str:
+    return to_company_time(instant).isoformat() if instant else ""
+
+
+def detail_rows(lines: list[ExportLine]) -> list[list]:
+    days: dict[tuple[int, date], list[ExportLine]] = defaultdict(list)
+    for line in lines:
+        days[(line.employee_id, line.work_date)].append(line)
+    warnings = {
+        key: workday_warnings(
+            travel_seconds=sum(x.travel_seconds for x in day),
+            payable_seconds=sum(
+                x.elapsed_seconds - x.lunch_deduction_seconds + x.travel_seconds for x in day
+            ),
+            session_elapsed_seconds=[x.elapsed_seconds for x in day],
+        )
+        for key, day in days.items()
+    }
+    return [
+        [
+            line.work_date.isoformat(),
+            "true" if line.is_prior_period else "false",
+            line.employee_number,
+            line.employee_name,
+            line.job_number,
+            line.client_name,
+            _iso(line.clock_in),
+            _iso(line.clock_out),
+            *_amounts([line]),
+            line.review_status,
+            ";".join(warnings[(line.employee_id, line.work_date)]),
+        ]
+        for line in _ordered(lines)
+    ]
+
+
+def render(lines: list[ExportLine], *, kind: str, period: PayPeriod, status: str) -> str:
+    """The CSV text (without the BOM): optional not-final row, header, rows."""
+    if kind not in KINDS:
+        raise ValueError(f"Unknown export kind: {kind!r}")
+    rows: list[list] = []
+    if status in NOT_FINAL:
+        rows.append([NOT_FINAL[status]])
+    if kind == "summary":
+        rows.append(list(SUMMARY_COLUMNS))
+        rows.extend(summary_rows(lines, period=period, status=status))
+    else:
+        rows.append(list(DETAIL_COLUMNS))
+        rows.extend(detail_rows(lines))
+    return csv_text(rows)
+
+
+def export_filename(run: PayrollRun, kind: str) -> str:
+    status = "DRAFT" if run.status == PayrollRunStatus.DRAFT else run.status
+    return f"payroll_{run.period_start}_{run.period_end}_{kind}_{status}.csv"
+
+
+def run_csv(run: PayrollRun, kind: str) -> tuple[str, str]:
+    """(file name, CSV text without the BOM) for a stored run."""
+    period = PayPeriod(run.period_start, run.period_end)
+    return export_filename(run, kind), render(
+        run_lines(run), kind=kind, period=period, status=run.status
+    )
+
+
+def preview_csv(period: PayPeriod, kind: str) -> str:
+    """CSV text (without the BOM) for a preview of ``period``. Stores nothing."""
+    return render(preview_lines(period), kind=kind, period=period, status="preview")
