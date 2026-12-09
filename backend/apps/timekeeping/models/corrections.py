@@ -1,9 +1,11 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
-from django.db.models.functions import Length, Trim
-from django.db.models.lookups import GreaterThanOrEqual
+from django.db.models.functions import Length, Mod, Trim
+from django.db.models.lookups import Exact, GreaterThanOrEqual
 from django.utils import timezone
+
+from .choices import MAX_TRAVEL_MINUTES, TRAVEL_STEP_MINUTES
 
 #: Minimum length of a correction reason, after trimming (ADR 013).
 MIN_CORRECTION_REASON_LENGTH = 10
@@ -54,6 +56,10 @@ class AttendanceCorrection(models.Model):
     original_time = models.DateTimeField(null=True, blank=True)
     requested_time = models.DateTimeField()
     reason = models.TextField()
+    # close_open_session only: travel to the site, as at a clock-out (0-480 in steps
+    # of 5; null = not answered, paid as 0). A closed-by-correction session has no
+    # clock-out punch, so this supplies its travel once approved.
+    travel_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -97,6 +103,19 @@ class AttendanceCorrection(models.Model):
                 condition=Q(kind=CorrectionKind.CLOSE_OPEN_SESSION, original_time__isnull=True)
                 | (~Q(kind=CorrectionKind.CLOSE_OPEN_SESSION) & Q(original_time__isnull=False)),
                 name="timekeeping_correction_original_matches_kind",
+            ),
+            models.CheckConstraint(
+                condition=Q(travel_minutes__isnull=True)
+                | Q(kind=CorrectionKind.CLOSE_OPEN_SESSION),
+                name="timekeeping_correction_travel_only_when_closing",
+            ),
+            models.CheckConstraint(
+                condition=Q(travel_minutes__isnull=True)
+                | Q(
+                    Q(travel_minutes__lte=MAX_TRAVEL_MINUTES),
+                    Exact(Mod("travel_minutes", TRAVEL_STEP_MINUTES), 0),
+                ),
+                name="timekeeping_correction_travel_in_range_and_steps",
             ),
             models.UniqueConstraint(
                 fields=("session",),

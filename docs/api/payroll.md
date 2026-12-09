@@ -47,7 +47,9 @@ standard envelope ([README](README.md)).
 - **Payable time** per line, in seconds:
   `payable = elapsed − lunch deduction + travel`.
   - An unpaid lunch deducts 30 minutes, once per employee-day.
-  - Travel is answered at each clock-out.
+  - Travel is answered at each clock-out. A session closed by an approved
+    `close_open_session` correction takes the travel given on that
+    correction instead ([ADR 013](../decisions/013-attendance-corrections.md)).
 - **`hours_paid`** is `payable_seconds / 3600` rounded to 4 decimals, so that
   a day's lines add up to the day's rounded hours.
 - **`gross_pay`** is `hours_paid × rate`, rounded half-up to cents per line.
@@ -295,7 +297,9 @@ The run as a CSV download.
   - `work_date`, `is_prior_period` (`true`/`false`);
   - `employee_number`, `employee_name`, `job_number`, `client`;
   - `clock_in`, `clock_out`: the **effective** times (America/Toronto,
-    ISO 8601), after any approved attendance correction;
+    ISO 8601), after any approved attendance correction. A session closed by
+    an approved `close_open_session` correction takes its `travel_hours` from
+    that correction;
   - `corrected` (`true`/`false`): whether an approved correction changed
     either time;
   - the same hours and money columns as the summary;

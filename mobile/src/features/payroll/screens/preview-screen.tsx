@@ -6,11 +6,11 @@ import { ApiError } from '@/api/errors';
 import { Banner, Body, Button, QueryState, Screen } from '@/components/ui';
 import { useRolePath } from '@/features/auth/capabilities';
 import { useNetworkStatus } from '@/hooks/use-network-status';
+import { confirmAction } from '@/lib/confirm';
 
 import { createRun } from '../api';
 import { PayrollGate } from '../components/payroll-gate';
 import { PayrollSummary } from '../components/payroll-summary';
-import { confirmAction } from '../components/run-actions';
 import { describePayrollError, periodLabel, totalsLine } from '../format';
 import { payrollKeys, usePreview } from '../hooks';
 

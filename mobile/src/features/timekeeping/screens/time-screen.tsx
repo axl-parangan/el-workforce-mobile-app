@@ -23,8 +23,10 @@ import { useAuth } from '@/features/auth/auth-provider';
 import { useRolePath } from '@/features/auth/capabilities';
 import { useAssignedJobs, useMyAssignments } from '@/features/jobs/hooks';
 import { JOB_STATUS_LABELS, type Assignment } from '@/features/jobs/schemas';
+import { useNetworkStatus } from '@/hooks/use-network-status';
 import { useNow } from '@/hooks/use-now';
 import {
+  formatDateTime,
   formatElapsed,
   formatHours,
   formatTime,
@@ -35,6 +37,7 @@ import {
 } from '@/lib/company-time';
 import { capturePunchLocation } from '@/lib/location';
 
+import type { AttendanceView } from '../attendance-state';
 import { SyncStatus } from '../components/sync-status';
 import { TravelDialog } from '../components/travel-question';
 import { clockInWarnings } from '../eligibility';
@@ -297,6 +300,8 @@ function TimeClock() {
         {busy ? <Body muted>{busy}</Body> : null}
       </Card>
 
+      {open ? <StuckSession open={open} /> : null}
+
       {notice ? (
         <Banner tone={notice.tone} testID="punch-notice">
           {notice.text}
@@ -370,6 +375,53 @@ function TimeClock() {
         onCancel={() => answerTravel(null)}
       />
     </Screen>
+  );
+}
+
+/** An open session from an earlier work date, or open for more than this, looks forgotten. */
+const STUCK_AFTER_MS = 16 * 3600 * 1000;
+
+export function looksStuck(since: string, now: number, today: string): boolean {
+  if (!since) return false;
+  return workDateFor(new Date(since)) < today || now - Date.parse(since) > STUCK_AFTER_MS;
+}
+
+/**
+ * A session that looks forgotten blocks the next clock-in. The employee can ask for
+ * it to be closed at the real time (a correction a Manager or Admin approves); online
+ * only. Not shown while the clock-in exists only on this phone (no session id yet).
+ */
+function StuckSession({ open }: { open: NonNullable<AttendanceView['open']> }) {
+  const router = useRouter();
+  const to = useRolePath();
+  const { isOnline } = useNetworkStatus();
+  const now = useNow(60_000);
+  if (!looksStuck(open.since, now, workDateFor(new Date(now)))) return null;
+  return (
+    <Card testID="stuck-session">
+      <Heading>Forgot to clock out?</Heading>
+      <Body>
+        You have been clocked in since {formatDateTime(open.since)}. If you finished earlier, ask
+        for the session to be closed at the real time. A Manager or Admin approves it, and then you
+        can clock in again.
+      </Body>
+      {open.sessionId === null ? (
+        <Body muted>This clock-in has not reached the server yet. Try again once it syncs.</Body>
+      ) : (
+        <Button
+          label="Request correction"
+          variant="secondary"
+          testID="stuck-request-correction"
+          disabled={isOnline === false}
+          onPress={() => router.push(to(`/history/correct?sessionId=${open.sessionId}`))}
+        />
+      )}
+      {isOnline === false ? (
+        <Body muted testID="corrections-offline">
+          Corrections need an internet connection.
+        </Body>
+      ) : null}
+    </Card>
   );
 }
 

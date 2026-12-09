@@ -15,6 +15,7 @@ jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: mock
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ id: '9' }),
+  useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock('@/features/timekeeping/api', () => ({
   reviewSession: (...args: unknown[]) => mockReview(...args),
@@ -86,4 +87,24 @@ it('keeps hiding the form from Crew Leaders, whatever the payroll status', async
 
   expect(screen.queryByTestId('approve')).toBeNull();
   expect(screen.getByText('Managers and Admins review attendance.')).toBeTruthy();
+});
+
+it('offers a direct correction on someone else’s session', async () => {
+  mockSession = staffSession();
+  await render(<StaffSessionScreen />);
+  expect(screen.getByTestId('direct-correction')).toBeEnabled();
+});
+
+it('hides the direct correction on your own session', async () => {
+  mockUser = makeUser('manager', { employee: { id: 555, name: 'Me' } });
+  mockSession = staffSession();
+  await render(<StaffSessionScreen />);
+  expect(screen.queryByTestId('direct-correction')).toBeNull();
+});
+
+it('disables the direct correction for a session in a locked payroll run', async () => {
+  mockSession = staffSession({ payroll_status: 'approved' });
+  await render(<StaffSessionScreen />);
+  expect(screen.getByTestId('direct-correction')).toBeDisabled();
+  expect(screen.getByTestId('correction-locked')).toBeTruthy();
 });

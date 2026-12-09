@@ -713,3 +713,21 @@ def test_concurrent_approve_reject_withdraw_exactly_one_wins(people, job):
     correction.refresh_from_db()
     assert correction.status == winners[0]
     assert correction.status != CorrectionStatus.PENDING
+
+
+def test_the_staff_list_names_the_employee_and_job(people, job):
+    worker = people["worker"]
+    session = work(worker, job, "08:00", "12:00")
+    request(worker, session, "clock_out", "13:00")
+
+    (row,) = api_for(people["manager"]).get(staff_url("corrections")).json()["results"]
+
+    assert row["session"] == {
+        "id": session.pk,
+        "employee": {"id": worker.pk, "name": "Wendy Worker"},
+        "job": {"id": job.pk, "job_number": "J-1", "name": job.name},
+        "work_date": "2026-11-24",
+        "session_status": "closed",
+    }
+    own = api_for(worker).get(url("corrections")).json()["results"][0]
+    assert "session" not in own  # the employee's own list has no staff block

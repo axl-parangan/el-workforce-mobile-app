@@ -344,13 +344,61 @@ of real data or the demo data; payroll actions are online only.
 - [ ] **Cancel draft:** the run shows "This run was cancelled and pays
   nothing."; its period shows the run as cancelled; a new draft can be
   created for it.
-- [ ] **Export:** **Export summary (CSV)** and **Export detail (CSV)** open
-  the share sheet with the CSV text (share it to email or a notes app and
-  check it). Draft exports start with "DRAFT: these figures are not final…";
-  the share title is `payroll_<start>_<end>_<kind>_DRAFT.csv` (or the
-  status). Totals match the screen.
+- [ ] **Export (file sharing):** this needs a **new development build**
+  (`expo-file-system` and `expo-sharing` were added; rebuild with
+  `npx expo run:android` or EAS before testing). **Export summary (CSV)** and
+  **Export detail (CSV)** open the share sheet with a real `.csv`
+  attachment named `payroll_<start>_<end>_<kind>_<status>.csv` (draft runs end
+  `_DRAFT.csv`). Share it to email or Drive, open it in a spreadsheet: accents
+  display correctly (the file starts with a byte-order mark), drafts start
+  with "DRAFT: these figures are not final…", totals match the screen.
+- [ ] **Export fallback:** on a device or build where sharing is not
+  available, the export shares the CSV as text instead (same title).
 - [ ] **Offline:** turn on airplane mode on a run: "Payroll actions need an
   internet connection." and every action and export button is disabled;
   nothing is queued (History → On this phone shows no payroll items).
 - [ ] **Large text** (font scale 1.3): the run screen's totals, employee
   rows and buttons stay readable and reachable.
+
+## 11. Corrections (employee, Manager and Admin)
+
+Corrections are online only and never queued. This section needs the
+development build from section 10. Use `demo.worker` for requests and
+`demo.manager` for decisions.
+
+- [ ] **Employee request:** History → a closed session → **Request
+  correction**. Kinds offered: Clock-out time and Clock-in time (an open
+  session offers Close the open session and Clock-in time). The original time
+  shows next to the input; the date is fixed for a clock-in, and the work
+  date or next day for a clock-out. Enter hour and minute (Toronto time); the
+  preview shows what will be recorded. A reason under 10 characters shows the
+  live count and is refused. **Send request**: the session shows "Waiting for
+  a decision", the day is not paid until decided.
+- [ ] **Withdraw:** **Withdraw request** asks for confirmation; Cancel does
+  nothing; Withdraw shows "Withdrawn".
+- [ ] **Manager decision:** Attendance → **Corrections (N waiting)**. Pending
+  requests come first, showing the employee, original → requested time, kind
+  and "N days after". Open one: reason, travel, and any "Clock-outs that
+  arrived later". **Reject** without a note is refused; with a note it
+  rejects and the employee sees the note. **Approve** (note optional) shows
+  the session as "Corrected" with the original time ("was …").
+- [ ] **Needs review:** a pending correction appears under Attendance →
+  **Needs review**.
+- [ ] **Stuck session closed:** as the employee, clock in, then (development
+  database) leave it open past the work date, or use an old open session. The
+  Time screen shows "Forgot to clock out?". **Request correction** →
+  Close the open session, a time, a reason and the travel question (nothing
+  preselected; refused until answered). As the Manager, approve it. The
+  employee can then clock in again, and the day's travel is paid after
+  approval only.
+- [ ] **Overnight clock-out:** correct a clock-out to the **next day** (e.g.
+  work date 24th, next day 02:30). It records as the 25th 02:30 in Toronto
+  time and the session shows the longer duration. A time on a daylight-saving
+  change (02:30 on the spring date) is refused with an explanation.
+- [ ] **Direct correction:** as the Manager, open another person's session →
+  **Correct this session**; a confirmation says it takes effect now. The
+  button is absent on your own sessions and disabled for a session in an
+  approved or paid payroll run.
+- [ ] **Offline:** with airplane mode on, Request correction, Withdraw,
+  Approve, Reject and Correct this session are all disabled with "Corrections
+  need an internet connection."; nothing is queued.

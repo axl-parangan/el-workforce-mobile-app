@@ -10,6 +10,12 @@ export default function AttendanceLayout() {
         options={screen('Attendance', 'Sessions, exceptions and reviews.')}
       />
       <Stack.Screen name="[id]" options={{ title: 'Session' }} />
+      <Stack.Screen
+        name="corrections/index"
+        options={screen('Corrections', 'Requests to fix attendance times.')}
+      />
+      <Stack.Screen name="corrections/[id]" options={{ title: 'Correction' }} />
+      <Stack.Screen name="correct" options={{ title: 'Correct this session' }} />
     </Stack>
   );
 }

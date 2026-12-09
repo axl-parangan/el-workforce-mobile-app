@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { describeError } from '@/api/error-messages';
@@ -14,10 +14,11 @@ import {
   TextField,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-provider';
-import { Capability, can } from '@/features/auth/capabilities';
+import { Capability, can, useRolePath } from '@/features/auth/capabilities';
 import { reviewSession } from '@/features/timekeeping/api';
 import { SessionDetails } from '@/features/timekeeping/components/session-details';
 import type { StaffSession } from '@/features/timekeeping/schemas';
+import { useNetworkStatus } from '@/hooks/use-network-status';
 import { formatDateTime } from '@/lib/company-time';
 
 import { useStaffSession } from '../hooks';
@@ -49,6 +50,14 @@ export function StaffSessionScreen() {
   const { user } = useAuth();
   const query = useStaffSession(Number(id));
   const session = query.data;
+  const router = useRouter();
+  const to = useRolePath();
+  const { isOnline } = useNetworkStatus();
+  // The server refuses a direct correction to your own session anyway (ADR 013).
+  const canCorrect =
+    can(user, Capability.attendanceReview) &&
+    session !== undefined &&
+    user?.employee?.id !== session.employee.id;
 
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
@@ -59,6 +68,21 @@ export function StaffSessionScreen() {
       {session ? (
         <>
           <SessionDetails session={session} />
+          {canCorrect ? (
+            <Button
+              label="Correct this session"
+              variant="secondary"
+              testID="direct-correction"
+              disabled={isOnline === false || isPayrollLocked(session)}
+              onPress={() => router.push(to(`/attendance/correct?sessionId=${session.id}`))}
+            />
+          ) : null}
+          {canCorrect && isPayrollLocked(session) ? (
+            <Body muted testID="correction-locked">
+              This session is in a {session.payroll_status} payroll run, so its times cannot be
+              corrected.
+            </Body>
+          ) : null}
           <Card>
             <Heading>Reviews</Heading>
             {session.reviews.length === 0 ? <Body muted>Not reviewed yet.</Body> : null}

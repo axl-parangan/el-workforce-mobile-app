@@ -88,6 +88,19 @@ describe('deriveAttendance', () => {
     });
   });
 
+  it('starts "Since" from the effective clock-in when a correction moved it', () => {
+    const corrected = {
+      ...openOnJob1,
+      open_session: {
+        ...openOnJob1.open_session!,
+        effective_clock_in_at: '2026-03-10T06:30:00-04:00',
+      },
+    } as AttendanceStatus;
+    expect(deriveAttendance({ ...base, status: corrected, events: [] }).open?.since).toBe(
+      '2026-03-10T06:30:00-04:00',
+    );
+  });
+
   it('applies unsynced punches on top, provisionally', () => {
     const view = deriveAttendance({
       ...base,

@@ -10,6 +10,7 @@ export default function HistoryLayout() {
         options={screen('History', 'Your sessions and punches on this phone.')}
       />
       <Stack.Screen name="[id]" options={{ title: 'Session' }} />
+      <Stack.Screen name="correct" options={{ title: 'Request correction' }} />
     </Stack>
   );
 }

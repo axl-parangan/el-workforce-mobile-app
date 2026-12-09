@@ -22,6 +22,28 @@ let mockParams: Record<string, string> = { id: '7' };
 const mockRequest = jest.fn();
 const mockDownload = jest.fn();
 const mockPush = jest.fn();
+const mockShareAsync = jest.fn();
+const mockIsAvailable = jest.fn();
+const mockFiles: { uri: string; content: string }[] = [];
+let mockWriteFails = false;
+jest.mock('expo-sharing', () => ({
+  isAvailableAsync: () => mockIsAvailable(),
+  shareAsync: (...args: unknown[]) => mockShareAsync(...args),
+}));
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: 'file:///cache' },
+  File: class {
+    uri: string;
+    constructor(dir: string, name: string) {
+      this.uri = `${dir}/${name}`;
+    }
+    create() {}
+    async write(content: string) {
+      if (mockWriteFails) throw new Error('disk full');
+      mockFiles.push({ uri: this.uri, content });
+    }
+  },
+}));
 const mockReplace = jest.fn();
 
 jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: mockUser }) }));
@@ -302,28 +324,57 @@ it('reopens an approved run only with a reason', async () => {
 
 // --- Export ------------------------------------------------------------------------------------------
 
-it.each(['summary', 'detail'] as const)(
-  'exports the %s CSV from the right URL and opens the share sheet',
-  async (kind) => {
+const NAME = (kind: string) => `payroll_2026-11-22_2026-12-05_${kind}_DRAFT.csv`;
+
+describe.each(['summary', 'detail'] as const)('exporting the %s CSV', (kind) => {
+  beforeEach(() => {
+    mockDownload.mockResolvedValue({ text: 'a,b\n', filename: NAME(kind) });
+    mockShareAsync.mockResolvedValue(undefined);
+    mockIsAvailable.mockResolvedValue(true);
+    mockFiles.length = 0;
+    mockWriteFails = false;
+  });
+
+  it('writes a .csv file with its BOM to the cache and shares it', async () => {
+    await render(<PayrollRunScreen />);
+    await fireEvent.press(await screen.findByTestId(`export-${kind}`));
+
+    await waitFor(() => expect(mockShareAsync).toHaveBeenCalled());
+    expect(mockDownload).toHaveBeenCalledWith(`/payroll/runs/7/export/?kind=${kind}`);
+    expect(mockFiles).toEqual([{ uri: `file:///cache/${NAME(kind)}`, content: '\uFEFFa,b\n' }]);
+    expect(mockShareAsync).toHaveBeenCalledWith(
+      `file:///cache/${NAME(kind)}`,
+      expect.objectContaining({ mimeType: 'text/csv' }),
+    );
+  });
+
+  it('falls back to sharing the text when file sharing is unavailable', async () => {
+    mockIsAvailable.mockResolvedValue(false);
     const share = jest
       .spyOn(Share, 'share')
       .mockResolvedValue({ action: 'sharedAction', activityType: undefined });
-    mockDownload.mockResolvedValue({
-      text: 'a,b\n',
-      filename: `payroll_2026-11-22_2026-12-05_${kind}_DRAFT.csv`,
-    });
     await render(<PayrollRunScreen />);
     await fireEvent.press(await screen.findByTestId(`export-${kind}`));
 
     await waitFor(() => expect(share).toHaveBeenCalled());
-    expect(mockDownload).toHaveBeenCalledWith(`/payroll/runs/7/export/?kind=${kind}`);
-    expect(share).toHaveBeenCalledWith({
-      title: `payroll_2026-11-22_2026-12-05_${kind}_DRAFT.csv`,
-      message: 'a,b\n',
-    });
+    expect(share).toHaveBeenCalledWith({ title: NAME(kind), message: 'a,b\n' });
+    expect(mockShareAsync).not.toHaveBeenCalled();
     share.mockRestore();
-  },
-);
+  });
+
+  it('falls back to the text when the file cannot be written', async () => {
+    mockWriteFails = true;
+    const share = jest
+      .spyOn(Share, 'share')
+      .mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+    await render(<PayrollRunScreen />);
+    await fireEvent.press(await screen.findByTestId(`export-${kind}`));
+
+    await waitFor(() => expect(share).toHaveBeenCalled());
+    expect(mockShareAsync).not.toHaveBeenCalled();
+    share.mockRestore();
+  });
+});
 
 // --- Periods and preview -------------------------------------------------------------------------
 

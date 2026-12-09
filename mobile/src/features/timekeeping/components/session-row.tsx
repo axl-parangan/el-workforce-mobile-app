@@ -1,7 +1,7 @@
 import { ListRow, StatusBadge } from '@/components/ui';
 import { formatDuration, formatTime } from '@/lib/company-time';
 
-import type { Session } from '../schemas';
+import { effectiveClockIn, effectiveClockOut, type Session } from '../schemas';
 
 export const REVIEW_LABELS: Record<string, string> = {
   not_required: 'No review needed',
@@ -10,12 +10,15 @@ export const REVIEW_LABELS: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+/** Effective times (an approved correction overrides the punch), with "corrected" when so. */
 export function sessionTimes(session: Session): string {
-  const start = session.clock_in ? formatTime(session.clock_in.at) : '?';
-  const end = session.clock_out ? formatTime(session.clock_out.at) : 'now';
+  const clockIn = effectiveClockIn(session);
+  const clockOut = effectiveClockOut(session);
+  const start = clockIn ? formatTime(clockIn) : '?';
+  const end = clockOut ? formatTime(clockOut) : 'now';
   const duration =
     session.duration_seconds !== null ? ` · ${formatDuration(session.duration_seconds)}` : '';
-  return `${session.work_date} · ${start}–${end}${duration}`;
+  return `${session.work_date} · ${start}–${end}${duration}${session.corrected ? ' · corrected' : ''}`;
 }
 
 export function SessionRow({

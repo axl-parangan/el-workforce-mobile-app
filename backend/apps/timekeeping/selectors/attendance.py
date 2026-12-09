@@ -10,7 +10,10 @@ the only place that turns punches into session times** (a test enforces it):
   correction, else the clock-out punch's ``captured_at``, else null;
 - ``punch_clock_in_at`` / ``punch_clock_out_at``: the punch times as recorded;
 - ``is_corrected``, ``has_pending_correction`` and
-  ``has_clock_out_correction`` (an approved clock_out or close_open_session).
+  ``has_clock_out_correction`` (an approved clock_out or close_open_session);
+- ``effective_travel_minutes``: the travel answered at the clock-out punch, else
+  the travel of the latest approved ``close_open_session`` correction (a session
+  closed that way has no clock-out punch).
 
 "Latest" is by ``decided_at``, then ``id``. Punches and batches are never
 modified (ADR 003).
@@ -18,7 +21,17 @@ modified (ADR 003).
 
 from __future__ import annotations
 
-from django.db.models import DateTimeField, Exists, F, OuterRef, Prefetch, Q, QuerySet, Subquery
+from django.db.models import (
+    DateTimeField,
+    Exists,
+    F,
+    IntegerField,
+    OuterRef,
+    Prefetch,
+    Q,
+    QuerySet,
+    Subquery,
+)
 from django.db.models.functions import Coalesce
 
 from apps.accounts.models import User
@@ -66,6 +79,20 @@ def _corrected_time(session_ref: str, kinds) -> Subquery:
     )
 
 
+def effective_travel_minutes(session_ref: str = "pk"):
+    """The session's travel: the clock-out punch's answer, else an approved close
+    correction's (``None`` = not answered, paid as 0)."""
+    punch = TimePunch.objects.filter(
+        session=OuterRef(session_ref), punch_type=PunchType.CLOCK_OUT
+    ).values("batch_item__travel_minutes")[:1]
+    closing = (
+        _approved(session_ref, (CorrectionKind.CLOSE_OPEN_SESSION,))
+        .order_by("-decided_at", "-id")
+        .values("travel_minutes")[:1]
+    )
+    return Coalesce(Subquery(punch), Subquery(closing), output_field=IntegerField())
+
+
 def effective_clock_in(session_ref: str = "pk"):
     """The effective clock-in of the session at ``session_ref`` (an expression)."""
     return Coalesce(
@@ -93,6 +120,7 @@ def with_session_times(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]
         clock_out_at=effective_clock_out(),
         is_corrected=Exists(_approved("pk", CorrectionKind.values)),
         has_clock_out_correction=Exists(_approved("pk", CLOCK_OUT_KINDS)),
+        effective_travel_minutes=effective_travel_minutes(),
         has_pending_correction=Exists(
             AttendanceCorrection.objects.filter(
                 session=OuterRef("pk"), status=CorrectionStatus.PENDING

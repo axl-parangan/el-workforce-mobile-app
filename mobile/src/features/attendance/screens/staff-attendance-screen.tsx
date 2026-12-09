@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 
@@ -14,12 +15,13 @@ import {
   Segmented,
 } from '@/components/ui';
 import { Capability, useCan, useRolePath } from '@/features/auth/capabilities';
+import { listStaffCorrections } from '@/features/corrections/api';
 import { SessionRow } from '@/features/timekeeping/components/session-row';
 import { formatDateTime } from '@/lib/company-time';
 
 import { useRejectedEvents, useStaffSessions } from '../hooks';
 
-type Tab = 'flagged' | 'exceptions' | 'all' | 'rejected';
+type Tab = 'flagged' | 'needs_review' | 'all' | 'rejected';
 
 /**
  * Attendance for staff. LeadHands see only the jobs they manage; Managers and
@@ -40,6 +42,11 @@ export function StaffAttendanceScreen() {
     allowed && tab !== 'rejected',
   );
   const rejected = useRejectedEvents(jobId, allowed && tab === 'rejected');
+  const pendingCorrections = useQuery({
+    queryKey: ['corrections', 'staff', 'pending-count'],
+    queryFn: () => listStaffCorrections({ status: 'pending' }),
+    enabled: can(Capability.attendanceReview),
+  });
   const active = tab === 'rejected' ? rejected : sessions;
 
   if (!allowed) {
@@ -68,11 +75,23 @@ export function StaffAttendanceScreen() {
         onChange={setTab}
         options={[
           { value: 'flagged', label: 'Flagged' },
-          { value: 'exceptions', label: 'Pending' },
+          { value: 'needs_review', label: 'Needs review' },
           { value: 'all', label: 'All' },
           { value: 'rejected', label: 'Refused' },
         ]}
       />
+      {can(Capability.attendanceReview) ? (
+        <Button
+          variant="secondary"
+          label={
+            pendingCorrections.data
+              ? `Corrections (${pendingCorrections.data.count} waiting)`
+              : 'Corrections'
+          }
+          testID="open-corrections"
+          onPress={() => router.push(to('/attendance/corrections'))}
+        />
+      ) : null}
       {!can(Capability.attendanceReview) ? (
         <Body muted>Managers and Admins review attendance. You can see it for your jobs.</Body>
       ) : null}
@@ -83,11 +102,17 @@ export function StaffAttendanceScreen() {
         emptyText={
           tab === 'flagged'
             ? 'No flagged attendance.'
-            : tab === 'exceptions'
-              ? 'Nothing is pending review.'
+            : tab === 'needs_review'
+              ? 'Nothing needs review.'
               : 'Nothing to show.'
         }
       />
+      {tab === 'needs_review' ? (
+        <Body muted>
+          Older pending reviews, refused clock-outs nobody has resolved, and sessions with a
+          correction waiting for a decision.
+        </Body>
+      ) : null}
       {tab === 'flagged' ? (
         <Body muted>
           Location and device-time flags are for information. Flagged sessions are paid unless a

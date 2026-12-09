@@ -13,3 +13,9 @@ jest.mock(
   'react-native-safe-area-context',
   () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
 );
+
+// The native network module is unavailable under Jest: tests start online. A test
+// that needs another state mocks `@/hooks/use-network-status` itself.
+jest.mock('expo-network', () => ({
+  useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),
+}));

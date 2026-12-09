@@ -27,6 +27,8 @@ The capability `attendance.request_correction` existed but was unused.
     null only for `close_open_session`.
   - `requested_time`;
   - `reason`: trimmed, at least 10 characters;
+  - `travel_minutes` (nullable): `close_open_session` only, 0–480 in steps
+    of 5, as at a clock-out;
   - `requested_by`;
   - `status`: `pending`, `approved`, `rejected` or `withdrawn`;
   - `decided_by`, `decided_at` and `decision_note` (required to reject);
@@ -38,6 +40,9 @@ The capability `attendance.request_correction` existed but was unused.
   - `timekeeping_correction_kind_valid`
   - `timekeeping_correction_status_valid`
   - `timekeeping_correction_reason_min_length`
+  - `timekeeping_correction_travel_only_when_closing` (null for every other
+    kind)
+  - `timekeeping_correction_travel_in_range_and_steps`
   - `timekeeping_correction_original_matches_kind`
   - `timekeeping_correction_one_pending_per_session` (a partial unique index)
   - `timekeeping_correction_decision_fields`:
@@ -89,6 +94,12 @@ may not move it (ADR 008 unchanged).
   and listed on the correction detail (A3).
 - A session closed this way does not finish the workday, so no lunch is
   deducted (W-a stays open).
+- **Travel.** The request (or direct correction) may carry `travel_minutes`,
+  asked as at a clock-out. A session closed this way has no clock-out punch, so
+  an **approved** `close_open_session` correction supplies the session's travel
+  (`effective_travel_minutes`). It is paid after approval, never while the
+  request is pending, and never after a rejection or withdrawal. It is refused
+  on the other kinds (`correction_travel_not_allowed`).
 
 ### Rules
 
@@ -107,7 +118,8 @@ may not move it (ADR 008 unchanged).
 | No overlap with the employee's other sessions (touching is allowed). | 409 `correction_overlaps_session` |
 | The session stays 16 hours or less. | 400 `correction_too_long` |
 | The time must differ from the current effective one. | 400 `correction_no_change` |
-| A reason of at least 10 characters; a note to reject. | 400 `validation_error` |
+| A reason of at least 10 characters; a note to reject; travel outside 0–480 or not in steps of 5. | 400 `validation_error` |
+| Travel on a `clock_in` or `clock_out` correction. | 400 `correction_travel_not_allowed` |
 | Not a session with a line in an approved or paid run. A draft is allowed; approving it is then refused as stale (F1). | 409 `session_in_locked_payroll` |
 
 - **When the rules are checked:** when a request is made, and again when it
@@ -178,6 +190,4 @@ payroll writes take the exclusive lock. So:
   - lunch corrections (W-a);
   - pay adjustments after a run is paid;
   - moving a session to another work date;
-  - Crew Leaders requesting on behalf of their crew;
-  - travel on sessions closed by correction, which have no clock-out punch
-    and so no travel answer.
+  - Crew Leaders requesting on behalf of their crew.

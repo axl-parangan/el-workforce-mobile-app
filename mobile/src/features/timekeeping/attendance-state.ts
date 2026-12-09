@@ -9,7 +9,7 @@ import {
   type Lunch,
   type PunchPayload,
 } from './punch-events';
-import type { AttendanceStatus } from './schemas';
+import { effectiveClockIn, type AttendanceStatus } from './schemas';
 
 export type OpenSession = {
   jobId: number;
@@ -58,7 +58,12 @@ export function deriveAttendance({
 }): AttendanceView {
   const session = status?.open_session;
   let open: OpenSession | null = session
-    ? { jobId: session.job.id, since: session.clock_in?.at ?? '', sessionId: session.id }
+    ? {
+        jobId: session.job.id,
+        // The effective clock-in: a corrected clock-in moves "Since" (ADR 013).
+        since: effectiveClockIn(session) ?? '',
+        sessionId: session.id,
+      }
     : null;
   let provisional = false;
   const serverFinished = status?.finished_workday;

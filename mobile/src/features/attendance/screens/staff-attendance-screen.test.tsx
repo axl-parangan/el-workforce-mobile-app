@@ -16,9 +16,10 @@ const mockList = jest.fn();
 const mockRequest = jest.fn();
 
 jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: mockUser }) }));
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({}),
-  useRouter: () => ({ push: jest.fn(), setParams: jest.fn() }),
+  useRouter: () => ({ push: mockPush, setParams: jest.fn() }),
 }));
 jest.mock('@/features/timekeeping/api', () => ({
   ...jest.requireActual('@/features/timekeeping/api'),
@@ -72,14 +73,22 @@ it('opens on the Flagged view, which asks the server for flagged=true', async ()
   expect(screen.getByText(/flags are for information/i)).toBeTruthy();
 });
 
-it('keeps the pending-review queue as its own tab', async () => {
+it('keeps the needs-review queue (with pending corrections) as its own tab', async () => {
   await render(<StaffAttendanceScreen />);
-  await fireEvent.press(screen.getByText('Pending'));
+  await fireEvent.press(screen.getByText('Needs review'));
 
   await waitFor(() =>
-    expect(mockRequest).toHaveBeenCalledWith('/staff/attendance/exceptions/', expect.anything()),
+    expect(mockRequest.mock.calls.some(([p]) => String(p).includes('needs_review=true'))).toBe(
+      true,
+    ),
   );
-  expect(await screen.findByText('Nothing is pending review.')).toBeTruthy();
+  expect(await screen.findByText('Nothing needs review.')).toBeTruthy();
+});
+
+it('opens the corrections list from a Corrections button', async () => {
+  await render(<StaffAttendanceScreen />);
+  await fireEvent.press(screen.getByTestId('open-corrections'));
+  expect(mockPush).toHaveBeenCalledWith(expect.stringContaining('/attendance/corrections'));
 });
 
 it('shows unflagged, unreviewed sessions as needing no review', async () => {

@@ -305,6 +305,7 @@ class SessionCorrectionCreateView(APIView):
             kind=data["kind"],
             requested_time=data["requested_time"],
             reason=data["reason"],
+            travel_minutes=data["travel_minutes"],
         )
         return _correction_response(correction.pk, status.HTTP_201_CREATED)
 
@@ -344,7 +345,7 @@ class StaffCorrectionListView(generics.ListAPIView):
 
     def list(self, request: Request, *args, **kwargs) -> Response:
         page = self.paginate_queryset(self.get_queryset())
-        return self.get_paginated_response([s.correction_list_data(c) for c in page])
+        return self.get_paginated_response([s.correction_staff_list_data(c) for c in page])
 
 
 class StaffCorrectionDetailView(APIView):
@@ -393,5 +394,6 @@ class StaffDirectCorrectionView(APIView):
             kind=data["kind"],
             requested_time=data["requested_time"],
             reason=data["reason"],
+            travel_minutes=data["travel_minutes"],
         )
         return _correction_response(correction.pk, status.HTTP_201_CREATED)

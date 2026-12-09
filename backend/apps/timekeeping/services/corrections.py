@@ -36,7 +36,9 @@ from apps.accounts.authorization import Capability, has_capability
 from apps.accounts.models import User
 from apps.payroll.locks import lock_payroll_shared
 from apps.timekeeping.models import (
+    MAX_TRAVEL_MINUTES,
     MIN_CORRECTION_REASON_LENGTH,
+    TRAVEL_STEP_MINUTES,
     AttendanceCorrection,
     CorrectionKind,
     CorrectionStatus,
@@ -81,6 +83,25 @@ def _clean_reason(reason: str | None, *, field: str = "reason") -> str:
             details={field: [f"At least {MIN_CORRECTION_REASON_LENGTH} characters."]},
         )
     return reason
+
+
+def _clean_travel(kind: str, travel_minutes: int | None) -> int | None:
+    """Travel is only for ``close_open_session``; 0-480 minutes in steps of 5."""
+    if travel_minutes is None:
+        return None
+    if kind != CorrectionKind.CLOSE_OPEN_SESSION:
+        raise CorrectionError(
+            "Travel time is only given when closing an open session.",
+            code="correction_travel_not_allowed",
+            details={"travel_minutes": ["Only for close_open_session."]},
+        )
+    if not 0 <= travel_minutes <= MAX_TRAVEL_MINUTES or travel_minutes % TRAVEL_STEP_MINUTES:
+        raise CorrectionError(
+            f"Travel is 0 to {MAX_TRAVEL_MINUTES} minutes, in steps of {TRAVEL_STEP_MINUTES}.",
+            code="validation_error",
+            details={"travel_minutes": [f"Use steps of {TRAVEL_STEP_MINUTES} minutes (0-480)."]},
+        )
+    return travel_minutes
 
 
 def _owner_user_id(session: WorkSession) -> int | None:
@@ -224,12 +245,19 @@ def _apply(correction: AttendanceCorrection, session: WorkSession) -> None:
 
 
 def request_correction(
-    *, actor: User, session_id: int, kind: str, requested_time: datetime, reason: str
+    *,
+    actor: User,
+    session_id: int,
+    kind: str,
+    requested_time: datetime,
+    reason: str,
+    travel_minutes: int | None = None,
 ) -> AttendanceCorrection:
     """An employee asks to correct their own session. Pending until decided."""
     if not has_capability(actor, Capability.ATTENDANCE_REQUEST_CORRECTION):
         raise CorrectionForbiddenError("Your role cannot request attendance corrections.")
     reason = _clean_reason(reason)
+    travel_minutes = _clean_travel(kind, travel_minutes)
     with transaction.atomic():
         session = _lock(session_id)
         if _owner_user_id(session) != actor.pk:
@@ -246,6 +274,7 @@ def request_correction(
                     original_time=original,
                     requested_time=requested_time,
                     reason=reason,
+                    travel_minutes=travel_minutes,
                     requested_by=actor,
                 )
         except IntegrityError:
@@ -315,11 +344,18 @@ def reject_correction(
 
 
 def direct_correction(
-    *, actor: User, session_id: int, kind: str, requested_time: datetime, reason: str
+    *,
+    actor: User,
+    session_id: int,
+    kind: str,
+    requested_time: datetime,
+    reason: str,
+    travel_minutes: int | None = None,
 ) -> AttendanceCorrection:
     """Manager/Admin: correct someone else's session now, recorded as approved by them."""
     _require_reviewer(actor)
     reason = _clean_reason(reason)
+    travel_minutes = _clean_travel(kind, travel_minutes)
     with transaction.atomic():
         session = _lock(session_id)
         _refuse_own(actor, session)
@@ -333,6 +369,7 @@ def direct_correction(
             original_time=original,
             requested_time=requested_time,
             reason=reason,
+            travel_minutes=travel_minutes,
             requested_by=actor,
             status=CorrectionStatus.APPROVED,
             decided_by=actor,

@@ -7,7 +7,7 @@ import { makeAssignment, makeJob, makeUser } from '@/test-utils/fixtures';
 import type { AttendanceView } from '../attendance-state';
 import type { PunchPayload } from '../punch-events';
 import type { PunchOutcome } from '../punch-service';
-import { TimeScreen } from './time-screen';
+import { looksStuck, TimeScreen } from './time-screen';
 
 let mockUser: CurrentUser;
 let mockView: AttendanceView;
@@ -407,5 +407,50 @@ describe('Time Log summary', () => {
     };
     await render(<TimeScreen />);
     expect(screen.getByTestId('week-hours')).toHaveTextContent('9.5 h');
+  });
+});
+
+// --- The stuck open-session state (ADR 013) ---------------------------------------------------
+
+describe('a session that looks forgotten', () => {
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
+
+  it('is stuck when it started on an earlier work date, or has run over 16 hours', () => {
+    const now = Date.parse('2026-12-09T20:00:00Z');
+    expect(looksStuck('2026-12-08T13:00:00Z', now, '2026-12-09')).toBe(true); // yesterday
+    expect(looksStuck('2026-12-09T14:00:00Z', now, '2026-12-09')).toBe(false); // 6 h today
+    expect(looksStuck('2026-12-09T03:00:00Z', now, '2026-12-09')).toBe(true); // 17 h
+    expect(looksStuck('', now, '2026-12-09')).toBe(false);
+  });
+
+  it('offers to request a correction, and opens the form for that session', async () => {
+    mockView = {
+      open: { jobId: 1, since: daysAgo(2), sessionId: 5 },
+      provisional: false,
+      finished: null,
+    };
+    await render(<TimeScreen />);
+
+    expect(screen.getByTestId('stuck-session')).toHaveTextContent(/Forgot to clock out\?/);
+    await fireEvent.press(screen.getByTestId('stuck-request-correction'));
+    expect(mockPush).toHaveBeenLastCalledWith('/worker/history/correct?sessionId=5');
+  });
+
+  it('is not shown for a normal session today', async () => {
+    const since = new Date(Date.now() - 3600 * 1000).toISOString();
+    mockView = { open: { jobId: 1, since, sessionId: 5 }, provisional: false, finished: null };
+    await render(<TimeScreen />);
+    expect(screen.queryByTestId('stuck-session')).toBeNull();
+  });
+
+  it('waits for the clock-in to reach the server before it can be corrected', async () => {
+    mockView = {
+      open: { jobId: 1, since: daysAgo(2), sessionId: null },
+      provisional: true,
+      finished: null,
+    };
+    await render(<TimeScreen />);
+    expect(screen.getByTestId('stuck-session')).toHaveTextContent(/has not reached the server yet/);
+    expect(screen.queryByTestId('stuck-request-correction')).toBeNull();
   });
 });

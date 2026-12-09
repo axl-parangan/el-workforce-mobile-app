@@ -417,7 +417,11 @@ class WorkSessionSerializer(serializers.ModelSerializer):
         return int((end - start).total_seconds())
 
     def get_travel_minutes(self, session) -> int | None:
-        """Travel answered at the clock-out that closed the session (null if none)."""
+        """Travel answered at the clock-out that closed the session, or by an approved
+        ``close_open_session`` correction (null if none)."""
+        annotated = getattr(session, "effective_travel_minutes", None)
+        if annotated is not None:
+            return annotated
         punch = self._punch(session, PunchType.CLOCK_OUT)
         return punch.batch_item.travel_minutes if punch else None
 
@@ -606,6 +610,7 @@ def correction_data(correction, *, session_clock_in=None) -> dict:
         "original_time": _datetime(correction.original_time),
         "requested_time": _datetime(correction.requested_time),
         "reason": correction.reason,
+        "travel_minutes": correction.travel_minutes,
         "status": correction.status,
         "requested_by": _person(correction.requested_by),
         "decided_by": _person(correction.decided_by),
@@ -621,6 +626,17 @@ class CorrectionInputSerializer(serializers.Serializer):
     requested_time = AwareDateTimeField()
     # The length rule (at least 10 characters, trimmed) is checked by the service.
     reason = serializers.CharField(allow_blank=True, trim_whitespace=True, max_length=2000)
+    # close_open_session only (the service refuses it for the other kinds); 0-480, steps of 5.
+    travel_minutes = serializers.IntegerField(
+        required=False, allow_null=True, default=None, min_value=0, max_value=MAX_TRAVEL_MINUTES
+    )
+
+    def validate_travel_minutes(self, value):
+        if value is not None and value % TRAVEL_STEP_MINUTES:
+            raise serializers.ValidationError(
+                f"Use steps of {TRAVEL_STEP_MINUTES} minutes (0 for no travel)."
+            )
+        return value
 
 
 class CorrectionDecisionSerializer(serializers.Serializer):
@@ -639,18 +655,26 @@ def correction_list_data(correction) -> dict:
     return correction_data(correction, session_clock_in=correction.session_clock_in_at)
 
 
-def correction_detail_data(correction, late_refused: list[dict]) -> dict:
-    """The staff detail: the correction, its session and late refused clock-outs (A3)."""
+def _correction_session(correction) -> dict:
     session = correction.session
     return {
-        **correction_list_data(correction),
-        "session": {
-            "id": session.pk,
-            "employee": _employee(session.assignment.employee),
-            "job": _job(session.assignment.job),
-            "work_date": session.work_date.isoformat(),
-            "session_status": session.session_status,
-        },
+        "id": session.pk,
+        "employee": _employee(session.assignment.employee),
+        "job": _job(session.assignment.job),
+        "work_date": session.work_date.isoformat(),
+        "session_status": session.session_status,
+    }
+
+
+def correction_staff_list_data(correction) -> dict:
+    """A staff list row: the correction and its session's employee and job."""
+    return {**correction_list_data(correction), "session": _correction_session(correction)}
+
+
+def correction_detail_data(correction, late_refused: list[dict]) -> dict:
+    """The staff detail: the correction, its session and late refused clock-outs (A3)."""
+    return {
+        **correction_staff_list_data(correction),
         "late_refused_clock_outs": [
             {
                 "captured_at": _datetime(item["captured_at"]),

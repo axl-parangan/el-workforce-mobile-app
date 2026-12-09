@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { correctionSchema } from '@/features/corrections/schemas';
+
 /** Mirrors docs/api/timekeeping.md. */
 const jobRef = z.object({ id: z.number().int(), job_number: z.string(), name: z.string() });
 const userRef = z.object({ id: z.number().int(), email: z.string() }).nullable();
@@ -67,8 +69,16 @@ export const sessionSchema = z.object({
   session_status: z.enum(['open', 'closed']),
   review_status: z.string(),
   exception_flags: z.array(z.string()),
+  // The punches as recorded (the original times).
   clock_in: punchSchema,
   clock_out: punchSchema,
+  // The times every calculation uses: an approved correction overrides the punch
+  // (ADR 013). Missing from older servers; use effectiveClockIn/Out below.
+  effective_clock_in_at: z.string().nullable().optional().catch(null),
+  effective_clock_out_at: z.string().nullable().optional().catch(null),
+  corrected: z.boolean().optional().catch(false),
+  has_pending_correction: z.boolean().optional().catch(false),
+  corrections: z.array(correctionSchema).optional().catch([]),
   duration_seconds: z.number().int().nullable(),
   // Travel answered at the clock-out that closed the session. Missing from older servers.
   travel_minutes: z.number().int().nullable().optional().catch(null),
@@ -163,3 +173,13 @@ export const syncResponseSchema = z.object({
   ),
 });
 export type SyncResponse = z.infer<typeof syncResponseSchema>;
+
+/** The effective clock-in: an approved correction, else the punch (older servers). */
+export function effectiveClockIn(session: Session): string | null {
+  return session.effective_clock_in_at ?? session.clock_in?.at ?? null;
+}
+
+/** The effective clock-out: an approved correction, else the punch. Null while open. */
+export function effectiveClockOut(session: Session): string | null {
+  return session.effective_clock_out_at ?? session.clock_out?.at ?? null;
+}

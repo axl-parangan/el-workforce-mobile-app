@@ -521,6 +521,13 @@ hours, payroll lines and the CSV export.
     session, so the employee can clock in again.
 - `requested_time` needs a UTC offset.
 - `reason` is trimmed and must have at least 10 characters.
+- `travel_minutes` (optional, `close_open_session` only): travel to the site,
+  0–480 in steps of 5, as at a clock-out. Anything else is **400**
+  (`validation_error`, or `correction_travel_not_allowed` on the other kinds).
+  An **approved** close correction supplies the session's travel, because
+  that session has no clock-out punch; it is not paid while the request is
+  pending, or after a rejection. Session payloads show it as
+  `travel_minutes`.
 - **201** with the correction, status `pending`.
 - Only your own sessions: anyone else's session is a **404**, including your
   crew's.
@@ -528,7 +535,7 @@ hours, payroll lines and the CSV export.
 ```json
 {"id": 31, "session_id": 88, "kind": "close_open_session", "original_time": null,
  "requested_time": "2026-11-24T16:00:00-05:00", "reason": "Forgot to clock out at the site.",
- "status": "pending", "requested_by": {"id": 3, "name": "Wendy Worker"},
+ "travel_minutes": 45, "status": "pending", "requested_by": {"id": 3, "name": "Wendy Worker"},
  "decided_by": null, "decided_at": null, "decision_note": "",
  "created_at": "2026-11-25T07:10:00-05:00", "requested_after_seconds": 83400}
 ```
@@ -554,6 +561,9 @@ hours, payroll lines and the CSV export.
 - **Direct correction:** `POST staff/attendance/{session_id}/corrections/`,
   with the same body as a request. It is applied at once and recorded as
   requested and approved by the caller.
+- **Staff list:** `GET staff/attendance/corrections/` rows also carry `session`
+  (`id`, `employee`, `job`, `work_date`, `session_status`), so a list can name
+  the employee without more requests.
 - **Staff detail:** `GET staff/attendance/corrections/{id}/` adds `session`
   (employee, job, work date, status) and `late_refused_clock_outs`. These are
   refused clock-outs of the session's employee and job, received after the
@@ -576,7 +586,8 @@ hours, payroll lines and the CSV export.
 | 409 `correction_overlaps_session` | It would overlap another session of the employee (touching is fine) |
 | 400 `correction_too_long` | The session would be longer than 16 hours |
 | 400 `correction_no_change` | The requested time equals the current effective time |
-| 400 `validation_error` | A reason shorter than 10 characters, a rejection without a note, or a bad body |
+| 400 `validation_error` | A reason shorter than 10 characters, a rejection without a note, travel outside 0–480 or not in steps of 5, or a bad body |
+| 400 `correction_travel_not_allowed` | `travel_minutes` on a `clock_in` or `clock_out` correction |
 | 409 `session_in_locked_payroll` | The session has a line in an approved or paid payroll run |
 
 ### Payroll and review effects

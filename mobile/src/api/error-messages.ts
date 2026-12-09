@@ -15,7 +15,8 @@ const CODE_MESSAGES: Record<string, string> = {
   workday_already_finished: 'This workday was already finished.',
   open_session_on_other_job: 'The open session is on a different job.',
   not_job_lead_hand: 'You do not manage this job.',
-  admin_entry_not_current: 'This entry is too old to record. Use a correction instead.',
+  admin_entry_not_current:
+    'This entry is too old to record directly. Open the session and use Request correction (Managers and Admins: Correct this session).',
   cannot_review_own_timesheet: 'You cannot review your own timesheet.',
   field_not_editable: 'You are not allowed to change some of these fields.',
   job_not_editable: 'You are not allowed to edit this job.',
@@ -26,6 +27,23 @@ const CODE_MESSAGES: Record<string, string> = {
   end_date_in_future: 'The end date cannot be in the future.',
   client_forbidden: 'You are not allowed to manage clients.',
   client_manager_name_taken: 'This client already has a Client Manager with this name.',
+  correction_already_pending:
+    'This session already has a correction waiting for a decision. Wait for it, or withdraw it first.',
+  correction_not_pending: 'This correction was already decided or withdrawn. Refresh to see it.',
+  cannot_correct_own_session:
+    'You cannot decide or apply a correction to your own attendance. Another Manager or Admin must do it.',
+  correction_not_requester: 'Only the person who asked for this correction can withdraw it.',
+  correction_kind_invalid:
+    'That kind of correction does not fit this session. Closing is for an open session; a clock-out time is for a finished one.',
+  correction_time_in_future: 'The corrected time cannot be in the future.',
+  correction_out_of_order: 'The clock-out must be after the clock-in.',
+  correction_changes_work_date:
+    "A corrected clock-in must stay on the session's work date. Ask a Manager if it belongs to another day.",
+  correction_overlaps_session:
+    "That time would overlap another of this employee's sessions. Choose a time that does not.",
+  correction_too_long: 'A session cannot be longer than 16 hours.',
+  correction_no_change: 'That is the same as the current time. Choose a different time.',
+  correction_travel_not_allowed: 'Travel time is only asked when closing an open session.',
   session_in_locked_payroll:
     'This session is in an approved or paid payroll run, so its review can no longer change.',
   payroll_run_exists: 'A payroll run already exists for this period.',

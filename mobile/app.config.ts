@@ -52,6 +52,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-status-bar',
     'expo-sqlite',
     'expo-secure-store',
+    // CSV exports are shared as real files (expo-sharing, expo-file-system). A native
+    // build is needed after adding them.
+    'expo-sharing',
     [
       'expo-location',
       {

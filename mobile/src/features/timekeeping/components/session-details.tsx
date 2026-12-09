@@ -1,7 +1,10 @@
-import { Body, Card, Heading } from '@/components/ui';
+import { Body, Card, Heading, StatusBadge } from '@/components/ui';
 import { formatDateTime } from '@/lib/company-time';
 
-import type { Session } from '../schemas';
+import { SessionCorrections } from '@/features/corrections/components/session-corrections';
+import { formatTorontoTime } from '@/features/corrections/time-input';
+
+import { effectiveClockIn, effectiveClockOut, type Session } from '../schemas';
 import { formatTravel } from '../travel';
 import { REVIEW_LABELS, sessionTimes } from './session-row';
 
@@ -41,7 +44,34 @@ function PunchDetails({ title, punch }: { title: string; punch: Punch | null }) 
   );
 }
 
-export function SessionDetails({ session }: { session: Session }) {
+/** "Clock-in corrected to Nov 24, 07:00 (was 08:00)": the effective time and the original. */
+function correctedLines(session: Session): string[] {
+  const lines: string[] = [];
+  for (const [label, effective, punch] of [
+    ['Clock-in', effectiveClockIn(session), session.clock_in?.at],
+    ['Clock-out', effectiveClockOut(session), session.clock_out?.at],
+  ] as const) {
+    if (effective && punch && Date.parse(effective) !== Date.parse(punch)) {
+      lines.push(
+        `${label} corrected to ${formatTorontoTime(effective)} (was ${formatTorontoTime(punch)})`,
+      );
+    } else if (effective && !punch && label === 'Clock-out') {
+      lines.push(
+        `${label} set by a correction: ${formatTorontoTime(effective)} (no punch recorded)`,
+      );
+    }
+  }
+  return lines;
+}
+
+export function SessionDetails({
+  session,
+  allowWithdraw = false,
+}: {
+  session: Session;
+  allowWithdraw?: boolean;
+}) {
+  const corrected = correctedLines(session);
   return (
     <>
       <Card>
@@ -50,6 +80,16 @@ export function SessionDetails({ session }: { session: Session }) {
         </Heading>
         <Body>{session.employee.name}</Body>
         <Body muted>{sessionTimes(session)}</Body>
+        {corrected.length ? (
+          <>
+            <StatusBadge label="Corrected" tone="info" testID="session-corrected" />
+            {corrected.map((line) => (
+              <Body key={line} muted testID="session-corrected-line">
+                {line}
+              </Body>
+            ))}
+          </>
+        ) : null}
         <Body>
           {session.session_status === 'open' ? 'Open' : 'Closed'} ·{' '}
           {REVIEW_LABELS[session.review_status] ?? session.review_status}
@@ -66,8 +106,9 @@ export function SessionDetails({ session }: { session: Session }) {
           <Body muted>Flags: {session.exception_flags.join(', ').replace(/_/g, ' ')}</Body>
         ) : null}
       </Card>
-      <PunchDetails title="Clock in" punch={session.clock_in} />
-      <PunchDetails title="Clock out" punch={session.clock_out} />
+      <SessionCorrections corrections={session.corrections ?? []} allowWithdraw={allowWithdraw} />
+      <PunchDetails title="Clock in (as recorded)" punch={session.clock_in} />
+      <PunchDetails title="Clock out (as recorded)" punch={session.clock_out} />
     </>
   );
 }
