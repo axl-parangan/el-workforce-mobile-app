@@ -18,3 +18,6 @@ CanViewStaffAttendance = requires(Capability.ATTENDANCE_VIEW_ANY, Capability.ATT
 
 # Admins and Managers. Reviewing one's own timesheet is refused by the service.
 CanReviewAttendance = requires(Capability.ATTENDANCE_REVIEW)
+
+# Every role with its own attendance (ADR 013): requests for one's own sessions only.
+CanRequestCorrection = requires(Capability.ATTENDANCE_REQUEST_CORRECTION)

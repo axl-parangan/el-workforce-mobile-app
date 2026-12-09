@@ -22,7 +22,7 @@ The remaining questions are triaged by their impact on it.
 
 | Topic | How it would be added | Assumption until then |
 | --- | --- | --- |
-| Punch corrections | A correcting batch or punch that references the original, plus a reason | No corrections. Payroll uses `adjustment_amount`. |
+| Punch corrections | **Implemented 2026-12-09** ([ADR 013](../decisions/013-attendance-corrections.md)): an append-only `AttendanceCorrection` that overrides the punch time when approved; punches are never edited | Pay adjustments after a run is paid are still not available. |
 | **Lunch paid or unpaid (confirmed requirement)** | At clock-out the user says whether lunch was paid or unpaid. This needs a field, most likely on the clock-out batch or the session, plus payroll rules. | Not built; needs its own migration |
 | Overtime and holiday pay | Payroll line fields or a line type | Not calculated |
 | Mock-location and clock-skew flags | New `LocationStatus` values; skew is already computable from `captured_at` and `received_at` | Not flagged |
@@ -54,7 +54,7 @@ The remaining questions are triaged by their impact on it.
 
 | # | Question | Current behaviour |
 | --- | --- | --- |
-| T1 | **Stuck open sessions.** A session can stay open: the employee forgot to clock out, a clock-out was lost, or one was rejected (`clock_out_rejected`). That blocks the employee's next clock-in. Should Admins be able to enter or correct a clock-out, and should sessions auto-close after N hours? | Open until a valid clock-out arrives. Needs the correction design (Category 2). |
+| T1 | ~~**Stuck open sessions.**~~ | **Resolved 2026-12-09 (ADR 013):** the employee requests `close_open_session` (or a Manager or Admin applies it directly); approval closes the session and the employee can clock in again. There is still no automatic closing after N hours. |
 | T2 | ~~Can LeadHands make review decisions?~~ | **Resolved:** no. Managers and Admins review. |
 | T3 | **Clock-ins on non-active jobs.** Should `planned` or `on_hold` jobs accept clock-ins? | Only `active` jobs accept clock-ins; clock-outs work for any status |
 | T4 | **Very old offline events.** Should events captured, say, more than 7 days before sync be flagged? | Not flagged |
@@ -66,8 +66,8 @@ All confirmed as future work; nothing implemented yet.
 
 | Item | Notes |
 | --- | --- |
-| Attendance correction requests and correction audit | Employees request corrections from Managers and Admins (D20). LeadHands edit their crew's timesheets through the same workflow. **Recommended design:** append-only correction records that reference the original punch, store the requested and approved values, the requester, the approver and the reason, and recompute the session. Original batches and punches are never edited. Approval follows the same rule as reviews: never your own. |
-| Backdated attendance | Only through the correction workflow. Administrative entries must currently be within 15 minutes of capture. |
+| Attendance correction requests and correction audit | **Implemented 2026-12-09** ([ADR 013](../decisions/013-attendance-corrections.md)). Employees and Crew Leaders request corrections for **their own sessions only** (D20, revised by Q2); Managers and Admins decide them, or correct someone else's session directly, never their own. **Possible follow-up:** Crew Leaders requesting on behalf of their crew (workers without the app). |
+| Backdated attendance | Through the correction workflow (ADR 013). Administrative entries must still be within 15 minutes of capture. |
 | Job number generation | Format and timing undecided (D12) |
 | Job-to-client relationship | **Implemented 2026-12-02 (ADR 012, Phase 2):** a job has at most one client, or none (client-pending); see CB2 to CB5 (D13) |
 | Detailed GPS authorization | Locations are captured only at punch time; no background tracking (D14) |
@@ -164,7 +164,7 @@ All confirmed as future work; nothing implemented yet.
 
 | # | Question | Current behaviour |
 | --- | --- | --- |
-| W-a | **Correcting a finished workday** (wrong lunch, finished too early) | Not possible. Needs the future Manager/Admin correction workflow with a reason and audit trail. |
+| W-a | **Correcting a finished workday's lunch** (wrong lunch choice) | **Still open.** The final clock-out *time* can be corrected (ADR 013), but not the lunch choice. A session closed by `close_open_session` does not finish the workday, so no lunch is deducted for it. Follow-up. |
 | W-b | ~~Paid lunch on a day shorter than one hour~~ | **Resolved 2026-12-09:** there is no paid-lunch credit any more, so a paid lunch never adds time |
 | W-c | ~~Where the daily deduction and credit are stored in payroll~~ | **Resolved 2026-12-09:** on each `PayrollLine` (`lunch_deduction_seconds`, plus elapsed, travel and payable seconds), allocated per R7 (ADR 005) |
 | W-d | **Retry of a rejected finishing clock-out with a different lunch** | Replays the rejection; the intent of rejected items is not stored |

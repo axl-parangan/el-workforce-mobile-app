@@ -48,8 +48,10 @@ the assignment. The **actor** is the `User` who performed the batch.
 
   Services enforce the rules that span assignments, such as never being
   clocked in to two jobs at once.
-- Batches, items and punches are never edited. The design for corrections is
-  deferred (see `docs/development/data-model.md`).
+- Batches, items and punches are never edited. Corrections are separate
+  append-only records; an approved one overrides the punch time when
+  effective session times are read
+  ([ADR 013](013-attendance-corrections.md), 2026-12-09).
 - Payroll consumes closed (and, where required, approved) sessions.
 
 ## Update (2026-11-10): moving between job sites

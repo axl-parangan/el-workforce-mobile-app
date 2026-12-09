@@ -11,6 +11,8 @@ from rest_framework.views import APIView
 
 from apps.timekeeping.models import BatchItemResult, ItemResultCode, PunchType
 from apps.timekeeping.selectors import attendance as selectors
+from apps.timekeeping.selectors import corrections as correction_selectors
+from apps.timekeeping.services import corrections as correction_services
 from apps.timekeeping.services.attendance import (
     AttendanceForbiddenError,
     AttendanceResult,
@@ -25,6 +27,7 @@ from common.timezones import work_date_for
 from . import serializers as s
 from .permissions import (
     CanRecordForOthers,
+    CanRequestCorrection,
     CanReviewAttendance,
     CanViewCrewStatus,
     CanViewOwnAttendance,
@@ -55,6 +58,12 @@ def _employee_or_403(user):
             "Your account is not linked to an employee record.", code="no_employee_profile"
         )
     return employee
+
+
+def _validated(serializer_class, data) -> dict:
+    serializer = serializer_class(data=data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
 
 
 def _filters(serializer_class, request: Request) -> dict:
@@ -273,3 +282,116 @@ class StaffSessionReviewView(APIView):
         review_session(session_id=pk, reviewer=request.user, **serializer.validated_data)
         session = selectors.sessions_for_display().get(pk=pk)
         return Response(s.StaffWorkSessionSerializer(session).data, status=status.HTTP_201_CREATED)
+
+
+# --- Attendance corrections (ADR 013) -------------------------------------------------
+
+
+def _correction_response(correction_id: int, status_code=status.HTTP_200_OK) -> Response:
+    correction = correction_selectors.corrections_for_display().get(pk=correction_id)
+    return Response(s.correction_list_data(correction), status=status_code)
+
+
+class SessionCorrectionCreateView(APIView):
+    """An employee asks to correct one of their own sessions."""
+
+    permission_classes = (CanRequestCorrection,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        data = _validated(s.CorrectionInputSerializer, request.data)
+        correction = correction_services.request_correction(
+            actor=request.user,
+            session_id=pk,
+            kind=data["kind"],
+            requested_time=data["requested_time"],
+            reason=data["reason"],
+        )
+        return _correction_response(correction.pk, status.HTTP_201_CREATED)
+
+
+class OwnCorrectionListView(generics.ListAPIView):
+    """Corrections of the caller's own sessions, newest first, any status."""
+
+    permission_classes = (CanRequestCorrection,)
+
+    def get_queryset(self):
+        return correction_selectors.own_corrections(self.request.user)
+
+    def list(self, request: Request, *args, **kwargs) -> Response:
+        page = self.paginate_queryset(self.get_queryset())
+        return self.get_paginated_response([s.correction_list_data(c) for c in page])
+
+
+class CorrectionWithdrawView(APIView):
+    permission_classes = (CanRequestCorrection,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        if not correction_selectors.own_corrections(request.user).filter(pk=pk).exists():
+            raise Http404
+        correction_services.withdraw_correction(actor=request.user, correction_id=pk)
+        return _correction_response(pk)
+
+
+class StaffCorrectionListView(generics.ListAPIView):
+    """Managers and Admins: corrections company-wide (``?status=``, ``?employee_id=``)."""
+
+    permission_classes = (CanReviewAttendance,)
+
+    def get_queryset(self):
+        return correction_selectors.staff_corrections(
+            **_filters(s.CorrectionFilterSerializer, self.request)
+        )
+
+    def list(self, request: Request, *args, **kwargs) -> Response:
+        page = self.paginate_queryset(self.get_queryset())
+        return self.get_paginated_response([s.correction_list_data(c) for c in page])
+
+
+class StaffCorrectionDetailView(APIView):
+    permission_classes = (CanReviewAttendance,)
+
+    def get(self, request: Request, pk: int) -> Response:
+        correction = correction_selectors.corrections_for_display().filter(pk=pk).first()
+        if correction is None:
+            raise Http404
+        late = correction_selectors.late_refused_clock_outs(correction)
+        return Response(s.correction_detail_data(correction, late))
+
+
+class StaffCorrectionApproveView(APIView):
+    permission_classes = (CanReviewAttendance,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        note = _validated(s.CorrectionDecisionSerializer, request.data)["decision_note"]
+        correction_services.approve_correction(
+            actor=request.user, correction_id=pk, decision_note=note
+        )
+        return _correction_response(pk)
+
+
+class StaffCorrectionRejectView(APIView):
+    permission_classes = (CanReviewAttendance,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        note = _validated(s.CorrectionDecisionSerializer, request.data)["decision_note"]
+        correction_services.reject_correction(
+            actor=request.user, correction_id=pk, decision_note=note
+        )
+        return _correction_response(pk)
+
+
+class StaffDirectCorrectionView(APIView):
+    """Managers and Admins correct someone else's session now (recorded as approved)."""
+
+    permission_classes = (CanReviewAttendance,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        data = _validated(s.CorrectionInputSerializer, request.data)
+        correction = correction_services.direct_correction(
+            actor=request.user,
+            session_id=pk,
+            kind=data["kind"],
+            requested_time=data["requested_time"],
+            reason=data["reason"],
+        )
+        return _correction_response(correction.pk, status.HTTP_201_CREATED)

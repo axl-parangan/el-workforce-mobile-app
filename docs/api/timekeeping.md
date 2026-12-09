@@ -19,6 +19,14 @@ Errors use the standard envelope (`docs/api/README.md`).
 | GET | `staff/attendance/rejected-events/` | LeadHand (jobs they manage), Manager, Admin | Rejected punches (sync exceptions) |
 | GET | `staff/attendance/{id}/` | LeadHand (jobs they manage), Manager, Admin | Session with review history |
 | POST | `staff/attendance/{id}/review/` | Manager, Admin; **never your own timesheet** | Approve or reject a session |
+| POST | `timekeeping/sessions/{id}/corrections/` | Every role (`attendance.request_correction`), **own sessions only** | Request a correction |
+| GET | `timekeeping/corrections/` | Every role (`attendance.request_correction`) | Corrections of my sessions |
+| POST | `timekeeping/corrections/{id}/withdraw/` | The requester | Withdraw a pending request |
+| GET | `staff/attendance/corrections/` | Manager, Admin (`attendance.review`) | Corrections (`?status=`, `?employee_id=`) |
+| GET | `staff/attendance/corrections/{id}/` | Manager, Admin | One correction, its session, late refused clock-outs |
+| POST | `staff/attendance/corrections/{id}/approve/` | Manager, Admin; **never your own session** | Apply a pending correction |
+| POST | `staff/attendance/corrections/{id}/reject/` | Manager, Admin; **never your own session** | Refuse it, with a note |
+| POST | `staff/attendance/{id}/corrections/` | Manager, Admin; **never your own session** | Correct a session directly |
 
 **A LeadHand manages a job** when they are its `lead_hand` **and** hold an
 active assignment on it (ADR 011). Managers and Admins work company-wide.
@@ -433,9 +441,13 @@ The geofence is a circle around the job's coordinates, 100 m by default.
 - `flagged=true` lists sessions with any exception flag, whatever their
   review status (K4). Any other boolean value, or leaving it out, applies no
   filter; a non-boolean value is a 400.
-- `needs_review=true` lists the sessions a reviewer should decide: sessions
-  still `pending`, plus closed sessions flagged `clock_out_rejected` that no
-  one has reviewed (they hold their day back from payroll). The app's
+- `needs_review=true` lists the sessions a reviewer should decide:
+  - sessions still `pending`;
+  - closed sessions flagged `clock_out_rejected` that are not yet resolved,
+    by a review or by an approved clock-out correction;
+  - sessions with a pending correction.
+
+  All of these hold their day back from payroll. The app's
   Reports "Needs review" tile counts this list. Like `flagged`, only `true`
   filters.
 - `exceptions/` lists sessions with `review_status = pending`. Flags no
@@ -473,3 +485,106 @@ and applied in `apps/timekeeping/api/permissions.py` and the scope selectors:
 - **Managers and Admins** have company-wide access and can review anyone's
   timesheet except their own.
 - **Employees** have no staff access.
+
+## Attendance corrections
+
+Design: [ADR 013](../decisions/013-attendance-corrections.md). Punches and
+batches are never modified. An **approved** correction overrides the punch
+time wherever session times are used: payloads, overlap checks, workday
+hours, payroll lines and the CSV export.
+
+### Effective times in session payloads
+
+- `clock_in` and `clock_out` are the punches **as recorded**, with their
+  location.
+- `effective_clock_in_at` and `effective_clock_out_at` are the times every
+  calculation uses. Each is the latest approved correction of that kind,
+  otherwise the punch.
+- `duration_seconds` is computed from the effective times.
+- `corrected` is true when any approved correction exists.
+  `has_pending_correction` is true when one is waiting for a decision.
+- `corrections` lists the session's corrections, newest first.
+- A corrected final clock-out also moves the workday's `finished_at`. Clock-ins
+  are refused from the effective finish time onwards.
+
+### Request: `POST timekeeping/sessions/{id}/corrections/`
+
+```json
+{"kind": "close_open_session", "requested_time": "2026-11-24T16:00:00-05:00",
+ "reason": "Forgot to clock out at the site."}
+```
+
+- `kind`:
+  - `clock_in`: for an open or closed session;
+  - `clock_out`: for a closed session;
+  - `close_open_session`: for an **open** session. On approval it closes the
+    session, so the employee can clock in again.
+- `requested_time` needs a UTC offset.
+- `reason` is trimmed and must have at least 10 characters.
+- **201** with the correction, status `pending`.
+- Only your own sessions: anyone else's session is a **404**, including your
+  crew's.
+
+```json
+{"id": 31, "session_id": 88, "kind": "close_open_session", "original_time": null,
+ "requested_time": "2026-11-24T16:00:00-05:00", "reason": "Forgot to clock out at the site.",
+ "status": "pending", "requested_by": {"id": 3, "name": "Wendy Worker"},
+ "decided_by": null, "decided_at": null, "decision_note": "",
+ "created_at": "2026-11-25T07:10:00-05:00", "requested_after_seconds": 83400}
+```
+
+- `original_time` is the effective time being replaced; it is null for
+  `close_open_session`.
+- People are `{id, name}` only, never an email address or phone number.
+- `requested_after_seconds` is how long after the time being corrected the
+  request was made:
+  - after the original clock-in, for `clock_in`;
+  - after the original clock-out, for `clock_out`;
+  - after the session's effective clock-in, for `close_open_session`.
+
+### Decisions
+
+- **Approve:** `POST staff/attendance/corrections/{id}/approve/` with
+  `{"decision_note": "optional"}`. Every time rule is checked again first; if
+  one fails, the request stays pending.
+- **Reject:** `POST …/reject/` with `{"decision_note": "required"}`. Nothing
+  changes.
+- **Withdraw:** `POST timekeeping/corrections/{id}/withdraw/`, by the
+  requester, while pending.
+- **Direct correction:** `POST staff/attendance/{session_id}/corrections/`,
+  with the same body as a request. It is applied at once and recorded as
+  requested and approved by the caller.
+- **Staff detail:** `GET staff/attendance/corrections/{id}/` adds `session`
+  (employee, job, work date, status) and `late_refused_clock_outs`. These are
+  refused clock-outs of the session's employee and job, received after the
+  request (`captured_at`, `received_at`, `code`), for information only.
+
+### Errors
+
+| Status and `code` | When |
+| --- | --- |
+| 404 | Requesting on someone else's session; an unknown session or correction |
+| 403 `permission_denied` | Deciding or correcting directly without `attendance.review` |
+| 403 `cannot_correct_own_session` | Deciding, or directly applying, a correction to your own session |
+| 403 `correction_not_requester` | Withdrawing someone else's request |
+| 409 `correction_already_pending` | The session already has a pending request (also for direct corrections) |
+| 409 `correction_not_pending` | Deciding or withdrawing a request that is no longer pending |
+| 400 `correction_kind_invalid` | `close_open_session` on a closed session, or `clock_out` on an open one |
+| 400 `correction_time_in_future` | The requested time is in the future |
+| 400 `correction_out_of_order` | The clock-out would not be after the clock-in |
+| 400 `correction_changes_work_date` | A corrected clock-in on another work date (America/Toronto) |
+| 409 `correction_overlaps_session` | It would overlap another session of the employee (touching is fine) |
+| 400 `correction_too_long` | The session would be longer than 16 hours |
+| 400 `correction_no_change` | The requested time equals the current effective time |
+| 400 `validation_error` | A reason shorter than 10 characters, a rejection without a note, or a bad body |
+| 409 `session_in_locked_payroll` | The session has a line in an approved or paid payroll run |
+
+### Payroll and review effects
+
+- **A pending correction holds the employee's whole day back** from payroll
+  (the incomplete reason `correction_pending`). Approval releases it.
+- **Approving a correction does not change `review_status`.**
+- **An approved `clock_out` or `close_open_session` correction resolves
+  `clock_out_rejected`**, as a review decision does (ADR 005, R4). A
+  `clock_in` correction does not.
+- **`needs_review=true`** also lists sessions with a pending correction.

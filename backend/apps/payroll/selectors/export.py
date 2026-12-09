@@ -5,7 +5,9 @@ Two kinds:
 - ``summary``: one row per employee per job, then one total row per employee
   (``job_number`` = ``ALL JOBS``) and a grand total row (``employee_name`` =
   ``ALL EMPLOYEES``).
-- ``detail``: one row per payroll line (session).
+- ``detail``: one row per payroll line (session). ``clock_in`` and ``clock_out``
+  are the **effective** times (ADR 013); ``corrected`` says whether an approved
+  correction changed either of them.
 
 Hours have 4 decimals and money 2, as in the API. ``payable_hours`` is the sum
 of the lines' ``hours_paid``, and money the sum of the lines' amounts, so the
@@ -26,7 +28,7 @@ from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
 from apps.payroll.selectors.runs import calculate_period
 from apps.payroll.services.calculations import workday_warnings
 from apps.timekeeping.models import WorkSession
-from apps.timekeeping.selectors.attendance import with_punch_times
+from apps.timekeeping.selectors.attendance import with_session_times
 from common.csv_safety import csv_text
 from common.pay_periods import PayPeriod
 from common.timezones import to_company_time
@@ -60,6 +62,7 @@ DETAIL_COLUMNS = (
     "client",
     "clock_in",
     "clock_out",
+    "corrected",
     "elapsed_hours",
     "lunch_deducted_hours",
     "travel_hours",
@@ -91,8 +94,10 @@ class ExportLine:
     client_name: str
     work_date: date
     is_prior_period: bool
+    #: Effective times (ADR 013): an approved correction overrides the punch.
     clock_in: datetime | None
     clock_out: datetime | None
+    corrected: bool
     elapsed_seconds: int
     lunch_deduction_seconds: int
     travel_seconds: int
@@ -113,13 +118,14 @@ def _money(value: Decimal) -> Decimal:
 
 
 def _session_facts(session_ids) -> dict[int, dict]:
-    """Clock times, review status and employee number of the given sessions (one query)."""
+    """Effective clock times, correction flag, review status and employee number (one query)."""
     return {
         row["pk"]: row
-        for row in with_punch_times(WorkSession.objects.filter(pk__in=list(session_ids))).values(
+        for row in with_session_times(WorkSession.objects.filter(pk__in=list(session_ids))).values(
             "pk",
             "clock_in_at",
             "clock_out_at",
+            "is_corrected",
             "review_status",
             "assignment__employee__employee_number",
         )
@@ -149,6 +155,7 @@ def run_lines(run: PayrollRun) -> list[ExportLine]:
             is_prior_period=line.is_prior_period,
             clock_in=facts[line.session_id]["clock_in_at"],
             clock_out=facts[line.session_id]["clock_out_at"],
+            corrected=facts[line.session_id]["is_corrected"],
             elapsed_seconds=line.elapsed_seconds,
             lunch_deduction_seconds=line.lunch_deduction_seconds,
             travel_seconds=line.travel_seconds,
@@ -178,6 +185,7 @@ def preview_lines(period: PayPeriod) -> list[ExportLine]:
             is_prior_period=line.is_prior_period,
             clock_in=facts[line.session_id]["clock_in_at"],
             clock_out=facts[line.session_id]["clock_out_at"],
+            corrected=facts[line.session_id]["is_corrected"],
             elapsed_seconds=line.hours.elapsed_seconds,
             lunch_deduction_seconds=line.hours.lunch_deduction_seconds,
             travel_seconds=line.hours.travel_seconds,
@@ -297,6 +305,7 @@ def detail_rows(lines: list[ExportLine]) -> list[list]:
             line.client_name,
             _iso(line.clock_in),
             _iso(line.clock_out),
+            "true" if line.corrected else "false",
             *_amounts([line]),
             line.review_status,
             ";".join(warnings[(line.employee_id, line.work_date)]),

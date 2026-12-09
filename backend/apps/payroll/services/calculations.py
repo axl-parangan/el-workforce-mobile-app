@@ -35,6 +35,7 @@ HOURS_QUANTUM = Decimal("0.0001")
 
 INCOMPLETE_OPEN_SESSION = "open_session"
 INCOMPLETE_CLOCK_OUT_REJECTED = "clock_out_rejected"
+INCOMPLETE_CORRECTION_PENDING = "correction_pending"
 
 
 def seconds_to_hours(seconds: int) -> Decimal:
@@ -150,6 +151,10 @@ class SessionFacts:
     clock_out_at: datetime | None
     #: Travel answered at the accepted clock-out that closed the session (None = 0).
     travel_minutes: int | None = None
+    #: A correction of this session is waiting for a decision (ADR 013).
+    has_pending_correction: bool = False
+    #: An approved clock_out or close_open_session correction exists (ADR 013, Q1).
+    has_clock_out_correction: bool = False
 
     @property
     def is_rejected(self) -> bool:
@@ -163,15 +168,27 @@ class SessionFacts:
     def travel_seconds(self) -> int:
         return (self.travel_minutes or 0) * 60
 
-    def incomplete_reason(self) -> str | None:
+    def incomplete_reasons(self) -> list[str]:
+        """Why this session holds its day back (empty when it does not).
+
+        - ``open_session``: not closed yet.
+        - ``clock_out_rejected``: a refused clock-out not yet resolved, either by
+          a review decision (R4) or by an approved clock_out / close_open_session
+          correction (ADR 013, Q1). A clock_in correction does not resolve it.
+        - ``correction_pending``: a correction is waiting for a decision.
+        """
+        reasons = []
         if self.session_status != SessionStatus.CLOSED:
-            return INCOMPLETE_OPEN_SESSION
-        if (
+            reasons.append(INCOMPLETE_OPEN_SESSION)
+        elif (
             SessionExceptionFlag.CLOCK_OUT_REJECTED in self.exception_flags
             and self.review_status not in _DECIDED
+            and not self.has_clock_out_correction
         ):
-            return INCOMPLETE_CLOCK_OUT_REJECTED
-        return None
+            reasons.append(INCOMPLETE_CLOCK_OUT_REJECTED)
+        if self.has_pending_correction:
+            reasons.append(INCOMPLETE_CORRECTION_PENDING)
+        return reasons
 
 
 @dataclass(frozen=True)
@@ -198,12 +215,13 @@ def evaluate_workday(
     """Apply the eligibility and completeness rules to one employee-day.
 
     A session counts when it is closed and not rejected. The day is
-    incomplete (held back) when a session is open, or carries an unreviewed
-    ``clock_out_rejected``. With no eligible session left, no lunch applies.
+    incomplete (held back) when a session is open, carries an unresolved
+    ``clock_out_rejected``, or has a pending correction. With no eligible
+    session left, no lunch applies.
     Travel counts only on eligible sessions.
     """
     sessions = sorted(sessions, key=lambda s: s.id)
-    reasons = sorted({r for s in sessions if (r := s.incomplete_reason()) is not None})
+    reasons = sorted({r for s in sessions for r in s.incomplete_reasons()})
     eligible = [s for s in sessions if not s.is_rejected]
     rejected = [s for s in sessions if s.is_rejected]
     hours = None

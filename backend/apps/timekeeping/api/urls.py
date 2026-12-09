@@ -13,5 +13,16 @@ urlpatterns = [
     path("status/", views.StatusView.as_view(), name="status"),
     path("sessions/", views.SessionListView.as_view(), name="session-list"),
     path("sessions/<int:pk>/", views.SessionDetailView.as_view(), name="session-detail"),
+    path(
+        "sessions/<int:pk>/corrections/",
+        views.SessionCorrectionCreateView.as_view(),
+        name="session-corrections",
+    ),
+    path("corrections/", views.OwnCorrectionListView.as_view(), name="corrections"),
+    path(
+        "corrections/<int:pk>/withdraw/",
+        views.CorrectionWithdrawView.as_view(),
+        name="correction-withdraw",
+    ),
     path("jobs/<int:job_id>/crew/", views.CrewStatusView.as_view(), name="crew-status"),
 ]

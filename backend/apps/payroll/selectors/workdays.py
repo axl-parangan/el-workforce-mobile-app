@@ -17,17 +17,19 @@ from django.db.models import OuterRef, QuerySet, Subquery
 
 from apps.payroll.services.calculations import (
     INCOMPLETE_CLOCK_OUT_REJECTED,
+    INCOMPLETE_CORRECTION_PENDING,
     INCOMPLETE_OPEN_SESSION,
     SessionFacts,
     Workday,
     evaluate_workday,
 )
 from apps.timekeeping.models import PunchType, TimePunch, WorkdayClosure, WorkSession
-from apps.timekeeping.selectors.attendance import with_punch_times
+from apps.timekeeping.selectors.attendance import with_session_times
 from apps.workforce.models import Employee
 
 __all__ = [
     "INCOMPLETE_CLOCK_OUT_REJECTED",
+    "INCOMPLETE_CORRECTION_PENDING",
     "INCOMPLETE_OPEN_SESSION",
     "SessionFacts",
     "Workday",
@@ -39,11 +41,13 @@ __all__ = [
 
 
 def with_payroll_facts(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
-    """Annotate punch times and the travel of the accepted clock-out (one query)."""
+    """Annotate effective session times, correction state and the travel of the
+    accepted clock-out punch (one query). A session closed by a correction has no
+    clock-out punch, so its travel is 0."""
     travel = TimePunch.objects.filter(
         session=OuterRef("pk"), punch_type=PunchType.CLOCK_OUT
     ).values("batch_item__travel_minutes")[:1]
-    return with_punch_times(queryset).annotate(travel_minutes=Subquery(travel))
+    return with_session_times(queryset).annotate(travel_minutes=Subquery(travel))
 
 
 def facts_of(session: WorkSession) -> SessionFacts:
@@ -56,6 +60,8 @@ def facts_of(session: WorkSession) -> SessionFacts:
         clock_in_at=session.clock_in_at,
         clock_out_at=session.clock_out_at,
         travel_minutes=session.travel_minutes,
+        has_pending_correction=session.has_pending_correction,
+        has_clock_out_correction=session.has_clock_out_correction,
     )
 
 

@@ -14,6 +14,8 @@ from apps.timekeeping.models import (
     AttendanceBatch,
     AttendanceBatchItem,
     BatchSource,
+    CorrectionKind,
+    CorrectionStatus,
     LunchType,
     PunchType,
     ReviewDecision,
@@ -24,6 +26,7 @@ from apps.timekeeping.models import (
 )
 from apps.timekeeping.services.attendance import AttendanceEvent
 from apps.timekeeping.services.location_validation import flags_require_review
+from apps.timekeeping.services.workdays import finished_at
 from apps.workforce.models import Employee
 
 # --- Input fields ------------------------------------------------------------------
@@ -340,6 +343,11 @@ class WorkSessionSerializer(serializers.ModelSerializer):
     reviewed_by = serializers.SerializerMethodField()
     workday = serializers.SerializerMethodField()
     travel_minutes = serializers.SerializerMethodField()
+    effective_clock_in_at = serializers.SerializerMethodField()
+    effective_clock_out_at = serializers.SerializerMethodField()
+    corrected = serializers.SerializerMethodField()
+    has_pending_correction = serializers.SerializerMethodField()
+    corrections = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkSession
@@ -353,6 +361,11 @@ class WorkSessionSerializer(serializers.ModelSerializer):
             "exception_flags",
             "clock_in",
             "clock_out",
+            "effective_clock_in_at",
+            "effective_clock_out_at",
+            "corrected",
+            "has_pending_correction",
+            "corrections",
             "duration_seconds",
             "travel_minutes",
             "reviewed_by",
@@ -366,6 +379,27 @@ class WorkSessionSerializer(serializers.ModelSerializer):
 
     def get_employee(self, session):
         return _employee(session.assignment.employee)
+
+    # ``clock_in`` / ``clock_out`` are the punches as recorded (the original times);
+    # these are the effective times every calculation uses (ADR 013).
+    def get_effective_clock_in_at(self, session):
+        return _datetime(session.clock_in_at)
+
+    def get_effective_clock_out_at(self, session):
+        return _datetime(session.clock_out_at)
+
+    def get_corrected(self, session) -> bool:
+        return bool(session.is_corrected)
+
+    def get_has_pending_correction(self, session) -> bool:
+        return bool(session.has_pending_correction)
+
+    def get_corrections(self, session) -> list[dict]:
+        """Every correction of the session, newest first (prefetched)."""
+        return [
+            correction_data(c, session_clock_in=session.clock_in_at)
+            for c in session.corrections.all()
+        ]
 
     def get_job(self, session):
         return _job(session.assignment.job)
@@ -517,7 +551,7 @@ def finished_workday_data(closure) -> dict | None:
     return {
         "work_date": closure.work_date.isoformat(),
         "lunch": closure.lunch,
-        "finished_at": _datetime(closure.final_item.batch.captured_at),
+        "finished_at": _datetime(finished_at(closure)),
     }
 
 
@@ -534,4 +568,95 @@ def crew_member_data(member: dict) -> dict:
             "job": _job(session.assignment.job),
             "clock_in_at": _datetime(session.clock_in_at),
         },
+    }
+
+
+# --- Attendance corrections (ADR 013) ----------------------------------------------
+
+
+def _person(user) -> dict | None:
+    """``{id, name}`` only: never an email or a phone number (A1)."""
+    if user is None:
+        return None
+    employee = getattr(user, "employee", None)
+    return {"id": user.pk, "name": user.get_full_name() or (employee.name if employee else "")}
+
+
+def requested_after_seconds(correction, session_clock_in) -> int | None:
+    """How long after the time being corrected the request was made (A2).
+
+    clock_in / clock_out: after the original time; close_open_session: after the
+    session's effective clock-in.
+    """
+    reference = (
+        session_clock_in
+        if correction.kind == CorrectionKind.CLOSE_OPEN_SESSION
+        else correction.original_time
+    )
+    if reference is None:
+        return None
+    return int((correction.created_at - reference).total_seconds())
+
+
+def correction_data(correction, *, session_clock_in=None) -> dict:
+    return {
+        "id": correction.pk,
+        "session_id": correction.session_id,
+        "kind": correction.kind,
+        "original_time": _datetime(correction.original_time),
+        "requested_time": _datetime(correction.requested_time),
+        "reason": correction.reason,
+        "status": correction.status,
+        "requested_by": _person(correction.requested_by),
+        "decided_by": _person(correction.decided_by),
+        "decided_at": _datetime(correction.decided_at),
+        "decision_note": correction.decision_note,
+        "created_at": _datetime(correction.created_at),
+        "requested_after_seconds": requested_after_seconds(correction, session_clock_in),
+    }
+
+
+class CorrectionInputSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=CorrectionKind.choices)
+    requested_time = AwareDateTimeField()
+    # The length rule (at least 10 characters, trimmed) is checked by the service.
+    reason = serializers.CharField(allow_blank=True, trim_whitespace=True, max_length=2000)
+
+
+class CorrectionDecisionSerializer(serializers.Serializer):
+    decision_note = serializers.CharField(
+        required=False, allow_blank=True, default="", trim_whitespace=True, max_length=2000
+    )
+
+
+class CorrectionFilterSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=CorrectionStatus.choices, required=False)
+    employee_id = serializers.IntegerField(required=False, min_value=1)
+
+
+def correction_list_data(correction) -> dict:
+    """A correction from ``corrections_for_display`` (with the session's effective clock-in)."""
+    return correction_data(correction, session_clock_in=correction.session_clock_in_at)
+
+
+def correction_detail_data(correction, late_refused: list[dict]) -> dict:
+    """The staff detail: the correction, its session and late refused clock-outs (A3)."""
+    session = correction.session
+    return {
+        **correction_list_data(correction),
+        "session": {
+            "id": session.pk,
+            "employee": _employee(session.assignment.employee),
+            "job": _job(session.assignment.job),
+            "work_date": session.work_date.isoformat(),
+            "session_status": session.session_status,
+        },
+        "late_refused_clock_outs": [
+            {
+                "captured_at": _datetime(item["captured_at"]),
+                "received_at": _datetime(item["received_at"]),
+                "code": item["code"],
+            }
+            for item in late_refused
+        ],
     }

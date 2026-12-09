@@ -38,7 +38,9 @@ standard envelope ([README](README.md)).
 ## What a run pays
 
 - **One line per eligible session**: closed and not rejected. Approval is
-  not required.
+  not required. Session times are the **effective** times: an approved
+  attendance correction overrides the punch
+  ([ADR 013](../decisions/013-attendance-corrections.md)).
 - **What a run for period P picks up:** every eligible session not yet on any
   payroll line with a work date on or before P's end. Earlier dates are
   included and marked `is_prior_period: true`.
@@ -53,8 +55,13 @@ standard envelope ([README](README.md)).
   - An employee's total is the sum of their lines. It may differ by a cent
     from total hours × rate.
 - **Excluded employee-days** are listed, never paid:
-  - `incomplete`: a session is still open, or a refused clock-out has not
-    been reviewed;
+  - `incomplete`, with one or more `incomplete_reasons`:
+    - `open_session`: a session is still open;
+    - `clock_out_rejected`: a refused clock-out has not been resolved, by a
+      review or by an approved clock-out correction;
+    - `correction_pending`: an attendance correction is waiting for a
+      decision ([ADR 013](../decisions/013-attendance-corrections.md)), labelled
+      "A correction is waiting for a decision".
   - `no_hourly_rate`: the employee's rate is 0.
 
   Inactive employees are paid for the sessions they worked.
@@ -287,7 +294,10 @@ The run as a CSV download.
 - **`detail`** columns, one row per line:
   - `work_date`, `is_prior_period` (`true`/`false`);
   - `employee_number`, `employee_name`, `job_number`, `client`;
-  - `clock_in`, `clock_out` (America/Toronto, ISO 8601);
+  - `clock_in`, `clock_out`: the **effective** times (America/Toronto,
+    ISO 8601), after any approved attendance correction;
+  - `corrected` (`true`/`false`): whether an approved correction changed
+    either time;
   - the same hours and money columns as the summary;
   - `review_status`;
   - `warnings` (codes separated by `;`, for the line's employee-day).

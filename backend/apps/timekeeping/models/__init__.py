@@ -13,17 +13,29 @@ from .choices import (
     SessionExceptionFlag,
     SessionStatus,
 )
+from .corrections import (
+    CLOCK_OUT_KINDS,
+    MIN_CORRECTION_REASON_LENGTH,
+    AttendanceCorrection,
+    CorrectionKind,
+    CorrectionStatus,
+)
 from .sessions import TimePunch, WorkSession, WorkSessionReview
 from .workdays import LunchType, WorkdayClosure
 
 __all__ = [
     "ACCEPTED_RESULT_CODES",
+    "CLOCK_OUT_KINDS",
     "MAX_TRAVEL_MINUTES",
+    "MIN_CORRECTION_REASON_LENGTH",
     "TRAVEL_STEP_MINUTES",
     "AttendanceBatch",
     "AttendanceBatchItem",
+    "AttendanceCorrection",
     "BatchItemResult",
     "BatchSource",
+    "CorrectionKind",
+    "CorrectionStatus",
     "ItemResultCode",
     "LocationStatus",
     "LunchType",

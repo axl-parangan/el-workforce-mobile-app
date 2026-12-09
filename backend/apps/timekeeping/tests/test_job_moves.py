@@ -21,7 +21,7 @@ from apps.timekeeping.models import (
     TimePunch,
     WorkSession,
 )
-from apps.timekeeping.selectors.attendance import with_punch_times
+from apps.timekeeping.selectors.attendance import with_session_times
 
 from .conftest import INSIDE, OUTSIDE, event, url
 
@@ -70,7 +70,7 @@ def punch(client, name, job, hhmm, location=INSIDE, expect=201):
 
 def sessions_of(employee):
     return list(
-        with_punch_times(WorkSession.objects.filter(assignment__employee=employee))
+        with_session_times(WorkSession.objects.filter(assignment__employee=employee))
         .select_related("assignment__job")
         .order_by("clock_in_at")
     )

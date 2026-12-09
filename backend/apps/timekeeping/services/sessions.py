@@ -30,7 +30,7 @@ from apps.timekeeping.models import (
     TimePunch,
     WorkSession,
 )
-from apps.timekeeping.selectors.attendance import with_punch_times
+from apps.timekeeping.selectors.attendance import with_session_times
 from apps.timekeeping.services import workdays
 from common.timezones import to_company_time, work_date_for
 
@@ -258,7 +258,7 @@ def _open_session(employee, *, lock: bool = False) -> WorkSession | None:
     ).select_related("assignment__job")
     if lock:
         queryset = queryset.select_for_update(of=("self",))
-    return with_punch_times(queryset).order_by("-created_at").first()
+    return with_session_times(queryset).order_by("-created_at").first()
 
 
 def _sessions_overlapping(employee, *, start: datetime, end: datetime):
@@ -268,7 +268,7 @@ def _sessions_overlapping(employee, *, start: datetime, end: datetime):
     not count as overlap.
     """
     return (
-        with_punch_times(
+        with_session_times(
             WorkSession.objects.filter(
                 assignment__employee=employee, session_status=SessionStatus.CLOSED
             )

@@ -24,20 +24,23 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from apps.timekeeping.models import AttendanceBatchItem, WorkdayClosure, WorkSession
+from apps.timekeeping.selectors.attendance import session_clock_out
 from apps.workforce.models import Employee
 
 
 def closure_for(employee: Employee, work_date: date) -> WorkdayClosure | None:
     return (
-        WorkdayClosure.objects.select_related("final_item__batch")
+        WorkdayClosure.objects.select_related("final_item__time_punch")
         .filter(employee=employee, work_date=work_date)
         .first()
     )
 
 
 def finished_at(closure: WorkdayClosure) -> datetime:
-    """The finish instant: the device time of the final clock-out."""
-    return closure.final_item.batch.captured_at
+    """The finish instant: the **effective** clock-out of the session that finished
+    the day (the final clock-out's device time, unless an approved correction
+    moved it; ADR 013)."""
+    return session_clock_out(closure.final_item.time_punch.session_id)
 
 
 def blocks_clock_in(closure: WorkdayClosure | None, at: datetime) -> bool:

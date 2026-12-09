@@ -5,13 +5,14 @@ from common.admin import ReadOnlyModelAdmin
 from .models import (
     AttendanceBatch,
     AttendanceBatchItem,
+    AttendanceCorrection,
     TimePunch,
     WorkSession,
     WorkSessionReview,
 )
 
 # Attendance records are written only by timekeeping services. The admin is
-# for inspection; reviews and corrections will get dedicated workflows.
+# for inspection; reviews and corrections have their own workflows (ADR 013).
 
 
 class AttendanceBatchItemInline(admin.TabularInline):
@@ -95,3 +96,11 @@ class WorkSessionReviewAdmin(ReadOnlyModelAdmin):
     list_display = ("reviewed_at", "session", "decision", "reviewed_by")
     list_filter = ("decision",)
     search_fields = ("reason", "session__assignment__employee__name")
+
+
+@admin.register(AttendanceCorrection)
+class AttendanceCorrectionAdmin(ReadOnlyModelAdmin):
+    """Corrections are requested and decided through the API (ADR 013)."""
+
+    list_display = ("created_at", "session", "kind", "status", "requested_by", "decided_by")
+    list_filter = ("kind", "status")

@@ -96,6 +96,7 @@ Each addition is backed by an earlier accepted decision.
 | `ATTENDANCE_BATCH_ITEM` (approved 2026-12-09, `timekeeping.0005`) | `travel_minutes` (nullable small integer) | Travel to the site answered at clock-out, paid at the normal rate (ADR 005, CB8). Null when not answered. |
 | `PAYROLL_LINE` (approved 2026-12-09, `payroll.0002`) | `work_date`, `is_prior_period`, `elapsed_seconds`, `lunch_deduction_seconds`, `travel_seconds`, `payable_seconds` (whole seconds) | The time breakdown behind `hours_paid`, the day's lunch allocation (R7) and prior-period pickup (R9). The migration refuses to run if lines already exist. |
 | `PAYROLL_RUN_EVENT` (new, approved 2026-12-09, `payroll.0003`) | `run` (PROTECT), `action`, `user` (PROTECT), `at`, `reason` (blank by default), `summary_totals` (JSON: line count, payable hours, final amount) | Append-only history of each payroll run: created, regenerated, approved, reopened, paid, cancelled |
+| `ATTENDANCE_CORRECTION` (new, approved 2026-12-09, `timekeeping.0006`) | `session` (PROTECT), `kind`, `original_time`, `requested_time`, `reason`, `requested_by` (PROTECT), `status`, `decided_by` (PROTECT, nullable), `decided_at`, `decision_note`, `created_at` | ADR 013: requests to change a session's clock-in or clock-out time, or to close an open session. Approved ones override punch times as effective times; punches are never edited. |
 
 ## Deviations from the ERD notation
 
@@ -120,6 +121,7 @@ Each addition is backed by an earlier accepted decision.
 | TimePunch | `batch_item` is unique (one punch per item); one clock-in and one clock-out per session |
 | PayrollRun | `period_end` ≥ `period_start`; approver and approval time set together; approved or paid status needs an approval; `paid_at` needs an approval |
 | PayrollLine | `session` is unique (paid once); hours and rate ≥ 0; `final_amount = gross_pay + adjustment_amount`; `payroll_line_payable_is_elapsed_minus_lunch_plus_travel`; `payroll_line_lunch_within_elapsed`; the four second counts ≥ 0. Lines of approved or paid runs are refused by the model's `save()`/`delete()` and the QuerySet's `update()`/`delete()`. |
+| AttendanceCorrection | `timekeeping_correction_kind_valid`; `timekeeping_correction_status_valid`; `timekeeping_correction_reason_min_length` (trimmed length ≥ 10); `timekeeping_correction_original_matches_kind` (`original_time` null exactly for `close_open_session`); `timekeeping_correction_one_pending_per_session` (partial unique index); `timekeeping_correction_decision_fields`; `timekeeping_correction_reject_needs_note`. A row leaves `pending` once, then the model refuses `save()`; `delete()` and the QuerySet's `update()`/`delete()` always refuse; the admin is read-only. |
 | PayrollRunEvent | `payroll_run_event_action_valid`; `payroll_run_event_reopen_needs_reason` (a reopened event has a non-blank reason). Rows are append-only: model `save()` on an existing row and `delete()` refuse, the QuerySet refuses `update()` and `delete()`, and the admin is read-only. |
 | JobNote | Content is not empty; `deleted_at` and `deleted_by` set together |
 | CompanySettings | Exactly one row (`id = 1`) |

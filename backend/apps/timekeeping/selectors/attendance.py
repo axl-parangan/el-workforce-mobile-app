@@ -1,21 +1,37 @@
 """Read-side queries for attendance.
 
-Session start/end instants are not stored on WorkSession: they are the
-``captured_at`` of the batches behind its clock-in and clock-out punches.
-``with_punch_times`` annotates them so queries and ordering can use them.
+Session start and end instants are not stored on WorkSession. **This module is
+the only place that turns punches into session times** (a test enforces it):
+``with_session_times`` annotates the **effective** times (ADR 013):
+
+- ``clock_in_at``: the latest approved ``clock_in`` correction, else the
+  clock-in punch's ``captured_at``;
+- ``clock_out_at``: the latest approved ``clock_out`` or ``close_open_session``
+  correction, else the clock-out punch's ``captured_at``, else null;
+- ``punch_clock_in_at`` / ``punch_clock_out_at``: the punch times as recorded;
+- ``is_corrected``, ``has_pending_correction`` and
+  ``has_clock_out_correction`` (an approved clock_out or close_open_session).
+
+"Latest" is by ``decided_at``, then ``id``. Punches and batches are never
+modified (ADR 003).
 """
 
 from __future__ import annotations
 
-from django.db.models import F, OuterRef, Prefetch, Q, QuerySet, Subquery
+from django.db.models import DateTimeField, Exists, F, OuterRef, Prefetch, Q, QuerySet, Subquery
+from django.db.models.functions import Coalesce
 
 from apps.accounts.models import User
 from apps.jobs.models import AssignmentStatus, Job, JobAssignment
 from apps.jobs.selectors.scope import attendance_jobs_for
 from apps.timekeeping.models import (
+    CLOCK_OUT_KINDS,
     AttendanceBatch,
     AttendanceBatchItem,
+    AttendanceCorrection,
     BatchItemResult,
+    CorrectionKind,
+    CorrectionStatus,
     PunchType,
     ReviewStatus,
     SessionExceptionFlag,
@@ -28,30 +44,91 @@ from apps.timekeeping.models import (
 from apps.workforce.models import Employee
 
 
-def _punch_time(punch_type: str) -> Subquery:
+def _punch_time(punch_type: str, session_ref: str) -> Subquery:
     return Subquery(
-        TimePunch.objects.filter(session=OuterRef("pk"), punch_type=punch_type).values(
+        TimePunch.objects.filter(session=OuterRef(session_ref), punch_type=punch_type).values(
             "batch_item__batch__captured_at"
-        )[:1]
+        )[:1],
+        output_field=DateTimeField(),
     )
 
 
-def with_punch_times(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
+def _approved(session_ref: str, kinds) -> QuerySet[AttendanceCorrection]:
+    return AttendanceCorrection.objects.filter(
+        session=OuterRef(session_ref), status=CorrectionStatus.APPROVED, kind__in=kinds
+    )
+
+
+def _corrected_time(session_ref: str, kinds) -> Subquery:
+    return Subquery(
+        _approved(session_ref, kinds).order_by("-decided_at", "-id").values("requested_time")[:1],
+        output_field=DateTimeField(),
+    )
+
+
+def effective_clock_in(session_ref: str = "pk"):
+    """The effective clock-in of the session at ``session_ref`` (an expression)."""
+    return Coalesce(
+        _corrected_time(session_ref, (CorrectionKind.CLOCK_IN,)),
+        _punch_time(PunchType.CLOCK_IN, session_ref),
+        output_field=DateTimeField(),
+    )
+
+
+def effective_clock_out(session_ref: str = "pk"):
+    """The effective clock-out of the session at ``session_ref`` (an expression)."""
+    return Coalesce(
+        _corrected_time(session_ref, CLOCK_OUT_KINDS),
+        _punch_time(PunchType.CLOCK_OUT, session_ref),
+        output_field=DateTimeField(),
+    )
+
+
+def with_session_times(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
+    """Effective session times and correction state (see the module docstring)."""
     return queryset.annotate(
-        clock_in_at=_punch_time(PunchType.CLOCK_IN),
-        clock_out_at=_punch_time(PunchType.CLOCK_OUT),
+        punch_clock_in_at=_punch_time(PunchType.CLOCK_IN, "pk"),
+        punch_clock_out_at=_punch_time(PunchType.CLOCK_OUT, "pk"),
+        clock_in_at=effective_clock_in(),
+        clock_out_at=effective_clock_out(),
+        is_corrected=Exists(_approved("pk", CorrectionKind.values)),
+        has_clock_out_correction=Exists(_approved("pk", CLOCK_OUT_KINDS)),
+        has_pending_correction=Exists(
+            AttendanceCorrection.objects.filter(
+                session=OuterRef("pk"), status=CorrectionStatus.PENDING
+            )
+        ),
+    )
+
+
+def session_clock_out(session_id: int):
+    """The effective clock-out of one session (one query)."""
+    return (
+        with_session_times(WorkSession.objects.filter(pk=session_id))
+        .values_list("clock_out_at", flat=True)
+        .first()
     )
 
 
 def with_workday(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
-    """Annotate the closure of each session's work date (lunch, finish time, final session)."""
+    """Annotate the closure of each session's work date (lunch, finish time, final session).
+
+    The finish time is the **effective** clock-out of the session that finished
+    the day, so a corrected final clock-out moves it (ADR 013).
+    """
     closure = WorkdayClosure.objects.filter(
         employee=OuterRef("assignment__employee"), work_date=OuterRef("work_date")
     )
     return queryset.annotate(
         workday_lunch=Subquery(closure.values("lunch")[:1]),
-        workday_finished_at=Subquery(closure.values("final_item__batch__captured_at")[:1]),
         workday_final_session_id=Subquery(closure.values("final_item__time_punch__session_id")[:1]),
+    ).annotate(
+        workday_finished_at=Subquery(
+            WorkSession.objects.filter(pk=OuterRef("workday_final_session_id"))
+            .annotate(effective_out=effective_clock_out())
+            .values("effective_out")[:1],
+            output_field=DateTimeField(),
+        )
     )
 
 
@@ -63,7 +140,7 @@ def sessions_for_display(queryset: QuerySet[WorkSession] | None = None) -> Query
     )
     return (
         with_workday(
-            with_punch_times(
+            with_session_times(
                 queryset.select_related("assignment__employee", "assignment__job", "reviewed_by")
             )
         )
@@ -71,6 +148,12 @@ def sessions_for_display(queryset: QuerySet[WorkSession] | None = None) -> Query
         .annotate(payroll_run_status=F("payroll_line__payroll_run__status"))
         .prefetch_related(
             Prefetch("punches", queryset=punches),
+            Prefetch(
+                "corrections",
+                queryset=AttendanceCorrection.objects.select_related(
+                    "requested_by__employee", "decided_by__employee"
+                ),
+            ),
             Prefetch("reviews", queryset=WorkSessionReview.objects.select_related("reviewed_by")),
         )
     )
@@ -160,13 +243,24 @@ def staff_session_list(
 
 
 def _needs_review() -> Q:
-    """Sessions a reviewer should decide: older ``pending`` sessions, and closed
-    sessions with a rejected clock-out that nobody has reviewed yet (those hold
-    their day back from payroll, ADR 005)."""
-    return Q(review_status=ReviewStatus.PENDING) | Q(
-        session_status=SessionStatus.CLOSED,
-        exception_flags__contains=[SessionExceptionFlag.CLOCK_OUT_REJECTED],
-        review_status=ReviewStatus.NOT_REQUIRED,
+    """Sessions a reviewer should decide: older ``pending`` sessions, closed
+    sessions with a rejected clock-out that nobody has resolved yet, and
+    sessions with a pending correction (both hold their day back, ADR 005/013)."""
+    pending_correction = Exists(
+        AttendanceCorrection.objects.filter(session=OuterRef("pk"), status=CorrectionStatus.PENDING)
+    )
+    clock_out_corrected = Exists(_approved("pk", CLOCK_OUT_KINDS))
+    return (
+        Q(review_status=ReviewStatus.PENDING)
+        | (
+            Q(
+                session_status=SessionStatus.CLOSED,
+                exception_flags__contains=[SessionExceptionFlag.CLOCK_OUT_REJECTED],
+                review_status=ReviewStatus.NOT_REQUIRED,
+            )
+            & ~Q(clock_out_corrected)
+        )
+        | Q(pending_correction)
     )
 
 
@@ -204,7 +298,7 @@ def crew_status(job: Job) -> list[dict]:
     employee_ids = [assignment.employee_id for assignment in assignments]
     open_sessions = {
         session.assignment.employee_id: session
-        for session in with_punch_times(
+        for session in with_session_times(
             WorkSession.objects.filter(
                 assignment__employee_id__in=employee_ids, session_status=SessionStatus.OPEN
             ).select_related("assignment__job")

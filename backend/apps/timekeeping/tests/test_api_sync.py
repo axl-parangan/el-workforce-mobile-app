@@ -15,7 +15,7 @@ from apps.timekeeping.models import (
     TimePunch,
     WorkSession,
 )
-from apps.timekeeping.selectors.attendance import with_punch_times
+from apps.timekeeping.selectors.attendance import with_session_times
 
 from .conftest import AFTERNOON, EVENING, MORNING, NOON, event, url
 
@@ -35,7 +35,7 @@ def clock_out(job, at=NOON, **extra):
 
 
 def session_times(session_id):
-    session = with_punch_times(WorkSession.objects.filter(pk=session_id)).get()
+    session = with_session_times(WorkSession.objects.filter(pk=session_id)).get()
     return (
         session.clock_in_at.isoformat(),
         session.clock_out_at and session.clock_out_at.isoformat(),

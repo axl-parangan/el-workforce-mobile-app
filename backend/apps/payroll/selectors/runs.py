@@ -28,6 +28,7 @@ from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
 from apps.payroll.selectors.workdays import facts_of, with_payroll_facts
 from apps.payroll.services.calculations import (
     INCOMPLETE_CLOCK_OUT_REJECTED,
+    INCOMPLETE_CORRECTION_PENDING,
     INCOMPLETE_OPEN_SESSION,
     LineHours,
     PaidShare,
@@ -47,6 +48,7 @@ REASON_LABELS = {
     EXCLUDED_NO_HOURLY_RATE: "No hourly rate set",
     INCOMPLETE_OPEN_SESSION: "A session is still open",
     INCOMPLETE_CLOCK_OUT_REJECTED: "A refused clock-out has not been reviewed",
+    INCOMPLETE_CORRECTION_PENDING: "A correction is waiting for a decision",
 }
 
 

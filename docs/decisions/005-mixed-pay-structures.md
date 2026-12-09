@@ -153,10 +153,18 @@ Implemented in `apps/payroll/selectors/workdays.py`:
   lunch is ignored and nothing is deducted (CB10/K3).
 - **A day is incomplete, and is held back from payroll as a whole,** when:
   - any of its sessions is still open (`open_session`); or
-  - a closed session carries `clock_out_rejected` and no Manager or Admin
-    has reviewed it (`clock_out_rejected`). Approving it releases the day
-    and the session counts; rejecting it excludes the session. The flag
-    itself is never cleared.
+  - a closed session carries `clock_out_rejected` and it is not resolved yet
+    (`clock_out_rejected`). It is resolved:
+    - by a review decision: approving releases the day and the session
+      counts; rejecting excludes the session;
+    - or by an **approved `clock_out` or `close_open_session` correction**
+      (ADR 013, Q1). A `clock_in` correction does not resolve it.
+
+    The flag itself is never cleared.
+  - a session has a pending attendance correction (`correction_pending`,
+    ADR 013).
+- **Session times are effective times** (ADR 013): an approved correction
+  overrides the punch time in workday hours and payroll lines.
 - Location and device-time flags never affect eligibility (ADR 004
   amendment).
 - A session counts entirely on the work date of its clock-in (ADR 008),

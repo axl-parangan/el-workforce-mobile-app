@@ -39,6 +39,24 @@ class SessionInLockedPayrollError(ApplicationError):
     default_code = "session_in_locked_payroll"
 
 
+def refuse_if_in_locked_payroll(session: WorkSession, *, action: str) -> None:
+    """Refuse when the session has a line in an approved or paid payroll run (R8).
+
+    Callers hold the shared payroll lock, so the run cannot change meanwhile.
+    """
+    locked_run = (
+        PayrollLine.objects.filter(session=session, payroll_run__status__in=LOCKED_STATUSES)
+        .values_list("payroll_run_id", "payroll_run__status")
+        .first()
+    )
+    if locked_run is not None:
+        run_id, run_status = locked_run
+        raise SessionInLockedPayrollError(
+            f"This session is paid in a {run_status} payroll run and can no longer be {action}.",
+            details={"payroll_run_id": run_id, "payroll_run_status": run_status},
+        )
+
+
 def review_session(
     *, session_id: int, reviewer: User, decision: str, reason: str
 ) -> WorkSessionReview:
@@ -61,18 +79,7 @@ def review_session(
             raise OwnTimesheetReviewError(
                 "You cannot review your own timesheet. Another Manager or Admin must review it.",
             )
-        locked_run = (
-            PayrollLine.objects.filter(session=session, payroll_run__status__in=LOCKED_STATUSES)
-            .values_list("payroll_run_id", "payroll_run__status")
-            .first()
-        )
-        if locked_run is not None:
-            run_id, run_status = locked_run
-            raise SessionInLockedPayrollError(
-                f"This session is paid in a {run_status} payroll run and can no longer be "
-                "reviewed.",
-                details={"payroll_run_id": run_id, "payroll_run_status": run_status},
-            )
+        refuse_if_in_locked_payroll(session, action="reviewed")
         if session.session_status != SessionStatus.CLOSED:
             raise SessionNotReviewableError(
                 "Only closed sessions can be reviewed. This session has no accepted clock-out.",

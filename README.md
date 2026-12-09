@@ -227,3 +227,5 @@ production-ready:
 - [Job reconciliation report (runbook)](docs/development/job-reconciliation.md)
 - [ADR 010: Clients](docs/decisions/010-clients.md)
 - [ADR 011: Roles and centralised authorization](docs/decisions/011-roles-and-authorization.md)
+- [ADR 012: Clients, Client Managers, billing allocation and invoicing](docs/decisions/012-client-billing.md)
+- [ADR 013: Attendance corrections](docs/decisions/013-attendance-corrections.md)

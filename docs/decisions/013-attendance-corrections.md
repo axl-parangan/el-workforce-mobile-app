@@ -1,0 +1,183 @@
+# ADR 013: Attendance corrections
+
+- Status: Accepted (2026-12-09), with decisions Q1 and Q2 and additions A1–A3.
+  Backend implemented (CP-5b); the mobile app follows (CP-5c).
+- Builds on:
+  - ADR 003 (batches and punches are never modified);
+  - ADR 008 (work dates);
+  - ADR 005 (payroll, R4 and R8);
+  - ADR 011 (capabilities).
+
+## Context
+
+Until now a wrong or missing punch could not be fixed. A forgotten clock-out
+left a session open and blocked the next clock-in (T1). Office entries cannot
+be backdated.
+
+The capability `attendance.request_correction` existed but was unused.
+
+## Decision
+
+### Model: `AttendanceCorrection` (append-only)
+
+- **Fields:**
+  - `session`;
+  - `kind`: `clock_in`, `clock_out` or `close_open_session`;
+  - `original_time`: a snapshot of the effective time being replaced. It is
+    null only for `close_open_session`.
+  - `requested_time`;
+  - `reason`: trimmed, at least 10 characters;
+  - `requested_by`;
+  - `status`: `pending`, `approved`, `rejected` or `withdrawn`;
+  - `decided_by`, `decided_at` and `decision_note` (required to reject);
+  - `created_at`.
+- **Immutability:** a row leaves `pending` once and is then immutable. The
+  model refuses `save()` and `delete()`, the QuerySet refuses `update()` and
+  `delete()`, and the admin is read-only.
+- **Database constraints:**
+  - `timekeeping_correction_kind_valid`
+  - `timekeeping_correction_status_valid`
+  - `timekeeping_correction_reason_min_length`
+  - `timekeeping_correction_original_matches_kind`
+  - `timekeeping_correction_one_pending_per_session` (a partial unique index)
+  - `timekeeping_correction_decision_fields`:
+    - pending: no decision fields set;
+    - approved or rejected: `decided_by` and `decided_at` set;
+    - withdrawn: only `decided_at` set.
+  - `timekeeping_correction_reject_needs_note`
+
+### Effective times
+
+Punches and batches are never modified. A session's times are:
+
+- **effective clock-in**: the `requested_time` of the latest **approved**
+  `clock_in` correction (latest by `decided_at`, then `id`); otherwise the
+  clock-in punch.
+- **effective clock-out**: the latest approved `clock_out` or
+  `close_open_session` correction; otherwise the clock-out punch; otherwise
+  null.
+
+`timekeeping.selectors.attendance.with_session_times` (it replaced
+`with_punch_times`) is the **only** place that turns punches into session
+times; a test enforces this. It annotates:
+
+- `clock_in_at` and `clock_out_at` (effective);
+- `punch_clock_in_at` and `punch_clock_out_at` (as recorded);
+- `is_corrected`, `has_pending_correction` and `has_clock_out_correction`.
+
+Every reader uses it:
+
+- session payloads and ordering;
+- crew status;
+- the open-session checks;
+- overlap checks on new punches;
+- the workday selector and `evaluate_workday`;
+- payroll lines;
+- the CSV export;
+- the **workday finish time**, which is the effective clock-out of the
+  session that finished the day.
+
+The work date is stored at clock-in and never changes, because a correction
+may not move it (ADR 008 unchanged).
+
+### `close_open_session`
+
+- It applies to an **open** session only. Approval marks the session closed
+  and its effective clock-out is the requested time. No punch is created.
+- The employee can then clock in again.
+- A late offline clock-out for that session is refused as `no_open_session`
+  and listed on the correction detail (A3).
+- A session closed this way does not finish the workday, so no lunch is
+  deducted (W-a stays open).
+
+### Rules
+
+| Rule | Refusal |
+|---|---|
+| Requests (`attendance.request_correction`) are for your **own** sessions only. Crew Leaders cannot request for their crew (Q2). | 404 |
+| Approve, reject and direct corrections need `attendance.review` (Managers and Admins). | 403 `permission_denied` |
+| Nobody decides, or directly applies, a correction to their own session. | 403 `cannot_correct_own_session` |
+| Only the requester can withdraw a pending request. | 403 `correction_not_requester` |
+| At most one pending request per session. A direct correction is also refused while one is pending. | 409 `correction_already_pending` |
+| Deciding or withdrawing a request that is no longer pending. | 409 `correction_not_pending` |
+| `close_open_session` is for an open session; `clock_out` is for a closed one. | 400 `correction_kind_invalid` |
+| The time is not in the future. | 400 `correction_time_in_future` |
+| The clock-out stays after the clock-in. | 400 `correction_out_of_order` |
+| A corrected clock-in stays on the session's work date (Toronto). | 400 `correction_changes_work_date` |
+| No overlap with the employee's other sessions (touching is allowed). | 409 `correction_overlaps_session` |
+| The session stays 16 hours or less. | 400 `correction_too_long` |
+| The time must differ from the current effective one. | 400 `correction_no_change` |
+| A reason of at least 10 characters; a note to reject. | 400 `validation_error` |
+| Not a session with a line in an approved or paid run. A draft is allowed; approving it is then refused as stale (F1). | 409 `session_in_locked_payroll` |
+
+- **When the rules are checked:** when a request is made, and again when it
+  is approved. If approval fails a rule, the request stays pending.
+- **Direct corrections:** a Manager or Admin may correct someone else's
+  session directly, with a reason. It is recorded as requested and approved
+  by them.
+
+**Lock order:** the shared payroll lock, then the employee row, then the
+session row, then the correction row. Punches lock the employee and then the
+session, reviews take the shared payroll lock and then the session, and
+payroll writes take the exclusive lock. So:
+
+- corrections serialise with punches and reviews;
+- a correction decision never interleaves with a payroll approval;
+- approve, reject and withdraw of one request cannot both succeed.
+
+### Payroll and review
+
+- **A pending correction holds the whole day back** (the incomplete reason
+  `correction_pending`).
+- **An approved correction** changes hours only through the effective times.
+- **A rejected or withdrawn correction** changes nothing.
+- **Q1:** an approved `clock_out` or `close_open_session` correction releases
+  a day held back by `clock_out_rejected`, exactly as a review decision does
+  (ADR 005, R4). A `clock_in` correction does not release it.
+- **`review_status` is independent.** A review decides whether a session is
+  paid at all; a correction decides its times. Approving a correction never
+  invents a review decision.
+- **`needs_review` and the Reports count** include sessions with a pending
+  correction. Sessions whose `clock_out_rejected` was resolved by a
+  correction drop out.
+- **Session payloads** show both sets of times and the correction history:
+  - `effective_clock_in_at` and `effective_clock_out_at`;
+  - the original punches (`clock_in`, `clock_out`);
+  - `corrected` and `has_pending_correction`;
+  - `corrections`.
+
+### Payload additions
+
+- **A1:** correction payloads name `requested_by` and `decided_by` as
+  `{id, name}` only, never an email address or phone number, for every role.
+- **A2:** `requested_after_seconds` is the request's `created_at` minus:
+  - the original clock-in, for `clock_in`;
+  - the original clock-out, for `clock_out`;
+  - the session's effective clock-in, for `close_open_session`.
+- **A3:** the staff correction detail lists `late_refused_clock_outs`:
+  refused clock-outs of the session's employee, on the session's assignment
+  or job, received after the request was made. Each has `captured_at`,
+  `received_at` and the refusal code.
+
+### API, migration and release
+
+- **API:** see `docs/api/timekeeping.md`, "Attendance corrections". There are
+  no new capabilities.
+- **Migration:** `timekeeping/0006` adds the table only.
+- **Release order:**
+  1. Ship the backend first. The new payload fields are additive, and older
+     apps ignore them.
+  2. Ship the mobile update (CP-5c) soon after, because older apps show the
+     original punch times.
+
+## Consequences and follow-ups
+
+- **Stuck open sessions (T1)** can now be closed, by a request or a direct
+  correction.
+- **Not covered, follow-ups:**
+  - lunch corrections (W-a);
+  - pay adjustments after a run is paid;
+  - moving a session to another work date;
+  - Crew Leaders requesting on behalf of their crew;
+  - travel on sessions closed by correction, which have no clock-out punch
+    and so no travel answer.
