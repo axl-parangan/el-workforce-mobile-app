@@ -41,6 +41,8 @@ export function describePayrollError(error: unknown): string {
         return typeof details.approvable_from === 'string'
           ? `This period can be approved from ${formatDateTime(details.approvable_from)}.`
           : 'This period has not ended yet, so it cannot be approved.';
+      case 'payroll_period_before_start':
+        return 'Payroll in this app starts later than this period. It was paid before, outside the app.';
       case 'payroll_run_exists':
         return 'A payroll run already exists for this period. Open it instead.';
       case 'payroll_run_not_draft':

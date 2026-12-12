@@ -119,6 +119,9 @@ export const periodsSchema = z.object({
       period_end: z.string(),
       is_current: z.boolean(),
       has_ended: z.boolean(),
+      // False for a period before the payroll start date: paid outside this system, so
+      // no run can be created or previewed. Older servers omit it.
+      available: z.boolean().optional().catch(true).default(true),
       run: z.object({ id: int, status: runStatusSchema }).nullable(),
     }),
   ),

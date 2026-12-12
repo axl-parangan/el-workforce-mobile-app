@@ -27,6 +27,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
 from apps.payroll.selectors.runs import calculate_period
 from apps.payroll.services.calculations import workday_warnings
+from apps.payroll.start_date import require_payable_period
 from apps.timekeeping.models import WorkSession
 from apps.timekeeping.selectors.attendance import with_session_times
 from common.csv_safety import csv_text
@@ -172,6 +173,7 @@ def run_lines(run: PayrollRun) -> list[ExportLine]:
 
 def preview_lines(period: PayPeriod) -> list[ExportLine]:
     """What a new run for ``period`` would hold now (reads only)."""
+    require_payable_period(period)
     plan = calculate_period(period)
     facts = _session_facts(line.session_id for line in plan.lines)
     return [

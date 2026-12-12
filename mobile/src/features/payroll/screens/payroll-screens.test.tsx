@@ -11,7 +11,8 @@ import type { CurrentUser } from '@/features/auth/schemas';
 import { makeUser } from '@/test-utils/fixtures';
 import { renderWithQuery as render } from '@/test-utils/render';
 
-import type { PayPeriods, PayrollPreview, RunDetail } from '../schemas';
+import { describePayrollError } from '../format';
+import { periodsSchema, type PayPeriods, type PayrollPreview, type RunDetail } from '../schemas';
 import { PayrollPeriodsScreen } from './periods-screen';
 import { PayrollPreviewScreen } from './preview-screen';
 import { PayrollRunScreen } from './run-screen';
@@ -386,6 +387,7 @@ const PERIODS: PayPeriods = {
       period_end: '2026-12-05',
       is_current: false,
       has_ended: true,
+      available: true,
       run: { id: 7, status: 'draft' },
     },
     {
@@ -393,9 +395,19 @@ const PERIODS: PayPeriods = {
       period_end: '2026-12-19',
       is_current: true,
       has_ended: false,
+      available: true,
       run: null,
     },
   ],
+};
+
+const BEFORE_START = {
+  period_start: '2026-11-08',
+  period_end: '2026-11-21',
+  is_current: false,
+  has_ended: true,
+  available: false,
+  run: null,
 };
 
 it('lists periods with their run status and opens a run or a preview', async () => {
@@ -412,6 +424,57 @@ it('lists periods with their run status and opens a run or a preview', async () 
   expect(mockPush).toHaveBeenLastCalledWith('/admin/payroll/runs/7');
   await fireEvent.press(screen.getByTestId('period-2026-12-06'));
   expect(mockPush).toHaveBeenLastCalledWith('/admin/payroll/preview?periodStart=2026-12-06');
+});
+
+it('shows a period before the payroll start date without a way to create or preview it', async () => {
+  mockUser = makeUser('admin');
+  mockRequest.mockImplementation(async (path: string) => {
+    if (path === '/payroll/periods/')
+      return { ...PERIODS, results: [BEFORE_START, ...PERIODS.results] };
+    throw new Error(path);
+  });
+  await render(<PayrollPeriodsScreen />);
+
+  const row = await screen.findByTestId('period-2026-11-08');
+  expect(row).toHaveTextContent(/2026-11-08.*Paid before payroll started in this app.*Not used/);
+  await fireEvent.press(row);
+  expect(mockPush).not.toHaveBeenCalled();
+  // The periods that can be used still open.
+  await fireEvent.press(screen.getByTestId('period-2026-12-06'));
+  expect(mockPush).toHaveBeenCalledWith('/admin/payroll/preview?periodStart=2026-12-06');
+});
+
+it('still opens an existing run of a period before the start date', async () => {
+  mockUser = makeUser('admin');
+  mockRequest.mockImplementation(async (path: string) => {
+    if (path === '/payroll/periods/') {
+      return {
+        ...PERIODS,
+        results: [{ ...BEFORE_START, run: { id: 3, status: 'paid' } }, ...PERIODS.results],
+      };
+    }
+    throw new Error(path);
+  });
+  await render(<PayrollPeriodsScreen />);
+
+  const row = await screen.findByTestId('period-2026-11-08');
+  expect(row).toHaveTextContent(/Paid$/);
+  await fireEvent.press(row);
+  expect(mockPush).toHaveBeenLastCalledWith('/admin/payroll/runs/3');
+});
+
+it('treats an older server without the field as available', async () => {
+  const parsed = periodsSchema.parse({
+    today: '2026-12-09',
+    results: [{ ...PERIODS.results[1], available: undefined }],
+  });
+  expect(parsed.results[0]?.available).toBe(true);
+});
+
+it('explains a refused period in plain language', () => {
+  expect(describePayrollError(new ApiError(400, 'payroll_period_before_start', 'x'))).toMatch(
+    /starts later than this period/,
+  );
 });
 
 it('refuses users without payroll.manage, without calling the API', async () => {

@@ -177,6 +177,32 @@ and K8), defined once in `common/pay_periods.py` (`period_for`,
 `current_period`, `next`, `previous`). Periods are ranges of company-timezone
 work dates.
 
+### Payroll start date (CP-6)
+
+Attendance recorded before the app replaced the old process was paid outside
+it. A run picks up every unpaid session up to its period's end (R9), so without
+a lower bound the first run would pay all of that history again as
+prior-period.
+
+- `PAYROLL_START_DATE` (environment variable; default **2026-12-06**, the
+  start of the first period paid through this system) is the first work date
+  payroll considers. It must be the first day of a pay period: a Django
+  system check (`payroll.E001`) fails on a misaligned date, and the app also
+  refuses to start (`ImproperlyConfigured`), since gunicorn does not run
+  checks. A value that is not `YYYY-MM-DD` stops startup too.
+- Work dates **before** it are ignored completely by `calculate_period`,
+  `preview_period`, the run and its draft exclusions, and the
+  `payroll_preview` and `payroll_readiness` commands: no lines, no
+  exclusions, no prior-period pickup. Those days are never judged.
+- `create_draft` and `preview_period` refuse a period that ends before it
+  (`payroll_period_before_start`, 400). `GET periods/` marks such periods
+  `available: false`. A run that already exists for one stays readable.
+- Reviews and corrections of those sessions stay allowed; they do not
+  affect payroll.
+- The setting is read at run time. Moving it **earlier** later would make
+  older unpaid history eligible again; moving it later would hide days not yet
+  paid. Change it only deliberately, before the affected period is paid.
+
 ## Deferred (requires schema additions when needed)
 
 - **Rate history** (effective-dated) and **compensation types** (daily,

@@ -19,7 +19,9 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
 from apps.payroll.selectors.export import KINDS, preview_csv
+from apps.payroll.start_date import require_payable_period
 from common.csv_safety import BOM
+from common.exceptions import ApplicationError
 from common.pay_periods import period_for
 
 
@@ -51,6 +53,11 @@ class Command(BaseCommand):
         path = Path(output) if output else None
         if path is not None and path.exists() and not options["overwrite"]:
             raise CommandError(f"{path} already exists. Use --overwrite to replace it.")
+
+        try:
+            require_payable_period(period)
+        except ApplicationError as error:
+            raise CommandError(error.message) from None
 
         with transaction.atomic():
             with connection.cursor() as cursor:

@@ -5,11 +5,14 @@ rules in ``apps.payroll.services.calculations``. It writes nothing; the run
 service stores what it returns.
 
 What a run for period P picks up (R9): every eligible session that is not on
-any payroll line yet and whose work date is on or before P's end, including
-dates before P's start (marked prior-period). Each employee-day is judged as a
-whole, already-paid sessions included. A day is **excluded** (listed, never
-paid) when it is incomplete, or the employee has no hourly rate (0). Inactive
-employees are paid like anyone else: their sessions were worked.
+any payroll line yet and whose work date is from the payroll start date
+(``PAYROLL_START_DATE``) to P's end, including dates before P's start (marked
+prior-period). Work dates before the payroll start date were paid outside this
+system: they are ignored completely, never judged, listed or picked up. Each
+employee-day is judged as a whole, already-paid sessions included. A day is
+**excluded** (listed, never paid) when it is incomplete, or the employee has no
+hourly rate (0). Inactive employees are paid like anyone else: their sessions
+were worked.
 
 Summaries also list **review warnings** per employee-day (display only; the
 thresholds are in ``apps.payroll.services.calculations``).
@@ -36,6 +39,7 @@ from apps.payroll.services.calculations import (
     calculate_workday_lines,
     workday_warnings,
 )
+from apps.payroll.start_date import payroll_start_date, require_payable_period
 from apps.timekeeping.models import ReviewStatus, WorkdayClosure, WorkSession
 from common.pay_periods import PayPeriod
 
@@ -129,8 +133,9 @@ def _unpaid(replacing: PayrollRun | None) -> Q:
 
 
 def _days_to_consider(period: PayPeriod, replacing: PayrollRun | None):
-    """Sessions of every employee-day up to the period's end with an unpaid, non-rejected
-    session; all sessions of those days are returned, paid ones included (one query)."""
+    """Sessions of every employee-day from the payroll start date to the period's end
+    with an unpaid, non-rejected session; all sessions of those days are returned, paid
+    ones included (one query)."""
     unpaid_same_day = (
         WorkSession.objects.filter(
             assignment__employee=OuterRef("assignment__employee"), work_date=OuterRef("work_date")
@@ -140,7 +145,9 @@ def _days_to_consider(period: PayPeriod, replacing: PayrollRun | None):
     )
     return (
         with_payroll_facts(
-            WorkSession.objects.filter(work_date__lte=period.end).filter(Exists(unpaid_same_day))
+            WorkSession.objects.filter(
+                work_date__gte=payroll_start_date(), work_date__lte=period.end
+            ).filter(Exists(unpaid_same_day))
         )
         .select_related("assignment__employee", "assignment__job__client", "payroll_line")
         .order_by("assignment__employee__name", "assignment__employee_id", "work_date", "pk")
@@ -346,7 +353,10 @@ def _exclusions(exclusions: list[Exclusion]) -> list[dict]:
 
 
 def preview_period(period: PayPeriod) -> dict:
-    """What a new run for ``period`` would hold now, without storing anything."""
+    """What a new run for ``period`` would hold now, without storing anything.
+
+    Refuses a period that ends before the payroll start date."""
+    require_payable_period(period)
     plan = calculate_period(period)
     rows = [
         _Row(

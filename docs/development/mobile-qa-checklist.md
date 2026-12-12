@@ -314,6 +314,11 @@ of real data or the demo data; payroll actions are online only.
   ones "Ended", later ones "Upcoming". Each shows its run status (Draft,
   Approved, Paid, Cancelled) or "No run". **Earlier periods** / **Later
   periods** move the window. Periods run Sunday to Saturday, two weeks.
+- [ ] **Before the payroll start date:** periods that end before
+  `PAYROLL_START_DATE` (default 2026-12-06) show "Paid before payroll started
+  in this app" and "Not used", with no chevron; tapping does nothing, so
+  there is no preview or Create. A run that already exists for such a period
+  still opens.
 - [ ] **Preview** (tap an ended period without a run): the banner says
   nothing is stored. Totals card (payable hours, final pay, worked, lunch
   deducted, travel, gross, adjustments). Employees expand to **By job**

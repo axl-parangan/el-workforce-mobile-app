@@ -5,11 +5,12 @@ Secrets and deployment-specific values are read from environment variables;
 nothing sensitive is hard-coded in this file.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 REPO_ROOT = BASE_DIR.parent
@@ -164,6 +165,19 @@ ATTENDANCE_ADMIN_ENTRY_MAX_AGE_SECONDS = env.int(
 # Upper bounds for one request.
 ATTENDANCE_MAX_GROUP_SIZE = 100
 ATTENDANCE_MAX_SYNC_EVENTS = 100
+
+# ---------------------------------------------------------------------------
+# Payroll
+# ---------------------------------------------------------------------------
+
+# The first pay period paid through this system (ADR 005). Attendance on earlier
+# work dates was paid outside it and is never picked up, judged or listed by
+# payroll. Must be the first day of a pay period: the app refuses to start
+# otherwise (system check ``payroll.E001``).
+try:
+    PAYROLL_START_DATE = date.fromisoformat(env("PAYROLL_START_DATE", default="2026-12-06"))
+except ValueError as error:
+    raise ImproperlyConfigured("PAYROLL_START_DATE must be a date, YYYY-MM-DD.") from error
 
 # ---------------------------------------------------------------------------
 # Static files

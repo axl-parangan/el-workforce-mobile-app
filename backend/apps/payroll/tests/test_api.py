@@ -229,6 +229,7 @@ def test_periods_around_today_with_run_status(manager_api, users, worked, clock)
         "period_end": "2026-12-05",
         "is_current": False,
         "has_ended": True,
+        "available": True,
         "run": {"id": run.pk, "status": "draft"},
     }
     current = by_start["2026-12-06"]

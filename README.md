@@ -203,6 +203,12 @@ production-ready:
 - At release time, run `python manage.py migrate` and
   `python manage.py collectstatic --noinput`. WhiteNoise serves the admin's
   static files.
+- Set `PAYROLL_START_DATE` (default `2026-12-06`) to the first day of the
+  first pay period paid through the app. It must be a pay-period start
+  (Sunday, a multiple of 14 days from 2026-11-22) or the app refuses to
+  start. Attendance before it is never paid by payroll
+  ([ADR 005](docs/decisions/005-mixed-pay-structures.md)). Before go-live run
+  `python manage.py payroll_readiness --period-start <date>` (read-only).
 - Set `DJANGO_SETTINGS_MODULE=config.settings.production` (or `staging`),
   `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and the `POSTGRES_*`
   variables. TLS is expected to terminate at a proxy that sends

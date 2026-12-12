@@ -12,6 +12,15 @@ standard envelope ([README](README.md)).
 - **Pay periods** are 14 days, Sunday to Saturday, anchored on Sunday
   2026-11-22. Periods are ranges of company-timezone (America/Toronto) work
   dates.
+- **Payroll start date** (`PAYROLL_START_DATE`, default 2026-12-06, the first
+  period paid through this system; [ADR 005](../decisions/005-mixed-pay-structures.md)).
+  Attendance on earlier work dates was paid outside the system, so payroll
+  ignores it completely: no lines, no exclusions, no prior-period pickup. A
+  period that ends before the start date is refused with **400**
+  `payroll_period_before_start` (`details`: `period_start`,
+  `payroll_start_date`) by `POST runs/`, `GET preview/` and the commands.
+  Reviews and corrections of earlier sessions stay allowed and do not affect
+  payroll.
 - **Decimals are strings.** Hours (`hours_paid`) and rates (`hourly_rates`)
   have 4 decimals; money (`gross_pay`, `adjustment_amount`, `final_amount`)
   has 2. Time components are whole **seconds** (integers).
@@ -22,9 +31,9 @@ standard envelope ([README](README.md)).
 | Method | Path | Capability | Success | Errors |
 | --- | --- | --- | --- | --- |
 | GET | `periods/` | `payroll.manage` | 200 | 400, 401, 403 |
-| GET | `preview/?period_start=` | `payroll.manage` | 200 | 400, 401, 403 |
+| GET | `preview/?period_start=` | `payroll.manage` | 200 | 400 (also `payroll_period_before_start`), 401, 403 |
 | GET | `runs/` | `payroll.manage` | 200 | 401, 403, 404 (page past the end) |
-| POST | `runs/` | `payroll.manage` | 201 | 400, 401, 403, 409 `payroll_run_exists` |
+| POST | `runs/` | `payroll.manage` | 201 | 400 (also `payroll_period_before_start`), 401, 403, 409 `payroll_run_exists` |
 | GET | `runs/{id}/` | `payroll.manage` | 200 | 401, 403, 404 |
 | POST | `runs/{id}/regenerate/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft` |
 | POST | `runs/{id}/approve/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft`, `payroll_period_not_ended`, `payroll_run_stale` |
@@ -112,17 +121,20 @@ one's non-cancelled run if any.
 - `around` (optional, `YYYY-MM-DD`): defaults to today in the company
   timezone. An invalid date is **400** `validation_error`.
 - `is_current` and `has_ended` are relative to `today`, not to `around`.
+- `available` is `false` for a period that ends before the payroll start
+  date: no run can be created or previewed for it. A run that already exists
+  for such a period is still returned in `run` and can be opened.
 
 ```json
 {"today": "2026-12-09",
  "results": [
-  {"period_start": "2026-10-25", "period_end": "2026-11-07", "is_current": false, "has_ended": true, "run": null},
-  {"period_start": "2026-11-08", "period_end": "2026-11-21", "is_current": false, "has_ended": true, "run": null},
+  {"period_start": "2026-10-25", "period_end": "2026-11-07", "is_current": false, "has_ended": true, "available": false, "run": null},
+  {"period_start": "2026-11-08", "period_end": "2026-11-21", "is_current": false, "has_ended": true, "available": false, "run": null},
   {"period_start": "2026-11-22", "period_end": "2026-12-05", "is_current": false, "has_ended": true,
-   "run": {"id": 260, "status": "draft"}},
-  {"period_start": "2026-12-06", "period_end": "2026-12-19", "is_current": true, "has_ended": false, "run": null},
-  {"period_start": "2026-12-20", "period_end": "2027-01-02", "is_current": false, "has_ended": false, "run": null},
-  {"period_start": "2027-01-03", "period_end": "2027-01-16", "is_current": false, "has_ended": false, "run": null}]}
+   "available": false, "run": {"id": 260, "status": "draft"}},
+  {"period_start": "2026-12-06", "period_end": "2026-12-19", "is_current": true, "has_ended": false, "available": true, "run": null},
+  {"period_start": "2026-12-20", "period_end": "2027-01-02", "is_current": false, "has_ended": false, "available": true, "run": null},
+  {"period_start": "2027-01-03", "period_end": "2027-01-16", "is_current": false, "has_ended": false, "available": true, "run": null}]}
 ```
 
 ## `GET preview/?period_start=YYYY-MM-DD`
@@ -134,6 +146,8 @@ What a new run for the period would hold now. **Nothing is stored.**
   `excluded`.
 - Sessions already on a line of another run, including a draft, are not
   previewed again.
+- **400** `payroll_period_before_start` when the period ends before the
+  payroll start date.
 - **400** `validation_error` (details on `period_start`) when it is missing,
   not a date, or **not the first day of a period on the schedule**:
 
@@ -165,6 +179,8 @@ and returns **201** with the run detail.
 
 - **400** `validation_error`: `period_start` is missing, invalid or off the
   schedule.
+- **400** `payroll_period_before_start`: the period ends before the payroll
+  start date.
 - **409** `payroll_run_exists`: a draft, approved or paid run already exists
   for the period. `details`: `{"run_id", "status"}`.
 
@@ -327,3 +343,30 @@ python manage.py payroll_preview --period-start 2026-11-22 --kind detail --outpu
 - **Read-only:** it runs in a PostgreSQL `READ ONLY` transaction that is
   always rolled back, stores nothing and takes no locks.
 - It is meant for dry runs on a copy of real data.
+- A period that ends before the payroll start date is refused with a
+  `CommandError`.
+
+## Go-live readiness: `python manage.py payroll_readiness`
+
+```bash
+python manage.py payroll_readiness --period-start 2026-12-06
+```
+
+A plain-text report for one pay period. **It changes nothing** (it runs in a
+PostgreSQL `READ ONLY` transaction that is always rolled back, and takes no
+locks). It looks at attendance from `PAYROLL_START_DATE` to the period's end
+and lists:
+
+- employees who have (non-rejected) sessions but `hourly_rate = 0`;
+- open sessions, with how long each has been open;
+- pending corrections, and days held back by an unreviewed refused clock-out
+  (`clock_out_rejected`);
+- days with review warnings (`travel_over_3h`, `payable_over_14h`,
+  `session_over_16h`), for information;
+- per employee, the payable hours and gross pay `preview_period` computes,
+  and the totals.
+
+It ends with `READY` (none of the first three lists has anything) or
+`NOT READY`. Warnings and figures never block. The exit status is 0 either
+way; a bad `--period-start` (not a date, off the schedule, or before the start
+date) is a `CommandError`.

@@ -56,13 +56,27 @@ function Periods() {
               testID={`period-${period.period_start}`}
               title={periodLabel(period.period_start, period.period_end)}
               subtitle={
-                period.is_current ? 'Current period' : period.has_ended ? 'Ended' : 'Upcoming'
+                !period.available && !period.run
+                  ? 'Paid before payroll started in this app'
+                  : period.is_current
+                    ? 'Current period'
+                    : period.has_ended
+                      ? 'Ended'
+                      : 'Upcoming'
               }
-              onPress={() => open(period)}
-              chevron
+              // A period before the payroll start date has nothing to preview or create;
+              // one that already has a run can still be opened.
+              onPress={period.available || period.run ? () => open(period) : undefined}
+              chevron={period.available || Boolean(period.run)}
               right={
                 <StatusBadge
-                  label={period.run ? RUN_STATUS_LABELS[period.run.status] : 'No run'}
+                  label={
+                    period.run
+                      ? RUN_STATUS_LABELS[period.run.status]
+                      : period.available
+                        ? 'No run'
+                        : 'Not used'
+                  }
                   tone={
                     period.run?.status === 'paid'
                       ? 'success'

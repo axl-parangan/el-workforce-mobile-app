@@ -48,6 +48,8 @@ const CODE_MESSAGES: Record<string, string> = {
     'This session is in an approved or paid payroll run, so its review can no longer change.',
   payroll_run_exists: 'A payroll run already exists for this period.',
   payroll_run_stale: 'Attendance changed since this draft was made. Regenerate it and check again.',
+  payroll_period_before_start:
+    'Payroll in this app starts later than this period. It was paid before, outside the app.',
   payroll_period_not_ended: 'This pay period has not ended yet, so it cannot be approved.',
 };
 

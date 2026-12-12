@@ -18,6 +18,7 @@ from apps.payroll.models import PayrollRun, PayrollRunEvent, PayrollRunStatus
 from apps.payroll.selectors.export import run_csv
 from apps.payroll.selectors.runs import preview_period, run_summary
 from apps.payroll.services import runs as services
+from apps.payroll.start_date import is_before_start
 from common.csv_safety import BOM
 from common.pagination import StandardPagination
 from common.pay_periods import PayPeriod, period_for
@@ -84,6 +85,9 @@ class PeriodListView(APIView):
 
 def _period_data(period: PayPeriod, today, run) -> dict:
     return {
+        # False for a period that ends before the payroll start date: it was paid
+        # outside this system, so no run can be created or previewed for it.
+        "available": not is_before_start(period),
         "period_start": period.start.isoformat(),
         "period_end": period.end.isoformat(),
         "is_current": today in period,

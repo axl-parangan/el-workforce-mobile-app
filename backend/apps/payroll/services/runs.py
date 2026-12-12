@@ -44,6 +44,7 @@ from apps.payroll.models import (
     PayrollRunStatus,
 )
 from apps.payroll.selectors.runs import calculate_period, stored_comparable
+from apps.payroll.start_date import require_payable_period
 from common.exceptions import ApplicationError
 from common.pay_periods import PayPeriod
 from common.timezones import company_timezone, work_date_for
@@ -140,6 +141,7 @@ def create_draft(period: PayPeriod, user: User) -> PayrollRun:
     """A new draft run for ``period``, with its lines. One non-cancelled run per period."""
     if not isinstance(period, PayPeriod):
         raise TypeError("period must be a PayPeriod")
+    require_payable_period(period)
     with transaction.atomic():
         _lock_payroll()
         existing = (
