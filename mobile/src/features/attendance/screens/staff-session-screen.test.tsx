@@ -10,12 +10,13 @@ import { StaffSessionScreen } from './staff-session-screen';
 let mockUser: CurrentUser;
 let mockSession: StaffSession;
 const mockReview = jest.fn();
+const mockPush = jest.fn();
 
 jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ id: '9' }),
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('@/features/timekeeping/api', () => ({
   reviewSession: (...args: unknown[]) => mockReview(...args),
@@ -107,4 +108,36 @@ it('disables the direct correction for a session in a locked payroll run', async
   await render(<StaffSessionScreen />);
   expect(screen.getByTestId('direct-correction')).toBeDisabled();
   expect(screen.getByTestId('correction-locked')).toBeTruthy();
+});
+
+// --- Change lunch for this day (ADR 013, lunch addendum) -------------------------------------
+
+it('offers a direct lunch change on someone else’s session, and opens it', async () => {
+  mockSession = staffSession();
+  await render(<StaffSessionScreen />);
+
+  expect(screen.getByTestId('direct-lunch')).toBeEnabled();
+  await fireEvent.press(screen.getByTestId('direct-lunch'));
+  expect(mockPush).toHaveBeenCalledWith('/manager/attendance/lunch?sessionId=9');
+});
+
+it('hides the lunch change on your own session', async () => {
+  mockUser = makeUser('manager', { employee: { id: 555, name: 'Me' } });
+  mockSession = staffSession();
+  await render(<StaffSessionScreen />);
+  expect(screen.queryByTestId('direct-lunch')).toBeNull();
+});
+
+it('disables the lunch change for a day in a locked payroll run', async () => {
+  mockSession = staffSession({ payroll_status: 'paid' });
+  await render(<StaffSessionScreen />);
+  expect(screen.getByTestId('direct-lunch')).toBeDisabled();
+});
+
+it('shows the day’s lunch to the reviewer', async () => {
+  mockSession = staffSession();
+  await render(<StaffSessionScreen />);
+  expect(screen.getByTestId('lunch-card')).toHaveTextContent(
+    /No lunch recorded \(the day was not finished\)/,
+  );
 });

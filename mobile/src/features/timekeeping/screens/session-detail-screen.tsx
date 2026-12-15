@@ -40,6 +40,15 @@ export function SessionDetailScreen() {
               onPress={() => router.push(to(`/history/correct?sessionId=${session.id}`))}
             />
           )}
+          {session.lunch_correction_pending ? null : (
+            <Button
+              label="Change lunch"
+              variant="secondary"
+              testID="change-lunch"
+              disabled={offline}
+              onPress={() => router.push(to(`/history/lunch?sessionId=${session.id}`))}
+            />
+          )}
           {offline ? (
             <Body muted testID="corrections-offline">
               Corrections need an internet connection.

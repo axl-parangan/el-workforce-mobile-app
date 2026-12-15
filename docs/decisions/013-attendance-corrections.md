@@ -93,7 +93,7 @@ may not move it (ADR 008 unchanged).
 - A late offline clock-out for that session is refused as `no_open_session`
   and listed on the correction detail (A3).
 - A session closed this way does not finish the workday, so no lunch is
-  deducted (W-a stays open).
+  deducted (a lunch correction can add one: see the lunch addendum).
 - **Travel (revised for go-live, G2).** A request or direct correction of kind
   `clock_out` or `close_open_session` may carry `travel_minutes`, asked as at a
   clock-out. A wrong travel answer at clock-out can now be fixed without
@@ -216,15 +216,15 @@ payroll writes take the exclusive lock. So:
 - **Stuck open sessions (T1)** can now be closed, by a request or a direct
   correction.
 - **Not covered, follow-ups:**
-  - lunch corrections (W-a);
+  - ~~lunch corrections (W-a)~~, done in the lunch addendum below;
   - pay adjustments after a run is paid;
   - moving a session to another work date;
   - Crew Leaders requesting on behalf of their crew.
 
-## Addendum: Lunch corrections (W-a, CP-9; proposed 2026-12-17)
+## Addendum: Lunch corrections (W-a, CP-9; accepted 2026-12-17)
 
-Status: **proposed, awaiting approval** (CP-9a). L1–L5 are the brief's
-decisions. A lunch correction reuses everything above (request, withdraw,
+Status: **accepted** (CP-9a design, CP-9b built). L1–L5 are the brief's
+decisions; C1–C4 below were added on approval. A lunch correction reuses everything above (request, withdraw,
 approve, reject, direct, capabilities, "never your own", lock order,
 append-only guards) and changes pay only.
 
@@ -314,8 +314,30 @@ A guard test fails if any other module under `apps/` reads `WorkdayClosure.lunch
   `correction_no_change`, `correction_kind_invalid` (no eligible session),
   `cannot_correct_own_session`, `validation_error` (lunch missing, or a time sent).
 
-### Question that blocks
+### Changes made on approval (C1–C4), and what was built
 
-- **Q1.** Making `requested_time` nullable relaxes `NOT NULL` on an existing
-  column (no data change, reversible). Standing rule: ask before altering an
-  existing column. Approve, or I store the request time instead.
+- **Q1 approved:** migration `timekeeping/0008` makes `requested_time` nullable (a
+  relaxed `NOT NULL`, no data change) together with the lunch fields and checks. Every
+  existing check is kept (`kind_valid` is re-created with `lunch`); the new
+  `lunch_fields_match_kind` makes `requested_time` required for every other kind.
+- **C1, `corrected` split:** `times_corrected` (an approved `clock_in`, `clock_out` or
+  `close_open_session` correction) and `lunch_corrected` (an approved `lunch` correction
+  attached to this session). `corrected` = either (unchanged meaning for the CSV
+  "Corrected" column). Mobile: "Corrected (was …)" only for `times_corrected`; a separate
+  "Lunch corrected" badge, with "was Unpaid/Paid" when a choice had been recorded.
+- **C2, re-checks:** approving or directly applying a lunch correction re-checks, at that
+  moment, the day lock, `correction_no_change` against the current effective lunch, and that a
+  carrying session exists. A refused approval leaves the request pending.
+- **C3, blocked requests:** a lunch request refused because the carrying session has a
+  pending time correction (or the day a pending lunch correction) answers
+  `correction_already_pending` with `details {blocked_by: "time_correction" | "lunch_correction",
+  correction_id}`. The app says "A time correction for this day is waiting for a decision.
+  Change the lunch after it is decided."
+- **C4:** a day with no closure and no lunch correction shows "No lunch recorded (the day
+  was not finished)"; a request then adds the choice.
+- **Built as designed, with one rename:** the day-level flag in the `workday` block is
+  `lunch_was_corrected` (the session-level `lunch_corrected` means "attached to this
+  session"). `with_effective_lunch` (payroll) and `with_workday` (payloads) are the one place
+  the lunch is worked out; `payroll.selectors` no longer reads the closure at all. The guard
+  tests (`apps/payroll/tests/test_lunch_readers.py`) pin every place that may read
+  `WorkdayClosure` and where `closure.lunch` may be read raw.

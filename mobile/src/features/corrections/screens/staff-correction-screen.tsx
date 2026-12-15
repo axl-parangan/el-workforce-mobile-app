@@ -22,7 +22,7 @@ import { confirmAction } from '@/lib/confirm';
 
 import { decideCorrection } from '../api';
 import { correctionKeys, useStaffCorrection } from '../hooks';
-import { KIND_LABELS, STATUS_LABELS, type StaffCorrectionDetail } from '../schemas';
+import { KIND_LABELS, LUNCH_SHORT, STATUS_LABELS, type StaffCorrectionDetail } from '../schemas';
 import { formatAfter, formatTorontoTime } from '../time-input';
 
 /** One correction: original vs requested, the reason, how late, and the decision. */
@@ -95,20 +95,38 @@ function Detail({ correction }: { correction: StaffCorrectionDetail }) {
 
       <Card testID="correction-times">
         <Heading>{KIND_LABELS[correction.kind]}</Heading>
-        <Body testID="correction-original-time">
-          {correction.original_time
-            ? `Recorded: ${formatTorontoTime(correction.original_time)}`
-            : 'Recorded: no clock-out (the session is open)'}
-        </Body>
-        <Body testID="correction-requested-time">
-          Requested: {formatTorontoTime(correction.requested_time)}
-        </Body>
+        {correction.kind === 'lunch' ? (
+          <>
+            <Body testID="correction-original-lunch">
+              Current lunch:{' '}
+              {correction.original_lunch ? LUNCH_SHORT[correction.original_lunch] : 'none recorded'}
+            </Body>
+            <Body testID="correction-requested-lunch">
+              Requested lunch:{' '}
+              {correction.requested_lunch ? LUNCH_SHORT[correction.requested_lunch] : '?'}
+            </Body>
+          </>
+        ) : (
+          <>
+            <Body testID="correction-original-time">
+              {correction.original_time
+                ? `Recorded: ${formatTorontoTime(correction.original_time)}`
+                : 'Recorded: no clock-out (the session is open)'}
+            </Body>
+            <Body testID="correction-requested-time">
+              Requested:{' '}
+              {correction.requested_time ? formatTorontoTime(correction.requested_time) : '?'}
+            </Body>
+          </>
+        )}
         {correction.travel_minutes !== null && correction.travel_minutes !== undefined ? (
           <Body>Travel: {correction.travel_minutes} min</Body>
         ) : null}
         {after ? (
           <Body muted testID="correction-after">
-            Requested {after.toLowerCase()} the time being corrected
+            {correction.kind === 'lunch'
+              ? `Requested ${after.toLowerCase()} the end of the day`
+              : `Requested ${after.toLowerCase()} the time being corrected`}
           </Body>
         ) : null}
         <Body>Reason: {correction.reason}</Body>

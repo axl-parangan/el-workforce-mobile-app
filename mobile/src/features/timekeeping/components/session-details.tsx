@@ -4,7 +4,8 @@ import { formatDateTime } from '@/lib/company-time';
 import { SessionCorrections } from '@/features/corrections/components/session-corrections';
 import { formatTorontoTime } from '@/features/corrections/time-input';
 
-import { effectiveClockIn, effectiveClockOut, type Session } from '../schemas';
+import { LUNCH_LABELS } from '../punch-events';
+import { effectiveClockIn, effectiveClockOut, timesCorrected, type Session } from '../schemas';
 import { formatTravel } from '../travel';
 import { REVIEW_LABELS, sessionTimes } from './session-row';
 
@@ -64,6 +65,38 @@ function correctedLines(session: Session): string[] {
   return lines;
 }
 
+/** The day's lunch: what applies, what was recorded, and a pending change request. */
+function LunchCard({ session }: { session: Session }) {
+  const day = session.workday;
+  const recorded = day?.recorded_lunch ?? null;
+  return (
+    <Card testID="lunch-card">
+      <Heading>Lunch for this day</Heading>
+      <Body testID="lunch-current">
+        {day
+          ? `${LUNCH_LABELS[day.lunch]}${
+              day.lunch_was_corrected && recorded
+                ? ` (corrected; recorded as ${LUNCH_LABELS[recorded].toLowerCase()})`
+                : ''
+            }`
+          : 'No lunch recorded (the day was not finished)'}
+      </Body>
+      {session.lunch_corrected && day ? (
+        <Body muted testID="lunch-corrected-line">
+          {recorded
+            ? `Lunch corrected to ${LUNCH_LABELS[day.lunch].toLowerCase()} (was ${LUNCH_LABELS[recorded].toLowerCase()})`
+            : `Lunch set to ${LUNCH_LABELS[day.lunch].toLowerCase()} by a correction (none was recorded)`}
+        </Body>
+      ) : null}
+      {session.lunch_correction_pending ? (
+        <Body muted testID="lunch-pending">
+          A lunch change for this day is waiting for a decision.
+        </Body>
+      ) : null}
+    </Card>
+  );
+}
+
 export function SessionDetails({
   session,
   allowWithdraw = false,
@@ -80,15 +113,16 @@ export function SessionDetails({
         </Heading>
         <Body>{session.employee.name}</Body>
         <Body muted>{sessionTimes(session)}</Body>
-        {corrected.length ? (
-          <>
-            <StatusBadge label="Corrected" tone="info" testID="session-corrected" />
-            {corrected.map((line) => (
-              <Body key={line} muted testID="session-corrected-line">
-                {line}
-              </Body>
-            ))}
-          </>
+        {timesCorrected(session) ? (
+          <StatusBadge label="Corrected" tone="info" testID="session-corrected" />
+        ) : null}
+        {corrected.map((line) => (
+          <Body key={line} muted testID="session-corrected-line">
+            {line}
+          </Body>
+        ))}
+        {session.lunch_corrected ? (
+          <StatusBadge label="Lunch corrected" tone="info" testID="lunch-corrected" />
         ) : null}
         <Body>
           {session.session_status === 'open' ? 'Open' : 'Closed'} ·{' '}
@@ -106,6 +140,7 @@ export function SessionDetails({
           <Body muted>Flags: {session.exception_flags.join(', ').replace(/_/g, ' ')}</Body>
         ) : null}
       </Card>
+      <LunchCard session={session} />
       <SessionCorrections corrections={session.corrections ?? []} allowWithdraw={allowWithdraw} />
       <PunchDetails title="Clock in (as recorded)" punch={session.clock_in} />
       <PunchDetails title="Clock out (as recorded)" punch={session.clock_out} />

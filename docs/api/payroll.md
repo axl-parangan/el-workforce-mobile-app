@@ -55,7 +55,11 @@ standard envelope ([README](README.md)).
   included and marked `is_prior_period: true`.
 - **Payable time** per line, in seconds:
   `payable = elapsed − lunch deduction + travel`.
-  - An unpaid lunch deducts 30 minutes, once per employee-day.
+  - An unpaid lunch deducts 30 minutes, once per employee-day. The lunch is the day's
+    **effective** lunch: an approved lunch correction ([timekeeping.md](timekeeping.md)),
+    else the choice recorded when the day was finished. A day with an unfinished
+    lunch correction is held back like any pending correction, and a draft run goes stale
+    when one is approved.
   - Travel is answered at each clock-out. A session closed by an approved
     `close_open_session` correction takes the travel given on that
     correction instead ([ADR 013](../decisions/013-attendance-corrections.md)).

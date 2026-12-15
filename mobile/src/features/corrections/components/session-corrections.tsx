@@ -9,8 +9,8 @@ import { confirmAction } from '@/lib/confirm';
 
 import { withdrawCorrection } from '../api';
 import { correctionKeys } from '../hooks';
-import { KIND_LABELS, STATUS_LABELS, type Correction } from '../schemas';
-import { formatTorontoTime } from '../time-input';
+import { STATUS_LABELS, type Correction } from '../schemas';
+import { describeChange } from '../format';
 
 const TONES = {
   pending: 'warning',
@@ -78,11 +78,7 @@ function CorrectionList({
       {corrections.map((c) => (
         <Card key={c.id} testID={`correction-${c.id}`}>
           <StatusBadge label={STATUS_LABELS[c.status]} tone={TONES[c.status]} />
-          <Body>
-            {KIND_LABELS[c.kind]}:{' '}
-            {c.original_time ? `${formatTorontoTime(c.original_time)} → ` : ''}
-            {formatTorontoTime(c.requested_time)}
-          </Body>
+          <Body>{describeChange(c)}</Body>
           <Body muted>Reason: {c.reason}</Body>
           {c.travel_minutes !== null && c.travel_minutes !== undefined ? (
             <Body muted>Travel: {c.travel_minutes} min</Body>

@@ -22,6 +22,7 @@ modified (ADR 003).
 from __future__ import annotations
 
 from django.db.models import (
+    CharField,
     DateTimeField,
     Exists,
     F,
@@ -39,6 +40,7 @@ from apps.jobs.models import AssignmentStatus, Job, JobAssignment
 from apps.jobs.selectors.scope import attendance_jobs_for
 from apps.timekeeping.models import (
     CLOCK_OUT_KINDS,
+    TIME_KINDS,
     AttendanceBatch,
     AttendanceBatchItem,
     AttendanceCorrection,
@@ -131,7 +133,10 @@ def with_session_times(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]
         punch_clock_out_at=_punch_time(PunchType.CLOCK_OUT, "pk"),
         clock_in_at=effective_clock_in(),
         clock_out_at=effective_clock_out(),
+        # ``is_corrected`` = either of the two below (an approved correction of any kind).
         is_corrected=Exists(_approved("pk", CorrectionKind.values)),
+        times_corrected=Exists(_approved("pk", TIME_KINDS)),
+        lunch_corrected=Exists(_approved("pk", (CorrectionKind.LUNCH,))),
         has_clock_out_correction=Exists(_approved("pk", CLOCK_OUT_KINDS)),
         effective_travel_minutes=effective_travel_minutes(),
         has_pending_correction=Exists(
@@ -151,25 +156,85 @@ def session_clock_out(session_id: int):
     )
 
 
-def with_workday(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
-    """Annotate the closure of each session's work date (lunch, finish time, final session).
+def _day_lunch_corrections(employee_ref: str, date_ref: str) -> QuerySet[AttendanceCorrection]:
+    """Approved lunch corrections of the employee-day of the session at the refs, latest first."""
+    return AttendanceCorrection.objects.filter(
+        kind=CorrectionKind.LUNCH,
+        status=CorrectionStatus.APPROVED,
+        session__assignment__employee=OuterRef(employee_ref),
+        session__work_date=OuterRef(date_ref),
+    ).order_by("-decided_at", "-id")
 
-    The finish time is the **effective** clock-out of the session that finished
-    the day, so a corrected final clock-out moves it (ADR 013).
+
+def with_effective_lunch(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
+    """Annotate the employee-day's lunch, the one place the lunch choice is worked out (ADR 013,
+    lunch addendum). Every session of a day gets the same values.
+
+    - ``workday_recorded_lunch``: the ``WorkdayClosure`` choice (what the finishing clock-out
+      recorded), or null.
+    - ``workday_lunch``: the **effective** lunch: the latest approved ``lunch`` correction of
+      any of the day's sessions, else the recorded choice, else null (no deduction).
+    - ``workday_closure_session_id``: the session the finishing clock-out closed, or null.
+    - ``workday_final_session_id``: the session that carries the deduction first (R7): the
+      closure's session when the day was finished, else the session the correction is
+      attached to.
     """
     closure = WorkdayClosure.objects.filter(
         employee=OuterRef("assignment__employee"), work_date=OuterRef("work_date")
     )
+    corrections = _day_lunch_corrections("assignment__employee", "work_date")
     return queryset.annotate(
-        workday_lunch=Subquery(closure.values("lunch")[:1]),
-        workday_final_session_id=Subquery(closure.values("final_item__time_punch__session_id")[:1]),
+        workday_recorded_lunch=Subquery(closure.values("lunch")[:1]),
+        workday_closure_session_id=Subquery(
+            closure.values("final_item__time_punch__session_id")[:1]
+        ),
+        workday_correction_lunch=Subquery(corrections.values("requested_lunch")[:1]),
+        workday_correction_session_id=Subquery(corrections.values("session_id")[:1]),
     ).annotate(
+        workday_lunch=Coalesce(
+            F("workday_correction_lunch"), F("workday_recorded_lunch"), output_field=CharField()
+        ),
+        workday_final_session_id=Coalesce(
+            F("workday_closure_session_id"),
+            F("workday_correction_session_id"),
+            output_field=IntegerField(),
+        ),
+    )
+
+
+def effective_workday_lunch(employee_id: int, work_date) -> str | None:
+    """The effective lunch of one employee-day (one query), or None."""
+    return (
+        with_effective_lunch(
+            WorkSession.objects.filter(assignment__employee_id=employee_id, work_date=work_date)
+        )
+        .values_list("workday_lunch", flat=True)
+        .first()
+    )
+
+
+def with_workday(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
+    """``with_effective_lunch`` plus the day's finish time and pending lunch request.
+
+    The finish time is the **effective** clock-out of the session that finished the day
+    (the closure's), so a corrected final clock-out moves it (ADR 013). A day that was never
+    finished has none, even with a lunch correction.
+    """
+    return with_effective_lunch(queryset).annotate(
         workday_finished_at=Subquery(
-            WorkSession.objects.filter(pk=OuterRef("workday_final_session_id"))
+            WorkSession.objects.filter(pk=OuterRef("workday_closure_session_id"))
             .annotate(effective_out=effective_clock_out())
             .values("effective_out")[:1],
             output_field=DateTimeField(),
-        )
+        ),
+        lunch_correction_pending=Exists(
+            AttendanceCorrection.objects.filter(
+                kind=CorrectionKind.LUNCH,
+                status=CorrectionStatus.PENDING,
+                session__assignment__employee=OuterRef("assignment__employee"),
+                session__work_date=OuterRef("work_date"),
+            )
+        ),
     )
 
 

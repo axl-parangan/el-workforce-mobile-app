@@ -11,6 +11,7 @@ export default function HistoryLayout() {
       />
       <Stack.Screen name="[id]" options={{ title: 'Session' }} />
       <Stack.Screen name="correct" options={{ title: 'Request correction' }} />
+      <Stack.Screen name="lunch" options={{ title: 'Change lunch' }} />
     </Stack>
   );
 }

@@ -18,6 +18,11 @@ urlpatterns = [
         views.SessionCorrectionCreateView.as_view(),
         name="session-corrections",
     ),
+    path(
+        "workdays/<str:work_date>/lunch-correction/",
+        views.WorkdayLunchCorrectionView.as_view(),
+        name="workday-lunch-correction",
+    ),
     path("corrections/", views.OwnCorrectionListView.as_view(), name="corrections"),
     path(
         "corrections/<int:pk>/withdraw/",

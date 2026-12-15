@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from django.http import Http404
 from django.utils import timezone
 from rest_framework import generics, status
@@ -9,7 +11,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.timekeeping.models import BatchItemResult, ItemResultCode, PunchType
+from apps.timekeeping.models import BatchItemResult, CorrectionKind, ItemResultCode, PunchType
 from apps.timekeeping.selectors import attendance as selectors
 from apps.timekeeping.selectors import corrections as correction_selectors
 from apps.timekeeping.services import corrections as correction_services
@@ -187,14 +189,18 @@ class StatusView(APIView):
     def get(self, request: Request) -> Response:
         employee = _employee_or_403(request.user)
         session = selectors.open_session_for_employee(employee)
-        finished = closure_for(employee, work_date_for(timezone.now()))
+        today = work_date_for(timezone.now())
+        finished = closure_for(employee, today)
         return Response(
             {
                 "employee": {"id": employee.pk, "name": employee.name},
                 "clocked_in": session is not None,
                 "open_session": s.WorkSessionSerializer(session).data if session else None,
                 # Today's (company time) explicitly finished workday, if any.
-                "finished_workday": s.finished_workday_data(finished),
+                "finished_workday": s.finished_workday_data(
+                    finished,
+                    selectors.effective_workday_lunch(employee.pk, today) if finished else None,
+                ),
             }
         )
 
@@ -306,6 +312,29 @@ class SessionCorrectionCreateView(APIView):
             requested_time=data["requested_time"],
             reason=data["reason"],
             travel_minutes=data["travel_minutes"],
+            requested_lunch=data["requested_lunch"],
+        )
+        return _correction_response(correction.pk, status.HTTP_201_CREATED)
+
+
+class WorkdayLunchCorrectionView(APIView):
+    """An employee asks to change the lunch of one of their own workdays.
+
+    The day is in the URL; the server attaches the correction to the day's carrying session."""
+
+    permission_classes = (CanRequestCorrection,)
+
+    def post(self, request: Request, work_date: str) -> Response:
+        try:
+            day = date.fromisoformat(work_date)
+        except ValueError:
+            raise Http404 from None
+        data = _validated(s.LunchCorrectionInputSerializer, request.data)
+        correction = correction_services.request_day_lunch_correction(
+            actor=request.user,
+            work_date=day,
+            requested_lunch=data["requested_lunch"],
+            reason=data["reason"],
         )
         return _correction_response(correction.pk, status.HTTP_201_CREATED)
 
@@ -355,7 +384,11 @@ class StaffCorrectionDetailView(APIView):
         correction = correction_selectors.corrections_for_display().filter(pk=pk).first()
         if correction is None:
             raise Http404
-        late = correction_selectors.late_refused_clock_outs(correction)
+        late = (
+            []
+            if correction.kind == CorrectionKind.LUNCH
+            else correction_selectors.late_refused_clock_outs(correction)
+        )
         return Response(s.correction_detail_data(correction, late))
 
 
@@ -395,5 +428,6 @@ class StaffDirectCorrectionView(APIView):
             requested_time=data["requested_time"],
             reason=data["reason"],
             travel_minutes=data["travel_minutes"],
+            requested_lunch=data["requested_lunch"],
         )
         return _correction_response(correction.pk, status.HTTP_201_CREATED)

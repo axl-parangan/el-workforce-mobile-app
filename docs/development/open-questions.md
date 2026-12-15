@@ -164,7 +164,7 @@ All confirmed as future work; nothing implemented yet.
 
 | # | Question | Current behaviour |
 | --- | --- | --- |
-| W-a | **Correcting a finished workday's lunch** (wrong lunch choice) | **In progress (CP-9, design in ADR 013's lunch addendum).** The final clock-out *time* (and its travel) can be corrected (ADR 013), but not the lunch choice. A session closed by `close_open_session` does not finish the workday, so no lunch is deducted for it. A day whose unpaid lunch could not be fully deducted is flagged `lunch_not_fully_deducted` (display only, ADR 005). |
+| W-a | **Correcting a finished workday's lunch** (wrong lunch choice) | **Implemented (CP-9, ADR 013's lunch addendum).** The paid/unpaid lunch of an employee-day can be corrected through the correction workflow (request, approve, direct); it changes pay only. The final clock-out *time* (and its travel) are corrected the same way. A session closed by `close_open_session` does not finish the workday, so no lunch is deducted for it unless a lunch correction adds one. A day whose unpaid lunch could not be fully deducted is flagged `lunch_not_fully_deducted` (display only, ADR 005). |
 | W-b | ~~Paid lunch on a day shorter than one hour~~ | **Resolved 2026-12-09:** there is no paid-lunch credit any more, so a paid lunch never adds time |
 | W-c | ~~Where the daily deduction and credit are stored in payroll~~ | **Resolved 2026-12-09:** on each `PayrollLine` (`lunch_deduction_seconds`, plus elapsed, travel and payable seconds), allocated per R7 (ADR 005) |
 | W-d | **Retry of a rejected finishing clock-out with a different lunch** | Replays the rejection; the intent of rejected items is not stored |

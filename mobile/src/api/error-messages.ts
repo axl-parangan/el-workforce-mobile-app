@@ -34,7 +34,7 @@ const CODE_MESSAGES: Record<string, string> = {
     'You cannot decide or apply a correction to your own attendance. Another Manager or Admin must do it.',
   correction_not_requester: 'Only the person who asked for this correction can withdraw it.',
   correction_kind_invalid:
-    'That kind of correction does not fit this session. Closing is for an open session; a clock-out time is for a finished one.',
+    'That kind of correction does not fit this session or day. Closing is for an open session; a clock-out time is for a finished one; a lunch needs a finished session on that day.',
   correction_time_in_future: 'The corrected time cannot be in the future.',
   correction_out_of_order: 'The clock-out must be after the clock-in.',
   correction_changes_work_date:
@@ -42,13 +42,13 @@ const CODE_MESSAGES: Record<string, string> = {
   correction_overlaps_session:
     "That time would overlap another of this employee's sessions. Choose a time that does not.",
   correction_too_long: 'A session cannot be longer than 16 hours.',
-  correction_no_change: 'Nothing would change. Choose a different time or a different travel time.',
+  correction_no_change: 'Nothing would change. Choose a different time, travel time or lunch.',
   correction_travel_not_allowed:
     'Travel time is only given for a clock-out time or when closing an open session.',
   session_overlaps_session:
     'This session overlaps another session of the same employee, so its rejection cannot be reversed: the same time would be paid twice. Correct one of them first.',
   session_in_locked_payroll:
-    'This session is in an approved or paid payroll run, so its review can no longer change.',
+    'This session, or its day, is in an approved or paid payroll run, so it can no longer be reviewed or corrected.',
   payroll_run_exists: 'A payroll run already exists for this period.',
   payroll_run_stale: 'Attendance changed since this draft was made. Regenerate it and check again.',
   payroll_period_before_start:
@@ -73,6 +73,15 @@ export function describeError(error: unknown): string {
         const [field, messages] = first;
         const text = Array.isArray(messages) ? String(messages[0]) : String(messages);
         return `${field.replace(/_/g, ' ')}: ${text}`;
+      }
+    }
+    if (error.code === 'correction_already_pending') {
+      const blocked = (error.details as { blocked_by?: string } | null | undefined)?.blocked_by;
+      if (blocked === 'time_correction') {
+        return 'A time correction for this day is waiting for a decision. Change the lunch after it is decided.';
+      }
+      if (blocked === 'lunch_correction') {
+        return 'A lunch change for this day is already waiting for a decision. Wait for it, or withdraw it first.';
       }
     }
     return messageForCode(error.code, error.message);

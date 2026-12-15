@@ -41,8 +41,8 @@ from apps.payroll.services.calculations import (
     workday_warnings,
 )
 from apps.payroll.start_date import payroll_start_date, require_payable_period
-from apps.timekeeping.models import ReviewStatus, WorkdayClosure, WorkSession
-from apps.timekeeping.selectors.attendance import with_session_times
+from apps.timekeeping.models import ReviewStatus, WorkSession
+from apps.timekeeping.selectors.attendance import with_effective_lunch, with_session_times
 from common.pay_periods import PayPeriod
 
 EXCLUDED_INCOMPLETE = "incomplete"
@@ -188,17 +188,9 @@ def calculate_period(
     for session in _days_to_consider(period, replacing):
         days[(session.assignment.employee_id, session.work_date)].append(session)
 
-    closures = {
-        (c["employee_id"], c["work_date"]): c
-        for c in WorkdayClosure.objects.filter(
-            employee_id__in={e for e, _ in days}, work_date__in={d for _, d in days}
-        ).values("employee_id", "work_date", "lunch", "final_item__time_punch__session_id")
-    }
-
     result = PeriodCalculation(period=period)
     for (employee_id, work_date), sessions in days.items():
         employee = sessions[0].assignment.employee
-        closure = closures.get((employee_id, work_date))
         paid = []
         for s in sessions:
             line = _line_of(s)
@@ -208,8 +200,10 @@ def calculate_period(
             employee_id=employee_id,
             work_date=work_date,
             sessions=[facts_of(s) for s in sessions],
-            lunch=closure["lunch"] if closure else None,
-            final_session_id=closure["final_item__time_punch__session_id"] if closure else None,
+            # The effective lunch of the day (a correction, else the recorded choice) and
+            # the session that carries it first; the same on every session of the day.
+            lunch=sessions[0].workday_lunch,
+            final_session_id=sessions[0].workday_final_session_id,
             paid=paid,
         )
         reasons = []
@@ -491,12 +485,16 @@ def lunch_shortfall_days(days) -> set[tuple[int, date]]:
     if not days:
         return set()
     unpaid = {
-        (c["employee_id"], c["work_date"])
-        for c in WorkdayClosure.objects.filter(
-            employee_id__in={e for e, _ in days},
-            work_date__in={d for _, d in days},
-            lunch="unpaid",
-        ).values("employee_id", "work_date")
+        (row["assignment__employee_id"], row["work_date"])
+        for row in with_effective_lunch(
+            WorkSession.objects.filter(
+                assignment__employee_id__in={e for e, _ in days},
+                work_date__in={d for _, d in days},
+            )
+        )
+        .filter(workday_lunch="unpaid")
+        .values("assignment__employee_id", "work_date")
+        .distinct()
     } & days
     if not unpaid:
         return set()

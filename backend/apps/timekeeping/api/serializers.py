@@ -346,6 +346,9 @@ class WorkSessionSerializer(serializers.ModelSerializer):
     effective_clock_in_at = serializers.SerializerMethodField()
     effective_clock_out_at = serializers.SerializerMethodField()
     corrected = serializers.SerializerMethodField()
+    times_corrected = serializers.SerializerMethodField()
+    lunch_corrected = serializers.SerializerMethodField()
+    lunch_correction_pending = serializers.SerializerMethodField()
     has_pending_correction = serializers.SerializerMethodField()
     corrections = serializers.SerializerMethodField()
 
@@ -364,6 +367,9 @@ class WorkSessionSerializer(serializers.ModelSerializer):
             "effective_clock_in_at",
             "effective_clock_out_at",
             "corrected",
+            "times_corrected",
+            "lunch_corrected",
+            "lunch_correction_pending",
             "has_pending_correction",
             "corrections",
             "duration_seconds",
@@ -389,7 +395,20 @@ class WorkSessionSerializer(serializers.ModelSerializer):
         return _datetime(session.clock_out_at)
 
     def get_corrected(self, session) -> bool:
+        """Any approved correction (times or lunch): ``times_corrected or lunch_corrected``."""
         return bool(session.is_corrected)
+
+    def get_times_corrected(self, session) -> bool:
+        """An approved clock_in, clock_out or close_open_session correction changed the times."""
+        return bool(session.times_corrected)
+
+    def get_lunch_corrected(self, session) -> bool:
+        """An approved lunch correction is attached to this session."""
+        return bool(session.lunch_corrected)
+
+    def get_lunch_correction_pending(self, session) -> bool:
+        """A lunch correction of this session's day is waiting for a decision."""
+        return bool(getattr(session, "lunch_correction_pending", False))
 
     def get_has_pending_correction(self, session) -> bool:
         return bool(session.has_pending_correction)
@@ -429,15 +448,25 @@ class WorkSessionSerializer(serializers.ModelSerializer):
         return _user(session.reviewed_by)
 
     def get_workday(self, session) -> dict | None:
-        """The closure of this session's work date (annotated by sessions_for_display)."""
+        """The day's lunch and finish (annotated by sessions_for_display).
+
+        ``lunch`` is the **effective** lunch (an approved correction, else the recorded
+        choice). ``finished``, ``finished_at`` and ``is_final_session`` are about the
+        finishing clock-out only: a lunch correction does not finish a day. ``carries_lunch``
+        says this session takes the day's deduction first (R7). Null when the day has no
+        lunch at all."""
         lunch = getattr(session, "workday_lunch", None)
         if lunch is None:
             return None
+        recorded = getattr(session, "workday_recorded_lunch", None)
         return {
-            "finished": True,
+            "finished": recorded is not None,
             "lunch": lunch,
+            "recorded_lunch": recorded,
+            "lunch_was_corrected": getattr(session, "workday_correction_lunch", None) is not None,
             "finished_at": _datetime(session.workday_finished_at),
-            "is_final_session": session.workday_final_session_id == session.pk,
+            "is_final_session": session.workday_closure_session_id == session.pk,
+            "carries_lunch": session.workday_final_session_id == session.pk,
         }
 
 
@@ -549,12 +578,14 @@ class ReviewInputSerializer(serializers.Serializer):
 # --- Status and crew ------------------------------------------------------------------
 
 
-def finished_workday_data(closure) -> dict | None:
+def finished_workday_data(closure, lunch: str | None = None) -> dict | None:
+    """Today's finished workday. ``lunch`` is the effective lunch (display); finishing
+    itself is about the closure."""
     if closure is None:
         return None
     return {
         "work_date": closure.work_date.isoformat(),
-        "lunch": closure.lunch,
+        "lunch": lunch or closure.lunch,
         "finished_at": _datetime(finished_at(closure)),
     }
 
@@ -609,6 +640,10 @@ def correction_data(correction, *, session_clock_in=None) -> dict:
         "kind": correction.kind,
         "original_time": _datetime(correction.original_time),
         "requested_time": _datetime(correction.requested_time),
+        # ``lunch`` corrections only (null otherwise): the lunch asked for and the effective
+        # one when it was asked (null = the day had no choice). ``requested_time`` is null.
+        "requested_lunch": correction.requested_lunch,
+        "original_lunch": correction.original_lunch,
         "reason": correction.reason,
         "travel_minutes": correction.travel_minutes,
         "status": correction.status,
@@ -623,7 +658,12 @@ def correction_data(correction, *, session_clock_in=None) -> dict:
 
 class CorrectionInputSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=CorrectionKind.choices)
-    requested_time = AwareDateTimeField()
+    # Required for every kind except ``lunch``, which has requested_lunch instead (the
+    # service refuses the wrong combination).
+    requested_time = AwareDateTimeField(required=False, allow_null=True, default=None)
+    requested_lunch = serializers.ChoiceField(
+        choices=LunchType.choices, required=False, allow_null=True, default=None
+    )
     # The length rule (at least 10 characters, trimmed) is checked by the service.
     reason = serializers.CharField(allow_blank=True, trim_whitespace=True, max_length=2000)
     # close_open_session only (the service refuses it for the other kinds); 0-480, steps of 5.
@@ -637,6 +677,13 @@ class CorrectionInputSerializer(serializers.Serializer):
                 f"Use steps of {TRAVEL_STEP_MINUTES} minutes (0 for no travel)."
             )
         return value
+
+
+class LunchCorrectionInputSerializer(serializers.Serializer):
+    """The day endpoint: ``requested_lunch`` and a ``reason`` (the day is in the URL)."""
+
+    requested_lunch = serializers.ChoiceField(choices=LunchType.choices)
+    reason = serializers.CharField(allow_blank=True, trim_whitespace=True, max_length=2000)
 
 
 class CorrectionDecisionSerializer(serializers.Serializer):

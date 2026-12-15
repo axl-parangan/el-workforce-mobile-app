@@ -23,8 +23,8 @@ from apps.payroll.services.calculations import (
     Workday,
     evaluate_workday,
 )
-from apps.timekeeping.models import WorkdayClosure, WorkSession
-from apps.timekeeping.selectors.attendance import with_session_times
+from apps.timekeeping.models import WorkSession
+from apps.timekeeping.selectors.attendance import with_effective_lunch, with_session_times
 from apps.workforce.models import Employee
 
 __all__ = [
@@ -41,12 +41,15 @@ __all__ = [
 
 
 def with_payroll_facts(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
-    """Annotate effective session times, correction state and travel (one query).
+    """Annotate effective session times, correction state, travel and the day's effective
+    lunch (one query).
 
-    Travel is the clock-out punch's answer, or (for a session closed by an approved
-    ``close_open_session`` correction, which has no clock-out punch) that
-    correction's. A pending or rejected correction supplies none."""
-    return with_session_times(queryset).annotate(travel_minutes=F("effective_travel_minutes"))
+    Travel is the latest approved correction's, else the clock-out punch's answer. The lunch
+    (``workday_lunch``, ``workday_final_session_id``) is the employee-day's effective choice
+    (``with_effective_lunch``): the one place payroll reads it from."""
+    return with_effective_lunch(with_session_times(queryset)).annotate(
+        travel_minutes=F("effective_travel_minutes")
+    )
 
 
 def facts_of(session: WorkSession) -> SessionFacts:
@@ -66,13 +69,14 @@ def facts_of(session: WorkSession) -> SessionFacts:
 
 def workday(employee: Employee, work_date: date) -> Workday:
     """The workday of ``employee`` on ``work_date`` (every job), from stored attendance."""
-    sessions = with_payroll_facts(
-        WorkSession.objects.filter(assignment__employee=employee, work_date=work_date)
+    sessions = list(
+        with_payroll_facts(
+            WorkSession.objects.filter(assignment__employee=employee, work_date=work_date)
+        )
     )
-    closure = WorkdayClosure.objects.filter(employee=employee, work_date=work_date).first()
     return evaluate_workday(
         employee_id=employee.pk,
         work_date=work_date,
         sessions=[facts_of(s) for s in sessions],
-        lunch=closure.lunch if closure else None,
+        lunch=sessions[0].workday_lunch if sessions else None,
     )
