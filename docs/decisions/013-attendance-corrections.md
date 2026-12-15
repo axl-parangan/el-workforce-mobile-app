@@ -220,3 +220,102 @@ payroll writes take the exclusive lock. So:
   - pay adjustments after a run is paid;
   - moving a session to another work date;
   - Crew Leaders requesting on behalf of their crew.
+
+## Addendum: Lunch corrections (W-a, CP-9; proposed 2026-12-17)
+
+Status: **proposed, awaiting approval** (CP-9a). L1–L5 are the brief's
+decisions. A lunch correction reuses everything above (request, withdraw,
+approve, reject, direct, capabilities, "never your own", lock order,
+append-only guards) and changes pay only.
+
+### Model (migration `timekeeping/0008`, additive, no data change)
+
+- `CorrectionKind.lunch`. New nullable `requested_lunch` and `original_lunch`
+  (`paid`/`unpaid`; `original_lunch` null = the day had no choice).
+- `requested_time` becomes **nullable** (a relaxed `NOT NULL`, see Q1).
+  `original_time` for `lunch` is a snapshot of the carrying session's
+  effective clock-out, used only for A2 ("N days after"), so
+  `original_matches_kind` is unchanged.
+- Checks: `kind_valid` gains `lunch`; new `…_lunch_fields_match_kind`
+  (`lunch` ⇒ `requested_lunch` set and `requested_time` null; otherwise
+  `requested_lunch` and `original_lunch` null and `requested_time` set); new
+  `…_lunch_values_valid`. `…_travel_only_on_clock_out_kinds` already forbids
+  travel on `lunch`. The one-pending-per-session index stays.
+
+### Carrying session and effective values
+
+- **Carrying session (L2):** chosen by the server, after the employee row
+  lock: the closure's final session if it is closed and not rejected, else the
+  day's closed, non-rejected session with the latest effective clock-out (then
+  highest id). None ⇒ `correction_kind_invalid`.
+- **Effective lunch (L3)** = latest approved `lunch` correction of the employee's
+  sessions on that work date (by `decided_at`, `id`), else `WorkdayClosure.lunch`,
+  else none. **Finishing session for R7** = the closure's final session, else the
+  correction's session. SQL expressions next to `effective_clock_out`
+  (`selectors/attendance.py`), exposed by `with_workday`, which becomes the one
+  place. A correction attached to a session that is later rejected still counts:
+  it is a day-level choice, and a rejected finishing session is skipped by R7.
+- A lunch correction never creates or edits a `WorkdayClosure` and never
+  affects `blocks_clock_in`.
+
+### Readers of the lunch choice
+
+| Reader | Change |
+|---|---|
+| `payroll.selectors.workdays.workday` | reads the annotated effective lunch (no closure query) |
+| `payroll.selectors.runs.calculate_period` | lunch and final session from the day's sessions' `with_workday` annotations; its closure query goes |
+| `runs.lunch_shortfall_days` | "unpaid" means effective unpaid |
+| session payloads (`workday`) | `lunch` = effective; adds `recorded_lunch`, `lunch_corrected`, `carries_lunch`; present when a closure or an effective lunch exists; `finished`, `finished_at`, `is_final_session` stay closure-based; new `lunch_correction_pending` |
+| status `finished_workday` | display `lunch` = effective; finishing logic stays raw |
+| readiness, job view, run summary, detail and TIME LOG CSV | via the lines and `is_corrected` (counts `lunch`), so "Corrected" is true for the carrying session |
+| unchanged (raw closure, by design) | the finishing clock-out itself: `item_result_data`, idempotent-retry check (`attendance.py`), `closure_for`, `blocks_clock_in`, `finished_at` |
+
+A guard test fails if any other module under `apps/` reads `WorkdayClosure.lunch`.
+
+### Payroll effects and rules
+
+- Pay moves through `lunch_deduction_seconds` per line, so the stale-draft check
+  catches an approved lunch change. A **pending** lunch correction holds the whole
+  day back (`correction_pending`).
+- **Locked runs (L4):** if **any** session of the employee-day has a line in an
+  approved or paid run, request, approve and direct are refused
+  (`session_in_locked_payroll`, run in `details`). A draft is allowed.
+- **One pending per employee-day:** checked under the employee row lock (the
+  per-session index still applies). `correction_no_change` when the requested lunch
+  equals the effective one.
+
+### Edge cases
+
+- **Attached session later rejected:** the correction stays effective (above).
+  A new request picks the next eligible session.
+- **Time and lunch corrections on one day:** independent. A pending time
+  correction on the carrying session blocks a lunch request
+  (`correction_already_pending`); on another session it does not. The deduction is
+  `min(30 min, elapsed)` of the corrected times.
+- **Group clock-out:** each employee has their own closure, so each day is
+  corrected alone; the batch is untouched.
+- **`lunch_not_fully_deducted`:** a day with a session in a locked run cannot be
+  lunch-corrected, so a flagged day keeps its flag. A corrected, unlocked day is
+  recalculated in one go and has none.
+
+### API, mobile, errors
+
+- **API:** `POST timekeeping/workdays/{work_date}/lunch-correction/`
+  `{requested_lunch, reason}` (employee, own day; the server picks the session).
+  The session endpoints (request and direct) also accept `kind=lunch` with
+  `requested_lunch` and no `requested_time`; the session only identifies the day.
+  Payloads add `requested_lunch`, `original_lunch`; `session_id` is the carrying
+  session; `requested_time` is null.
+- **Mobile:** session details get a "Lunch for this day" card (current choice,
+  "Change lunch", Paid or Unpaid with nothing preselected, reason, status,
+  withdraw). Corrections list and detail show "Lunch: Unpaid → Paid". Staff
+  session screen: direct correction. Online only.
+- **Errors:** no new codes: `correction_already_pending`, `session_in_locked_payroll`,
+  `correction_no_change`, `correction_kind_invalid` (no eligible session),
+  `cannot_correct_own_session`, `validation_error` (lunch missing, or a time sent).
+
+### Question that blocks
+
+- **Q1.** Making `requested_time` nullable relaxes `NOT NULL` on an existing
+  column (no data change, reversible). Standing rule: ask before altering an
+  existing column. Approve, or I store the request time instead.
