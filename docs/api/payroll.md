@@ -80,7 +80,11 @@ standard envelope ([README](README.md)).
   given per employee-day, when the value is strictly over its threshold:
   - `travel_over_3h`: the day's travel is over 180 minutes;
   - `payable_over_14h`: the day's payable time is over 14 hours;
-  - `session_over_16h`: one session is longer than 16 hours.
+  - `session_over_16h`: one session is longer than 16 hours;
+  - `lunch_not_fully_deducted`: the day's unpaid lunch could not be fully
+    deducted because part of the day was already paid (in an earlier run,
+    without enough lunch) and the unpaid sessions were too short to carry the
+    rest. The lines are paid as shown; the warning only tells a reviewer.
 
 ## Lifecycle
 
@@ -198,8 +202,10 @@ The run and its summary:
 - `totals`: the run's totals.
 - `warnings`: every employee-day that has a warning.
 - `excluded`: **draft runs only.** These are the employee-days up to the
-  period's end that are not on any line and cannot be paid yet, recalculated
-  at request time.
+  period's end that cannot be paid yet, recalculated at request time **with
+  the draft's own lines counted as unpaid**, so a day that became incomplete
+  after the draft was generated (for example a correction requested later) is
+  listed, even though the draft still holds its old lines.
   - For approved and paid runs the key is **left out**: exclusions are not
     stored, so a list recalculated later would not say what was held back at
     approval.
@@ -428,9 +434,16 @@ and lists:
 - pending corrections, and days held back by an unreviewed refused clock-out
   (`clock_out_rejected`);
 - days with review warnings (`travel_over_3h`, `payable_over_14h`,
-  `session_over_16h`), for information;
+  `session_over_16h`, `lunch_not_fully_deducted`), for information;
 - per employee, the payable hours and gross pay `preview_period` computes,
   and the totals.
+
+When a non-cancelled run already exists for the period, the report says so
+(`A payroll run already exists for this period: #12 (draft).`) and summarises
+**that run's lines** instead of a preview, which would count the draft's own
+lines as already paid. A draft's held-back days are recalculated with its lines
+counted as unpaid; for an approved or paid run they are the days not on any
+line.
 
 It ends with `READY` (none of the first three lists has anything) or
 `NOT READY`. Warnings and figures never block.

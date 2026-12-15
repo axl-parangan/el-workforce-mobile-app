@@ -471,3 +471,34 @@ def test_an_approved_run_exports_without_a_marker(site, manager):
     name, rows = timelog(manager, run)
     assert name.endswith("_timelog_approved.csv")
     assert rows[0][0] == "Date"  # no not-final row
+
+
+# --- The lunch warning (go-live G3) in the job view and the TIME LOG ---------------------------
+
+
+def test_the_lunch_warning_appears_in_the_job_view_days_and_the_time_log_shows_what_was_taken(
+    make_employee, make_assignment, make_job, manager
+):
+    job = make_job(job_number="J-L", client=Client.objects.create(name="Lunch Co"))
+    ana = make_employee(role=Role.WORKER, name="Ana Lunch", hourly_rate=Decimal("20"))
+    make_assignment(employee=ana, job=job)
+    work(ana, job, TUE, "08:00", "13:00")  # paid in the first run, without lunch
+    runs.approve(runs.create_draft(PERIOD, manager), manager)
+    # A late-synced session finishes the same day with an unpaid lunch: 30 min is due,
+    # only the 20 minutes of this session can carry it.
+    work(ana, job, TUE, "14:00", "14:20", finish_workday=True, lunch="unpaid")
+
+    preview = preview_period(PERIOD.next())
+    draft = runs.create_draft(PERIOD.next(), manager)
+
+    for summary in (preview, run_summary(draft)):
+        (employee_day,) = summary["employees"][0]["days"]
+        (job_day,) = summary["jobs"][0]["employees"][0]["days"]
+        assert employee_day["warnings"] == ["lunch_not_fully_deducted"]
+        assert job_day["warnings"] == ["lunch_not_fully_deducted"]
+        assert job_day["sessions"][0]["lunch_deduction_seconds"] == 1200
+
+    _name, rows = timelog(manager, draft)
+    (row,) = rows[2:]
+    # The TIME LOG has no warnings column (Notes stays empty); it shows the lunch taken.
+    assert (row[11], row[12], row[13], row[14]) == ("0.00", "0.00", "", "0.33")

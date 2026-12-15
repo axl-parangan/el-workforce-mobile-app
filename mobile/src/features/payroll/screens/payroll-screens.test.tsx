@@ -162,6 +162,7 @@ function makeRun(overrides: Partial<RunDetail> = {}): RunDetail {
                 work_date: '2026-11-24',
                 is_prior_period: false,
                 ...TOTALS,
+                warnings: ['lunch_not_fully_deducted'],
                 sessions: SESSIONS,
               },
             ],
@@ -367,6 +368,23 @@ it('shows exclusions with their labels on drafts', async () => {
   expect(screen.getByTestId('payroll-history')).toHaveTextContent(/Created by Max Manager/);
 });
 
+it('labels the lunch warning in plain language', async () => {
+  mockRun = makeRun({
+    warnings: [
+      {
+        employee_id: 1,
+        employee_name: 'Ana Crew',
+        work_date: '2026-11-24',
+        warnings: ['lunch_not_fully_deducted'],
+      },
+    ],
+  });
+  await render(<PayrollRunScreen />);
+  expect(await screen.findByTestId('payroll-warnings')).toHaveTextContent(
+    /Ana Crew · 2026-11-24.*Lunch not fully deducted/,
+  );
+});
+
 it('hides exclusions on approved runs', async () => {
   mockRun = makeRun({ status: 'approved', excluded: undefined });
   await render(<PayrollRunScreen />);
@@ -504,6 +522,7 @@ describe('the job view and the day drill-down', () => {
     expect(screen.getByTestId('jobday-9-1-2026-11-24')).toHaveTextContent(
       /2026-11-24 — worked 8\.50 h/,
     );
+    expect(screen.getByText('Lunch not fully deducted')).toBeTruthy();
   });
 
   it('shows a day’s sessions from the job view, with Corrected and a link', async () => {

@@ -19,6 +19,7 @@ import {
   kindsFor,
   reasonHint,
   reasonProblem,
+  torontoParts,
   torontoToIso,
 } from '../time-input';
 
@@ -30,7 +31,21 @@ export type CorrectionTarget = {
   status: 'open' | 'closed';
   clockIn: string | null;
   clockOut: string | null;
+  /** The session's current travel answer (effective), or null when not answered. */
+  travelMinutes?: number | null;
 };
+
+/** A clock-out correction opens on the current clock-out, so only the travel can change. */
+function prefill(kind: CorrectionKind, target: CorrectionTarget) {
+  if (kind !== 'clock_out' || !target.clockOut) return null;
+  const parts = torontoParts(target.clockOut);
+  const choices = dateChoices(kind, target.workDate);
+  return {
+    date: choices.includes(parts.date) ? parts.date : choices[0]!,
+    hour: String(parts.hour),
+    minute: String(parts.minute).padStart(2, '0'),
+  };
+}
 
 /** Online only; an employee's request, or a Manager's or Admin's direct correction. */
 export function CorrectionForm({
@@ -47,15 +62,18 @@ export function CorrectionForm({
   const kinds = kindsFor(target.status);
   const [kind, setKind] = useState<CorrectionKind>(kinds[0]!);
   const dates = dateChoices(kind, target.workDate);
-  const [date, setDate] = useState(dates[0]!);
-  const [hour, setHour] = useState('');
-  const [minute, setMinute] = useState('');
+  const start = prefill(kind, target);
+  const [date, setDate] = useState(start?.date ?? dates[0]!);
+  const [hour, setHour] = useState(start?.hour ?? '');
+  const [minute, setMinute] = useState(start?.minute ?? '');
   const [reason, setReason] = useState('');
   const [travel, setTravel] = useState<number | null>(null);
   const [askTravel, setAskTravel] = useState(false);
   const [touched, setTouched] = useState(false);
 
   const closing = kind === 'close_open_session';
+  // Travel is asked for a clock-out time (optional: leave it) and when closing (required).
+  const asksTravel = closing || kind === 'clock_out';
   const chosenDate = dates.includes(date) ? date : dates[0]!;
   const hourNumber = /^\d{1,2}$/.test(hour.trim()) ? Number(hour) : NaN;
   const minuteNumber = /^\d{1,2}$/.test(minute.trim()) ? Number(minute) : NaN;
@@ -64,6 +82,14 @@ export function CorrectionForm({
   const problem = reasonProblem(reason);
   const original =
     kind === 'clock_in' ? target.clockIn : kind === 'clock_out' ? target.clockOut : null;
+  const currentTravel = target.travelMinutes ?? null;
+  // The server refuses a clock-out correction that changes neither the time nor the travel.
+  const nothingChanged =
+    kind === 'clock_out' &&
+    original !== null &&
+    'iso' in time &&
+    Date.parse(time.iso) === Date.parse(original) &&
+    (travel === null || travel === currentTravel);
 
   const submit = useMutation({
     mutationFn: () => {
@@ -72,7 +98,7 @@ export function CorrectionForm({
         kind,
         requested_time: time.iso,
         reason: reason.trim(),
-        ...(closing && travel !== null ? { travel_minutes: travel } : {}),
+        ...(asksTravel && travel !== null ? { travel_minutes: travel } : {}),
       };
       return mode === 'direct'
         ? directCorrection(target.id, input)
@@ -90,7 +116,7 @@ export function CorrectionForm({
 
   async function send() {
     setTouched(true);
-    if (timeError || problem || (closing && travel === null)) return;
+    if (timeError || problem || (closing && travel === null) || nothingChanged) return;
     if (mode === 'direct') {
       const ok = await confirmAction(
         'Apply this correction now?',
@@ -126,8 +152,13 @@ export function CorrectionForm({
         <Segmented
           value={kind}
           onChange={(next) => {
+            const next_ = prefill(next, target);
             setKind(next);
-            setDate(dateChoices(next, target.workDate)[0]!);
+            setDate(next_?.date ?? dateChoices(next, target.workDate)[0]!);
+            setHour(next_?.hour ?? '');
+            setMinute(next_?.minute ?? '');
+            setTravel(null);
+            setAskTravel(false);
           }}
           options={kinds.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
         />
@@ -186,9 +217,15 @@ export function CorrectionForm({
         ) : null}
       </Card>
 
-      {closing ? (
+      {asksTravel ? (
         <Card>
           <Heading>Travel time</Heading>
+          {!closing ? (
+            <Body muted testID="correction-travel-current">
+              Currently: {currentTravel === null ? 'not answered' : formatTravel(currentTravel)}.
+              Leave it if it was right, or choose a new answer.
+            </Body>
+          ) : null}
           {askTravel ? (
             <TravelQuestion
               title="Travel time"
@@ -203,7 +240,9 @@ export function CorrectionForm({
             <>
               <Body testID="correction-travel">
                 {travel === null
-                  ? 'Not answered yet. Choose how long the travel took (None if there was none).'
+                  ? closing
+                    ? 'Not answered yet. Choose how long the travel took (None if there was none).'
+                    : 'Not changing the travel time.'
                   : `Travel: ${formatTravel(travel)}`}
               </Body>
               <Button
@@ -213,12 +252,17 @@ export function CorrectionForm({
                 testID="correction-travel-choose"
                 onPress={() => setAskTravel(true)}
               />
-              {touched && travel === null ? (
+              {touched && closing && travel === null ? (
                 <Banner tone="danger">Answer the travel question first.</Banner>
               ) : null}
             </>
           )}
         </Card>
+      ) : null}
+      {touched && nothingChanged ? (
+        <Banner tone="danger" testID="correction-nothing-changed">
+          Nothing has changed. Choose a different time or a different travel time.
+        </Banner>
       ) : null}
 
       <Card>

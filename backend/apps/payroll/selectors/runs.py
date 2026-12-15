@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, Sum
 
 from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
 from apps.payroll.selectors.workdays import facts_of, with_payroll_facts
@@ -33,6 +33,7 @@ from apps.payroll.services.calculations import (
     INCOMPLETE_CLOCK_OUT_REJECTED,
     INCOMPLETE_CORRECTION_PENDING,
     INCOMPLETE_OPEN_SESSION,
+    UNPAID_LUNCH_DEDUCTION_SECONDS,
     LineHours,
     PaidShare,
     calculate_hourly_pay,
@@ -76,6 +77,9 @@ class PlannedLine:
     #: The Client Manager is not captured yet, so job groups are (job, None). Everything
     #: that groups lines by job keys on the pair, so capturing it later needs no redesign.
     client_manager_id: int | None = None
+    #: The day's unpaid lunch that could not be deducted (0 normally); the same on every
+    #: line of the day. Drives the ``lunch_not_fully_deducted`` warning only.
+    lunch_shortfall_seconds: int = 0
 
     @property
     def job_group(self) -> tuple[int, int | None]:
@@ -243,6 +247,7 @@ def calculate_period(
                     gross_pay=calculate_hourly_pay(
                         approved_hours=hours.hours_paid, hourly_rate=employee.hourly_rate
                     ),
+                    lunch_shortfall_seconds=computed.lunch_shortfall_seconds,
                 )
             )
     return result
@@ -277,6 +282,8 @@ class _Row:
     corrected: bool
     client_id: int | None = None
     client_manager_id: int | None = None
+    #: The day's unpaid lunch was not fully deducted (see ``lunch_shortfall_days``).
+    lunch_short: bool = False
 
 
 _TIME = ("elapsed_seconds", "lunch_deduction_seconds", "travel_seconds", "payable_seconds")
@@ -311,17 +318,23 @@ def _sessions(day_rows: list[_Row]) -> list[dict]:
     return [_session(r) for r in ordered]
 
 
-def _day(day: date, day_rows: list[_Row]) -> dict:
+def _day_warnings(day_rows: list[_Row]) -> list[str]:
+    """Review warnings of one employee-day (all its jobs), display only."""
     totals = _totals(day_rows)
+    return workday_warnings(
+        travel_seconds=totals["travel_seconds"],
+        payable_seconds=totals["payable_seconds"],
+        session_elapsed_seconds=[r.elapsed_seconds for r in day_rows],
+        lunch_not_fully_deducted=any(r.lunch_short for r in day_rows),
+    )
+
+
+def _day(day: date, day_rows: list[_Row]) -> dict:
     return {
         "work_date": day,
         "is_prior_period": day_rows[0].is_prior_period,
-        **totals,
-        "warnings": workday_warnings(
-            travel_seconds=totals["travel_seconds"],
-            payable_seconds=totals["payable_seconds"],
-            session_elapsed_seconds=[r.elapsed_seconds for r in day_rows],
-        ),
+        **_totals(day_rows),
+        "warnings": _day_warnings(day_rows),
         "sessions": _sessions(day_rows),
     }
 
@@ -331,8 +344,12 @@ def _job_groups(rows: list[_Row]) -> list[dict]:
     employee view, so every total agrees. The Client Manager is not captured yet
     (``client_manager`` is null); groups key on the pair already."""
     groups: dict[tuple[int, int | None], list[_Row]] = defaultdict(list)
+    employee_days: dict[tuple[int, date], list[_Row]] = defaultdict(list)
     for row in rows:
         groups[(row.job_id, row.client_manager_id)].append(row)
+        employee_days[(row.employee_id, row.work_date)].append(row)
+    # A warning belongs to the employee-day (all its jobs), so a job's day repeats it.
+    day_warnings = {key: _day_warnings(day_rows) for key, day_rows in employee_days.items()}
 
     def order(item):
         (job_id, manager_id), group = item
@@ -360,6 +377,7 @@ def _job_groups(rows: list[_Row]) -> list[dict]:
                             "work_date": day,
                             "is_prior_period": day_rows[0].is_prior_period,
                             **_totals(day_rows),
+                            "warnings": day_warnings[(day_rows[0].employee_id, day)],
                             "sessions": _sessions(day_rows),
                         }
                         for day, day_rows in sorted(days.items())
@@ -436,7 +454,7 @@ def _summarise(rows: list[_Row]) -> dict:
     }
 
 
-def _exclusions(exclusions: list[Exclusion]) -> list[dict]:
+def exclusion_rows(exclusions: list[Exclusion]) -> list[dict]:
     return [
         {
             "employee_id": e.employee_id,
@@ -459,6 +477,43 @@ def _session_times(session_ids) -> dict[int, tuple[datetime | None, datetime | N
             "pk", "clock_in_at", "clock_out_at", "is_corrected"
         )
     }
+
+
+def lunch_shortfall_days(days) -> set[tuple[int, date]]:
+    """Which stored employee-days did not lose their whole unpaid lunch (two queries).
+
+    A day finished with an **unpaid** lunch should lose ``min(30 min, elapsed)`` across
+    all its lines, whichever runs they are in. When part of the day was paid earlier
+    (without enough lunch) and the rest was too short to carry it, the lines add up to
+    less. Display only: payroll pays the lines as stored.
+    """
+    days = set(days)
+    if not days:
+        return set()
+    unpaid = {
+        (c["employee_id"], c["work_date"])
+        for c in WorkdayClosure.objects.filter(
+            employee_id__in={e for e, _ in days},
+            work_date__in={d for _, d in days},
+            lunch="unpaid",
+        ).values("employee_id", "work_date")
+    } & days
+    if not unpaid:
+        return set()
+    totals = (
+        PayrollLine.objects.filter(
+            session__assignment__employee_id__in={e for e, _ in unpaid},
+            work_date__in={d for _, d in unpaid},
+        )
+        .values("session__assignment__employee_id", "work_date")
+        .annotate(elapsed=Sum("elapsed_seconds"), lunch=Sum("lunch_deduction_seconds"))
+    )
+    short = set()
+    for row in totals:
+        key = (row["session__assignment__employee_id"], row["work_date"])
+        if key in unpaid and row["lunch"] < min(UNPAID_LUNCH_DEDUCTION_SECONDS, row["elapsed"]):
+            short.add(key)
+    return short
 
 
 def preview_period(period: PayPeriod) -> dict:
@@ -492,6 +547,7 @@ def preview_period(period: PayPeriod) -> dict:
             corrected=times[line.session_id][2],
             client_id=line.client_id,
             client_manager_id=line.client_manager_id,
+            lunch_short=line.lunch_shortfall_seconds > 0,
         )
         for line in plan.lines
     ]
@@ -499,7 +555,7 @@ def preview_period(period: PayPeriod) -> dict:
         "period_start": period.start,
         "period_end": period.end,
         **_summarise(rows),
-        "excluded": _exclusions(plan.exclusions),
+        "excluded": exclusion_rows(plan.exclusions),
     }
 
 
@@ -517,6 +573,9 @@ def run_summary(run: PayrollRun) -> dict:
     )
     lines = list(lines)
     times = _session_times(line.session_id for line in lines)
+    short_days = lunch_shortfall_days(
+        {(line.session.assignment.employee_id, line.work_date) for line in lines}
+    )
     rows = [
         _Row(
             employee_id=line.session.assignment.employee_id,
@@ -544,6 +603,7 @@ def run_summary(run: PayrollRun) -> dict:
             clock_out=times[line.session_id][1],
             corrected=times[line.session_id][2],
             client_id=line.session.assignment.job.client_id,
+            lunch_short=(line.session.assignment.employee_id, line.work_date) in short_days,
         )
         for line in lines
     ]
@@ -556,5 +616,7 @@ def run_summary(run: PayrollRun) -> dict:
     }
     if run.status == PayrollRunStatus.DRAFT:
         period = PayPeriod(run.period_start, run.period_end)
-        summary["excluded"] = _exclusions(calculate_period(period).exclusions)
+        # The draft's own lines count as unpaid, so days that became incomplete since it was
+        # generated (a correction requested later, a session reopened) are listed.
+        summary["excluded"] = exclusion_rows(calculate_period(period, replacing=run).exclusions)
     return summary

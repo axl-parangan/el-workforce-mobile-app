@@ -76,6 +76,8 @@ export const jobGroupSchema = z.object({
           work_date: z.string(),
           is_prior_period: z.boolean(),
           ...totals,
+          /** The employee-day's warnings (all its jobs). Missing from older servers. */
+          warnings: z.array(z.string()).optional().catch([]).default([]),
           sessions: z.array(daySessionSchema),
         }),
       ),
@@ -183,6 +185,7 @@ export const WARNING_LABELS: Record<string, string> = {
   travel_over_3h: 'Travel over 3 h',
   payable_over_14h: 'Over 14 payable hours',
   session_over_16h: 'A session over 16 h',
+  lunch_not_fully_deducted: 'Lunch not fully deducted',
 };
 
 export const EVENT_LABELS: Record<string, string> = {

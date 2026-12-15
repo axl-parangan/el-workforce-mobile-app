@@ -42,8 +42,11 @@ const CODE_MESSAGES: Record<string, string> = {
   correction_overlaps_session:
     "That time would overlap another of this employee's sessions. Choose a time that does not.",
   correction_too_long: 'A session cannot be longer than 16 hours.',
-  correction_no_change: 'That is the same as the current time. Choose a different time.',
-  correction_travel_not_allowed: 'Travel time is only asked when closing an open session.',
+  correction_no_change: 'Nothing would change. Choose a different time or a different travel time.',
+  correction_travel_not_allowed:
+    'Travel time is only given for a clock-out time or when closing an open session.',
+  session_overlaps_session:
+    'This session overlaps another session of the same employee, so its rejection cannot be reversed: the same time would be paid twice. Correct one of them first.',
   session_in_locked_payroll:
     'This session is in an approved or paid payroll run, so its review can no longer change.',
   payroll_run_exists: 'A payroll run already exists for this period.',

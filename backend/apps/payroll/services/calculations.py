@@ -271,6 +271,11 @@ class WorkdayLines:
     workday: Workday
     #: Lines for the day's eligible sessions not yet paid; empty when the day is incomplete.
     lines: tuple[LineHours, ...]
+    #: Unpaid-lunch seconds the day should lose but that could not be deducted, because
+    #: part of the day was already paid (without enough lunch) and the unpaid sessions
+    #: were too short to carry the rest, or there was no unpaid session to carry it.
+    #: Zero for a day generated in one go. Display only: the day pays as computed.
+    lunch_shortfall_seconds: int = 0
 
 
 def calculate_workday_lines(
@@ -315,12 +320,11 @@ def calculate_workday_lines(
         key=lambda s: (s.clock_in_at, s.id),
     )
     unpaid = [s for s in eligible if s.id not in paid_ids]
-    if not unpaid:
-        return WorkdayLines(workday, ())
-
     remaining = max(
         0, workday.hours.lunch_deduction_seconds - sum(p.lunch_deduction_seconds for p in paid)
     )
+    if not unpaid:
+        return WorkdayLines(workday, (), lunch_shortfall_seconds=remaining)
     lunch_by_session: dict[int, int] = {}
     order = sorted(unpaid, key=lambda s: (s.clock_in_at, s.id), reverse=True)
     order.sort(key=lambda s: s.id != final_session_id)  # stable: the finishing session first
@@ -342,7 +346,7 @@ def calculate_workday_lines(
         )
         for s, p, h in zip(unpaid, payable, hours, strict=True)
     )
-    return WorkdayLines(workday, lines)
+    return WorkdayLines(workday, lines, lunch_shortfall_seconds=remaining)
 
 
 def round_hours_within_day(payable_seconds: Sequence[int]) -> list[Decimal]:
@@ -379,6 +383,8 @@ def day_hours_paid(payable_seconds: int) -> Decimal:
 WARNING_TRAVEL_OVER_3H = "travel_over_3h"
 WARNING_PAYABLE_OVER_14H = "payable_over_14h"
 WARNING_SESSION_OVER_16H = "session_over_16h"
+#: The day's unpaid lunch could not be fully deducted (part of the day was paid before).
+WARNING_LUNCH_NOT_FULLY_DEDUCTED = "lunch_not_fully_deducted"
 
 #: The day's total travel, in seconds (180 minutes).
 TRAVEL_WARNING_SECONDS = 180 * 60
@@ -389,7 +395,11 @@ SESSION_WARNING_SECONDS = 16 * 3600
 
 
 def workday_warnings(
-    *, travel_seconds: int, payable_seconds: int, session_elapsed_seconds: Iterable[int]
+    *,
+    travel_seconds: int,
+    payable_seconds: int,
+    session_elapsed_seconds: Iterable[int],
+    lunch_not_fully_deducted: bool = False,
 ) -> list[str]:
     """Review warnings for one employee-day, in a fixed order."""
     warnings = []
@@ -399,4 +409,6 @@ def workday_warnings(
         warnings.append(WARNING_PAYABLE_OVER_14H)
     if any(seconds > SESSION_WARNING_SECONDS for seconds in session_elapsed_seconds):
         warnings.append(WARNING_SESSION_OVER_16H)
+    if lunch_not_fully_deducted:
+        warnings.append(WARNING_LUNCH_NOT_FULLY_DEDUCTED)
     return warnings

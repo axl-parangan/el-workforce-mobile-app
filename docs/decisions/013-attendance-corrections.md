@@ -27,8 +27,8 @@ The capability `attendance.request_correction` existed but was unused.
     null only for `close_open_session`.
   - `requested_time`;
   - `reason`: trimmed, at least 10 characters;
-  - `travel_minutes` (nullable): `close_open_session` only, 0–480 in steps
-    of 5, as at a clock-out;
+  - `travel_minutes` (nullable): `clock_out` and `close_open_session` only
+    (never `clock_in`), 0–480 in steps of 5, as at a clock-out;
   - `requested_by`;
   - `status`: `pending`, `approved`, `rejected` or `withdrawn`;
   - `decided_by`, `decided_at` and `decision_note` (required to reject);
@@ -40,8 +40,8 @@ The capability `attendance.request_correction` existed but was unused.
   - `timekeeping_correction_kind_valid`
   - `timekeeping_correction_status_valid`
   - `timekeeping_correction_reason_min_length`
-  - `timekeeping_correction_travel_only_when_closing` (null for every other
-    kind)
+  - `timekeeping_correction_travel_only_on_clock_out_kinds` (null for
+    `clock_in`; migration `0007` replaced `…_travel_only_when_closing`)
   - `timekeeping_correction_travel_in_range_and_steps`
   - `timekeeping_correction_original_matches_kind`
   - `timekeeping_correction_one_pending_per_session` (a partial unique index)
@@ -94,12 +94,34 @@ may not move it (ADR 008 unchanged).
   and listed on the correction detail (A3).
 - A session closed this way does not finish the workday, so no lunch is
   deducted (W-a stays open).
-- **Travel.** The request (or direct correction) may carry `travel_minutes`,
-  asked as at a clock-out. A session closed this way has no clock-out punch, so
-  an **approved** `close_open_session` correction supplies the session's travel
-  (`effective_travel_minutes`). It is paid after approval, never while the
-  request is pending, and never after a rejection or withdrawal. It is refused
-  on the other kinds (`correction_travel_not_allowed`).
+- **Travel (revised for go-live, G2).** A request or direct correction of kind
+  `clock_out` or `close_open_session` may carry `travel_minutes`, asked as at a
+  clock-out. A wrong travel answer at clock-out can now be fixed without
+  rejecting the whole session.
+  - **Effective travel** (`effective_travel_minutes`) = the travel of the
+    **latest approved** `clock_out` or `close_open_session` correction that set
+    `travel_minutes`, otherwise the clock-out punch's answer. A correction that
+    gives no travel never overrides the punch's answer. A session closed by
+    correction has no punch, so only its correction supplies travel.
+  - It is paid after approval, never while the request is pending, and never
+    after a rejection or withdrawal. A draft run that was generated before the
+    approval is stale (the line's travel changed) and must be regenerated.
+  - A `clock_out` correction may keep the **same clock-out time** and change
+    only the travel. `correction_no_change` applies only when neither the
+    time nor the travel would change.
+  - `clock_in` with travel is refused (`correction_travel_not_allowed`).
+- **Rejected sessions (G1).** A rejected session is never paid, so it cannot
+  clash with a correction: the overlap check ignores sessions whose review is
+  `rejected` (a rejected mistaken punch must not block the real fix).
+  The reverse is guarded: **re-approving** a rejected session (any decision
+  other than `rejected`) is refused with **409 `session_overlaps_session`**
+  (`details.overlapping_session_id`) when its effective times overlap another
+  non-rejected session of the same employee, otherwise reversing the rejection
+  would pay the same time twice. `review_session` now takes the employee row
+  lock (payroll, employee, session: the same order as corrections and punches),
+  so a correction and a review decision on the two sessions cannot both
+  succeed. The overlap check on new **punches** (`_sessions_overlapping`) is
+  unchanged and still counts rejected closed sessions.
 
 ### Rules
 
@@ -115,11 +137,12 @@ may not move it (ADR 008 unchanged).
 | The time is not in the future. | 400 `correction_time_in_future` |
 | The clock-out stays after the clock-in. | 400 `correction_out_of_order` |
 | A corrected clock-in stays on the session's work date (Toronto). | 400 `correction_changes_work_date` |
-| No overlap with the employee's other sessions (touching is allowed). | 409 `correction_overlaps_session` |
+| No overlap with the employee's other **non-rejected** sessions (touching is allowed). | 409 `correction_overlaps_session` |
 | The session stays 16 hours or less. | 400 `correction_too_long` |
-| The time must differ from the current effective one. | 400 `correction_no_change` |
+| The time or, for a `clock_out`, the travel must differ from the current effective one. | 400 `correction_no_change` |
 | A reason of at least 10 characters; a note to reject; travel outside 0–480 or not in steps of 5. | 400 `validation_error` |
-| Travel on a `clock_in` or `clock_out` correction. | 400 `correction_travel_not_allowed` |
+| Travel on a `clock_in` correction. | 400 `correction_travel_not_allowed` |
+| Re-approving a rejected session whose times overlap another non-rejected session. | 409 `session_overlaps_session` (review) |
 | Not a session with a line in an approved or paid run. A draft is allowed; approving it is then refused as stale (F1). | 409 `session_in_locked_payroll` |
 
 - **When the rules are checked:** when a request is made, and again when it

@@ -31,7 +31,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
-from apps.payroll.selectors.runs import calculate_period
+from apps.payroll.selectors.runs import calculate_period, lunch_shortfall_days
 from apps.payroll.services.calculations import workday_warnings
 from apps.payroll.start_date import require_payable_period
 from apps.timekeeping.models import WorkSession
@@ -153,6 +153,8 @@ class ExportLine:
     adjustment_amount: Decimal
     final_amount: Decimal
     review_status: str
+    #: The day's unpaid lunch was not fully deducted (display only; see runs.lunch_shortfall_days).
+    lunch_short: bool = False
 
 
 def _hours(seconds: int) -> Decimal:
@@ -186,6 +188,9 @@ def run_lines(run: PayrollRun) -> list[ExportLine]:
         )
     )
     facts = _session_facts(line.session_id for line in lines)
+    short_days = lunch_shortfall_days(
+        {(line.session.assignment.employee_id, line.work_date) for line in lines}
+    )
     return [
         ExportLine(
             session_id=line.session_id,
@@ -212,6 +217,7 @@ def run_lines(run: PayrollRun) -> list[ExportLine]:
             adjustment_amount=line.adjustment_amount,
             final_amount=line.final_amount,
             review_status=facts[line.session_id]["review_status"],
+            lunch_short=(line.session.assignment.employee_id, line.work_date) in short_days,
         )
         for line in lines
     ]
@@ -244,6 +250,7 @@ def preview_lines(period: PayPeriod) -> list[ExportLine]:
             adjustment_amount=Decimal("0.00"),
             final_amount=line.gross_pay,
             review_status=facts[line.session_id]["review_status"],
+            lunch_short=line.lunch_shortfall_seconds > 0,
         )
         for line in plan.lines
     ]
@@ -392,6 +399,7 @@ def detail_rows(lines: list[ExportLine]) -> list[list]:
                 x.elapsed_seconds - x.lunch_deduction_seconds + x.travel_seconds for x in day
             ),
             session_elapsed_seconds=[x.elapsed_seconds for x in day],
+            lunch_not_fully_deducted=any(x.lunch_short for x in day),
         )
         for key, day in days.items()
     }

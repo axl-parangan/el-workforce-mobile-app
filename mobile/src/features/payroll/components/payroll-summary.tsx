@@ -311,6 +311,7 @@ function JobEmployee({
               key={day.work_date}
               testID={`jobday-${job.job_id}-${employee.employee_id}-${day.work_date}`}
               day={day}
+              warnings={day.warnings}
             />
           ))
         : null}

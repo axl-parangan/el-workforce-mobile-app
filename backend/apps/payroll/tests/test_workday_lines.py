@@ -200,3 +200,70 @@ def test_property_lines_add_up_to_the_day(seed):
         day.payable_seconds
     )
     assert day_hours_paid(day.payable_seconds) == exact_half_up(day.payable_seconds)
+
+
+# --- lunch_shortfall_seconds (G3): part of the day was already paid ---------------------------
+
+
+def test_a_normal_day_loses_all_its_lunch():
+    assert lines([s(1, 0, 240), s(2, 240, 240)], "unpaid", final=2).lunch_shortfall_seconds == 0
+    assert lines([s(1, 0, 20)], "unpaid", final=1).lunch_shortfall_seconds == 0  # min(30, elapsed)
+    assert lines([s(1, 0, 240)], "paid", final=1).lunch_shortfall_seconds == 0
+    assert lines([s(1, 0, 240)], None).lunch_shortfall_seconds == 0
+
+
+def test_the_remaining_deduction_is_capped_by_the_unpaid_sessions_elapsed_time():
+    # S1 (5 h) was paid without lunch. S2 (20 min) finishes the day: 30 min is due, only 20 fit.
+    result = lines([s(1, 0, 300), s(2, 300, 20)], "unpaid", final=2, paid=[PaidShare(1, 0)])
+    assert by_id(result)[2].lunch_deduction_seconds == 1200
+    assert result.lunch_shortfall_seconds == 600
+
+
+def test_a_deduction_partly_carried_by_a_paid_session_is_only_short_by_the_rest():
+    result = lines([s(1, 0, 300), s(2, 300, 10)], "unpaid", final=2, paid=[PaidShare(1, 1200)])
+    assert by_id(result)[2].lunch_deduction_seconds == 600
+    assert result.lunch_shortfall_seconds == 0  # 20 min already taken + 10 min = 30
+
+
+def test_no_unpaid_session_to_carry_the_deduction():
+    result = lines(
+        [s(1, 0, 240), s(2, 240, 240)],
+        "unpaid",
+        final=2,
+        paid=[PaidShare(1, 0), PaidShare(2, 0)],
+    )
+    assert result.lines == ()
+    assert result.lunch_shortfall_seconds == 1800
+
+
+def test_a_fully_paid_day_with_its_lunch_taken_has_no_shortfall():
+    result = lines(
+        [s(1, 0, 240), s(2, 240, 240)],
+        "unpaid",
+        final=2,
+        paid=[PaidShare(1, 0), PaidShare(2, 1800)],
+    )
+    assert result.lunch_shortfall_seconds == 0
+
+
+def test_an_incomplete_day_has_no_shortfall_to_report():
+    assert lines([s(1, 0, 240, status="open")], "unpaid").lunch_shortfall_seconds == 0
+
+
+def test_the_lunch_warning_is_added_after_the_others_and_only_when_asked():
+    from apps.payroll.services.calculations import workday_warnings
+
+    base = {"travel_seconds": 0, "payable_seconds": 3600, "session_elapsed_seconds": [3600]}
+    assert workday_warnings(**base) == []
+    assert workday_warnings(**base, lunch_not_fully_deducted=True) == ["lunch_not_fully_deducted"]
+    busy = {
+        "travel_seconds": 200 * 60,
+        "payable_seconds": 15 * 3600,
+        "session_elapsed_seconds": [17 * 3600],
+    }
+    assert workday_warnings(**busy, lunch_not_fully_deducted=True) == [
+        "travel_over_3h",
+        "payable_over_14h",
+        "session_over_16h",
+        "lunch_not_fully_deducted",
+    ]

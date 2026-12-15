@@ -99,8 +99,15 @@ rate-history table.
   They are reported per employee-day in previews and run summaries, when the
   value is strictly over its threshold: `travel_over_3h` (the day's travel
   over 180 minutes), `payable_over_14h` (the day's payable time over 14
-  hours), `session_over_16h` (one session over 16 hours). The thresholds
-  are named constants in `apps/payroll/services/calculations.py`.
+  hours), `session_over_16h` (one session over 16 hours) and
+  `lunch_not_fully_deducted` (go-live, G3: the day's unpaid lunch could not be
+  fully deducted, because part of the day was paid in an earlier run without
+  enough lunch and the unpaid sessions were too short to carry the rest, or
+  there was no unpaid session to carry it; the lines are paid as computed). The
+  thresholds are named constants in `apps/payroll/services/calculations.py`.
+  For stored runs the lunch warning is derived from the lines of the
+  employee-day (all runs) against `min(30 min, elapsed)`, so it needs no
+  schema.
 - **Lunch on the lines (R7):** the day's deduction comes off the session
   that finished the workday (`WorkdayClosure.final_item`), up to its
   elapsed time; the rest comes off the day's other eligible sessions, latest
