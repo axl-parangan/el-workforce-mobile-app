@@ -78,10 +78,18 @@ def work(employee, job, day, start="08:00", end="16:00", **finish):
     return WorkSession.objects.filter(assignment__employee=employee).order_by("-id").first()
 
 
-def report(*args) -> str:
+def run(*args) -> tuple[str, int]:
+    """The report and the exit status (0 READY, 1 NOT READY)."""
     out = StringIO()
-    call_command("payroll_readiness", "--period-start", "2026-12-06", *args, stdout=out)
-    return out.getvalue()
+    try:
+        call_command("payroll_readiness", "--period-start", "2026-12-06", *args, stdout=out)
+    except SystemExit as exit_:
+        return out.getvalue(), exit_.code
+    return out.getvalue(), 0
+
+
+def report(*args) -> str:
+    return run(*args)[0]
 
 
 def row_counts() -> dict[str, int]:
@@ -268,3 +276,64 @@ def test_it_validates_its_input():
         call_command("payroll_readiness", "--period-start", "soon", stdout=StringIO())
     with pytest.raises(CommandError, match="Payroll starts with the period beginning 2026-12-06"):
         call_command("payroll_readiness", "--period-start", "2026-11-22", stdout=StringIO())
+
+
+# --- Exit status --------------------------------------------------------------------------------
+
+
+def test_it_exits_0_when_ready(hire, job):
+    work(hire("Ana Crew"), job, MON)
+    text, status = run()
+    assert text.rstrip().endswith("\nREADY")
+    assert status == 0
+
+
+def test_an_empty_period_exits_0():
+    assert run()[1] == 0
+
+
+@pytest.mark.parametrize("cause", ["no_rate", "open", "pending_correction"])
+def test_it_exits_1_when_not_ready_and_still_writes_the_report(hire, job, cause):
+    ana = hire("Ana Crew", rate="0.00" if cause == "no_rate" else "20.00")
+    session = work(ana, job, MON, end=None if cause == "open" else "16:00")
+    if cause == "pending_correction":
+        corrections_svc.request_correction(
+            actor=ana.user,
+            session_id=session.pk,
+            kind="clock_out",
+            requested_time=at(MON, "17:00"),
+            reason="Stayed later than the phone says.",
+        )
+
+    text, status = run()
+
+    assert status == 1
+    assert text.rstrip().endswith("NOT READY")
+    assert "Payroll readiness: period 2026-12-06 to 2026-12-19" in text
+
+
+def test_it_exits_1_for_a_refused_clock_out(hire, job):
+    ana = hire("Ana Crew")
+    work(ana, job, MON, "12:00", end=None)
+    punch(ana, job, "clock_out", MON, "08:00")
+    punch(ana, job, "clock_out", MON, "17:00")
+    assert run()[1] == 1
+
+
+def test_warnings_alone_exit_0(hire, job):
+    work(hire("Ana Crew"), job, MON, "05:00", "20:00", travel_minutes=200)
+    text, status = run()
+    assert "Days with review warnings (information only): 1" in text
+    assert status == 0
+
+
+def test_as_a_process_the_exit_status_is_the_commands(hire, job):
+    """Through ``run_from_argv``, as ``manage.py`` calls it."""
+    from django.core.management import load_command_class
+
+    hire("Nora NoRate", rate="0.00")
+    work(apps.get_model("workforce", "Employee").objects.get(name="Nora NoRate"), job, MON)
+    command = load_command_class("apps.payroll", "payroll_readiness")
+    with pytest.raises(SystemExit) as exit_:
+        command.run_from_argv(["manage.py", "payroll_readiness", "--period-start", "2026-12-06"])
+    assert exit_.value.code == 1
