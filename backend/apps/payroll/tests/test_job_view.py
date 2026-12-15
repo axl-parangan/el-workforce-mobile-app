@@ -313,13 +313,12 @@ def timelog(manager, run=None):
 
 def test_the_columns_are_the_spreadsheets_then_the_extras(site, manager):
     _name, rows = timelog(manager)
-    assert rows[0][0].startswith("DRAFT")
-    assert rows[1] == [
+    assert rows[0] == [
         "Date", "Day", "Month", "Year", "Client", "Manager", "Job#", "Employee", "Start",
         "Finish", "Travel", "Work Hours", "Total Hours", "Notes",
         "Lunch Deducted", "Corrected", "Session ID",
     ]  # fmt: skip
-    assert tuple(rows[1]) == TIMELOG_COLUMNS
+    assert tuple(rows[0]) == TIMELOG_COLUMNS
 
 
 def test_a_full_row(site, manager):
@@ -327,7 +326,7 @@ def test_a_full_row(site, manager):
     ana_a = site["jobs"]["A"].assignments.get(employee=site["people"]["Ana Crew"])
     session = ana_a.work_sessions.get(work_date=TUE)
 
-    row = next(r for r in rows[2:] if r[-1] == str(session.pk))
+    row = next(r for r in rows[1:] if r[-1] == str(session.pk))
 
     assert row == [
         "2026-11-24", "Tue", "November", "2026", "Acme Construction", "", "J-A", "Ana Crew",
@@ -337,7 +336,7 @@ def test_a_full_row(site, manager):
 
 def test_lunch_is_on_the_session_that_finished_the_day_and_comes_off_work_hours(site, manager):
     _name, rows = timelog(manager)
-    row = next(r for r in rows[2:] if r[7] == "Ana Crew" and r[6] == "J-B")
+    row = next(r for r in rows[1:] if r[7] == "Ana Crew" and r[6] == "J-B")
     # 11:00-15:30 = 4.5 h elapsed; 30 min lunch: Work Hours 4.00 = Total Hours, Lunch 0.50.
     assert (row[8], row[9], row[10], row[11], row[12], row[14]) == (
         "11:00", "15:30", "0.00", "4.00", "4.00", "0.50",
@@ -346,7 +345,7 @@ def test_lunch_is_on_the_session_that_finished_the_day_and_comes_off_work_hours(
 
 def test_a_corrected_session_row(site, manager):
     _name, rows = timelog(manager)
-    row = next(r for r in rows[2:] if r[-1] == str(site["wed_session"].pk))
+    row = next(r for r in rows[1:] if r[-1] == str(site["wed_session"].pk))
     assert (row[0], row[1], row[8], row[9], row[11], row[15]) == (
         "2026-11-25", "Wed", "08:00", "12:30", "4.50", "true",
     )  # fmt: skip
@@ -354,7 +353,7 @@ def test_a_corrected_session_row(site, manager):
 
 def test_an_overnight_session_is_dated_by_its_clock_in(site, manager):
     _name, rows = timelog(manager)
-    row = next(r for r in rows[2:] if r[7] == "Cy Night")
+    row = next(r for r in rows[1:] if r[7] == "Cy Night")
     assert (row[0], row[1], row[8], row[9], row[11]) == (
         "2026-11-24", "Tue", "22:00", "06:00", "8.00",
     )  # fmt: skip
@@ -362,15 +361,15 @@ def test_an_overnight_session_is_dated_by_its_clock_in(site, manager):
 
 def test_rows_are_sorted_by_client_job_employee_date_and_start(site, manager):
     _name, rows = timelog(manager)
-    keys = [(r[4].casefold(), r[6], r[7].casefold(), r[0], r[8]) for r in rows[2:]]
+    keys = [(r[4].casefold(), r[6], r[7].casefold(), r[0], r[8]) for r in rows[1:]]
     assert keys == sorted(keys)
-    assert (rows[2][4], rows[2][6]) == ("", "J-N")  # no client first
-    assert len(rows) - 2 == 7  # one row per session
+    assert (rows[1][4], rows[1][6]) == ("", "J-N")  # no client first
+    assert len(rows) - 1 == 7  # one row per session
 
 
 def test_two_sessions_of_one_day_are_ordered_by_start(site, manager):
     _name, rows = timelog(manager)
-    ana_tue = [r for r in rows[2:] if r[7] == "Ana Crew" and r[0] == "2026-11-24"]
+    ana_tue = [r for r in rows[1:] if r[7] == "Ana Crew" and r[0] == "2026-11-24"]
     assert [(r[6], r[8]) for r in ana_tue] == [("J-A", "07:00"), ("J-B", "11:00")]
 
 
@@ -380,7 +379,7 @@ def test_the_totals_by_job_equal_the_job_view(site, manager):
     summary = run_summary(run)
 
     for group in summary["jobs"]:
-        mine = [r for r in rows[2:] if r[6] == group["job_number"]]
+        mine = [r for r in rows[1:] if r[6] == group["job_number"]]
         work_hours = sum(Decimal(r[11]) for r in mine)
         total_hours = sum(Decimal(r[12]) for r in mine)
         lunch = sum(Decimal(r[14]) for r in mine)
@@ -413,8 +412,8 @@ def test_the_totals_reconcile_exactly_when_the_times_are_quarter_hours(
     _name, rows = timelog(manager, run)
     (group,) = run_summary(run)["jobs"]
 
-    assert sum(Decimal(r[12]) for r in rows[2:]) == Decimal(group["payable_seconds"]) / 3600
-    assert sum(Decimal(r[12]) for r in rows[2:]) == Decimal("9.00")
+    assert sum(Decimal(r[12]) for r in rows[1:]) == Decimal(group["payable_seconds"]) / 3600
+    assert sum(Decimal(r[12]) for r in rows[1:]) == Decimal("9.00")
 
 
 def test_text_cells_are_protected_like_the_other_kinds(
@@ -427,15 +426,14 @@ def test_text_cells_are_protected_like_the_other_kinds(
 
     _name, rows = timelog(manager)
 
-    assert (rows[2][4], rows[2][6], rows[2][7]) == ("'@evil", "'=1+1", "'-Sneaky")
+    assert (rows[1][4], rows[1][6], rows[1][7]) == ("'@evil", "'=1+1", "'-Sneaky")
 
 
 def test_a_stored_run_and_its_preview_give_the_same_rows(site, manager):
     previewed = rows_of(preview_csv(PERIOD, "timelog"))
     run = runs.create_draft(PERIOD, manager)
     stored = rows_of(run_csv(run, "timelog")[1])
-    assert previewed[1:] == stored[1:]
-    assert previewed[0][0].startswith("PREVIEW")
+    assert previewed == stored  # same rows, and no PREVIEW/DRAFT row in front of either
 
 
 # --- The API and the command ----------------------------------------------------------------------
@@ -462,7 +460,7 @@ def test_payroll_preview_writes_the_time_log(site):
     out = StringIO()
     call_command("payroll_preview", "--period-start", "2026-11-22", "--kind", "timelog", stdout=out)
     assert out.getvalue() == preview_csv(PERIOD, "timelog")
-    assert rows_of(out.getvalue())[1][0] == "Date"
+    assert rows_of(out.getvalue())[0][0] == "Date"
 
 
 def test_an_approved_run_exports_without_a_marker(site, manager):
@@ -499,6 +497,39 @@ def test_the_lunch_warning_appears_in_the_job_view_days_and_the_time_log_shows_w
         assert job_day["sessions"][0]["lunch_deduction_seconds"] == 1200
 
     _name, rows = timelog(manager, draft)
-    (row,) = rows[2:]
+    (row,) = rows[1:]
     # The TIME LOG has no warnings column (Notes stays empty); it shows the lunch taken.
     assert (row[11], row[12], row[13], row[14]) == ("0.00", "0.00", "", "0.33")
+
+
+# --- T1: the TIME LOG header is always row 1; the other kinds keep their marker ------------
+
+
+def test_the_time_log_header_is_row_1_for_every_status(site, manager):
+    preview = rows_of(preview_csv(PERIOD, "timelog"))
+    draft = runs.create_draft(PERIOD, manager)
+    drafted = rows_of(run_csv(draft, "timelog")[1])
+    cancelled = runs.cancel(draft, manager)
+    cancelled_rows = rows_of(run_csv(cancelled, "timelog")[1])
+    approved = runs.approve(runs.create_draft(PERIOD, manager), manager)
+    approved_rows = rows_of(run_csv(approved, "timelog")[1])
+
+    for rows in (preview, drafted, cancelled_rows, approved_rows):
+        assert tuple(rows[0]) == TIMELOG_COLUMNS
+    # The status is in the file name instead.
+    assert run_csv(cancelled, "timelog")[0].endswith("_timelog_cancelled.csv")
+
+
+def test_an_empty_time_log_is_just_the_header(manager):
+    run = runs.create_draft(PERIOD, manager)
+    _name, text = run_csv(run, "timelog")
+    assert [tuple(r) for r in rows_of(text)] == [TIMELOG_COLUMNS]
+
+
+@pytest.mark.parametrize("kind", ["summary", "detail"])
+def test_summary_and_detail_keep_their_marker_row(site, manager, kind):
+    assert rows_of(preview_csv(PERIOD, kind))[0][0].startswith("PREVIEW")
+    draft = runs.create_draft(PERIOD, manager)
+    assert rows_of(run_csv(draft, kind)[1])[0][0].startswith("DRAFT")
+    cancelled = runs.cancel(draft, manager)
+    assert rows_of(run_csv(cancelled, kind)[1])[0][0].startswith("CANCELLED")

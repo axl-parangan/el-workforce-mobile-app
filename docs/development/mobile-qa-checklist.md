@@ -361,7 +361,8 @@ of real data or the demo data; payroll actions are online only.
   `payroll_<start>_<end>_timelog_<status>.csv`. Columns: Date, Day, Month,
   Year, Client, Manager, Job#, Employee, Start, Finish, Travel, Work Hours,
   Total Hours, Notes, Lunch Deducted, Corrected, Session ID. Compare a few rows
-  with the paper TIME LOG; Manager and Notes are empty.
+  with the paper TIME LOG; Manager and Notes are empty. The header is row 1,
+  even for a draft (no DRAFT row; the file name says DRAFT).
 - [ ] **Export (file sharing):** this needs a **new development build**
   (`expo-file-system` and `expo-sharing` were added; rebuild with
   `npx expo run:android` or EAS before testing). **Export summary (CSV)** and

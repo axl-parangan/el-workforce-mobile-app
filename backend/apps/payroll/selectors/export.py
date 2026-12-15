@@ -20,7 +20,8 @@ Hours have 4 decimals and money 2, as in the API (``timelog`` hours: 2).
 the lines' amounts, so the totals equal ``run_summary`` exactly.
 ``elapsed_hours``, ``lunch_deducted_hours`` and ``travel_hours`` are each row's
 seconds / 3600 rounded half-up to 4 decimals (informational). Drafts, previews
-and cancelled runs start with a row saying the figures are not final.
+and cancelled runs start with a row saying the figures are not final, except
+``timelog``, whose header is always the first row.
 """
 
 from __future__ import annotations
@@ -427,7 +428,9 @@ def render(lines: list[ExportLine], *, kind: str, period: PayPeriod, status: str
     if kind not in KINDS:
         raise ValueError(f"Unknown export kind: {kind!r}")
     rows: list[list] = []
-    if status in NOT_FINAL:
+    # The TIME LOG is imported into a spreadsheet: its header is always row 1 (the file
+    # name already carries the status). The other kinds start with a not-final row.
+    if status in NOT_FINAL and kind != "timelog":
         rows.append([NOT_FINAL[status]])
     if kind == "summary":
         rows.append(list(SUMMARY_COLUMNS))

@@ -337,7 +337,8 @@ The run as a CSV download.
     `@`, a tab or a carriage return gets a leading apostrophe. Numbers,
     including negative amounts, are written as numbers.
   - Hours have 4 decimals and money 2.
-- **Drafts and cancelled runs** start with a one-cell row saying the figures
+- **Drafts and cancelled runs** (kinds `summary` and `detail`; not `timelog`)
+  start with a one-cell row saying the figures
   are not final (`DRAFT: …` or `CANCELLED: …`).
 - **`summary`** columns:
   - `period_start`, `period_end`, `run_status`;
@@ -397,7 +398,10 @@ then the extras `Lunch Deducted, Corrected, Session ID`.
 - `Manager` is empty until the Client Manager is captured; `Notes` is always
   empty. `Corrected` is `true` or `false`; `Session ID` links the row to the
   staff session screen.
-- The same protections and not-final row as the other kinds.
+- The same CSV protections as the other kinds, but **no** `DRAFT`/`PREVIEW`/
+  `CANCELLED` row: the header is always row 1, for drafts, previews and
+  cancelled runs too (the file name carries the status, e.g.
+  `…_timelog_DRAFT.csv`), so the file imports straight into the spreadsheet.
 
 ## Dry runs: `python manage.py payroll_preview`
 
@@ -409,7 +413,8 @@ python manage.py payroll_preview --period-start 2026-11-22 --kind timelog --outp
 
 - **Output:** the same CSV as the export, built from the preview (what a new
   run for the period would hold now).
-  - The first row is `PREVIEW: …` and `run_status` is `preview`.
+  - For `summary` and `detail` the first row is `PREVIEW: …` and `run_status` is
+    `preview`; `timelog` starts with its header, with no marker row.
   - With `--output`, the file is UTF-8 with a byte-order mark; an existing
     file is kept unless `--overwrite` is given.
 - **Read-only:** it runs in a PostgreSQL `READ ONLY` transaction that is
