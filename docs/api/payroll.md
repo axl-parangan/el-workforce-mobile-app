@@ -367,6 +367,9 @@ and lists:
   and the totals.
 
 It ends with `READY` (none of the first three lists has anything) or
-`NOT READY`. Warnings and figures never block. The exit status is 0 either
-way; a bad `--period-start` (not a date, off the schedule, or before the start
-date) is a `CommandError`.
+`NOT READY`. Warnings and figures never block.
+
+**Exit status:** 0 when `READY`, **1** when `NOT READY` (the report is still
+written to stdout), so a release script can stop on it. A bad
+`--period-start` (not a date, off the schedule, or before the start date) is a
+`CommandError`: the message goes to stderr, also with status 1.

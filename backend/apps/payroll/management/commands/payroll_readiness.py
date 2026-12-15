@@ -10,6 +10,10 @@ rolled back, and it takes no locks.
 Ends with ``READY`` (nothing blocking) or ``NOT READY``: employees with sessions
 but no hourly rate, open sessions, pending corrections, or days held back by a
 refused clock-out. Review warnings and the figures never block.
+
+Exit status: 0 when READY, 1 when NOT READY (the report is still written to
+stdout), so a release script can stop on it. A bad ``--period-start`` is a
+``CommandError`` (also status 1, message on stderr).
 """
 
 from __future__ import annotations
@@ -89,6 +93,8 @@ class Command(BaseCommand):
             report = self.build(period)
             transaction.set_rollback(True)
         self.stdout.write(report)
+        if not report.rstrip().endswith("\nREADY"):
+            raise SystemExit(1)
 
     def build(self, period) -> str:
         first = payroll_start_date()
