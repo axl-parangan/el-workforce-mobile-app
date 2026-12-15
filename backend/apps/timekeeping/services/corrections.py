@@ -28,7 +28,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 
@@ -46,10 +45,13 @@ from apps.timekeeping.models import (
     WorkSession,
 )
 from apps.timekeeping.selectors.attendance import with_session_times
-from apps.timekeeping.services.review import refuse_if_in_locked_payroll
+from apps.timekeeping.services.review import find_overlapping_session, refuse_if_in_locked_payroll
 from apps.workforce.models import Employee
 from common.exceptions import ApplicationError
 from common.timezones import work_date_for
+
+#: The kinds that may carry a travel answer, as a clock-out does (ADR 013).
+TRAVEL_KINDS = (CorrectionKind.CLOCK_OUT, CorrectionKind.CLOSE_OPEN_SESSION)
 
 #: A session may not be longer than this once corrected (ADR 013).
 MAX_SESSION_LENGTH = timedelta(hours=16)
@@ -86,14 +88,15 @@ def _clean_reason(reason: str | None, *, field: str = "reason") -> str:
 
 
 def _clean_travel(kind: str, travel_minutes: int | None) -> int | None:
-    """Travel is only for ``close_open_session``; 0-480 minutes in steps of 5."""
+    """Travel is for ``clock_out`` and ``close_open_session`` (not ``clock_in``);
+    0-480 minutes in steps of 5."""
     if travel_minutes is None:
         return None
-    if kind != CorrectionKind.CLOSE_OPEN_SESSION:
+    if kind not in TRAVEL_KINDS:
         raise CorrectionError(
-            "Travel time is only given when closing an open session.",
+            "Travel time is only given for a clock-out time or when closing an open session.",
             code="correction_travel_not_allowed",
-            details={"travel_minutes": ["Only for close_open_session."]},
+            details={"travel_minutes": ["Only for clock_out or close_open_session."]},
         )
     if not 0 <= travel_minutes <= MAX_TRAVEL_MINUTES or travel_minutes % TRAVEL_STEP_MINUTES:
         raise CorrectionError(
@@ -171,11 +174,18 @@ def _refuse_if_pending(session: WorkSession) -> None:
 
 
 def validate_times(
-    session: WorkSession, kind: str, requested: datetime, *, now: datetime
+    session: WorkSession,
+    kind: str,
+    requested: datetime,
+    *,
+    now: datetime,
+    travel_minutes: int | None = None,
 ) -> datetime | None:
     """Check a correction against the session's current effective times.
 
-    Returns the ``original_time`` to snapshot (None for close_open_session).
+    Returns the ``original_time`` to snapshot (None for close_open_session). A
+    ``clock_out`` correction may keep the same time when it changes the travel;
+    ``correction_no_change`` is for when neither would change.
     """
     is_open = session.session_status == SessionStatus.OPEN
     if (kind == CorrectionKind.CLOSE_OPEN_SESSION and not is_open) or (
@@ -195,9 +205,14 @@ def validate_times(
     else:
         original = clock_out if kind == CorrectionKind.CLOCK_OUT else None
         new_in, new_out = clock_in, requested
-    if original is not None and requested == original:
+    travel_changes = (
+        kind == CorrectionKind.CLOCK_OUT
+        and travel_minutes is not None
+        and travel_minutes != session.effective_travel_minutes
+    )
+    if original is not None and requested == original and not travel_changes:
         raise CorrectionError(
-            "The requested time is the same as the current one.", code="correction_no_change"
+            "Neither the time nor the travel would change.", code="correction_no_change"
         )
     if kind == CorrectionKind.CLOCK_IN and work_date_for(requested) != session.work_date:
         raise CorrectionError(
@@ -214,16 +229,9 @@ def validate_times(
         )
     # Another session [in, out) overlaps [new_in, end) when in < end and out > new_in.
     # An open session runs until now, which is never before new_in. Touching is fine.
-    end = new_out or now
-    clash = (
-        with_session_times(
-            WorkSession.objects.filter(
-                assignment__employee_id=session.assignment.employee_id
-            ).exclude(pk=session.pk)
-        )
-        .filter(clock_in_at__lt=end)
-        .filter(Q(clock_out_at__gt=new_in) | Q(clock_out_at__isnull=True))
-        .first()
+    # Rejected sessions are never paid, so a mistaken rejected punch cannot block the fix.
+    clash = find_overlapping_session(
+        session.assignment.employee_id, exclude_pk=session.pk, start=new_in, end=new_out or now
     )
     if clash is not None:
         raise CorrectionConflictError(
@@ -265,7 +273,9 @@ def request_correction(
             raise CorrectionNotFoundError("No such work session.")
         refuse_if_in_locked_payroll(session, action="corrected")
         _refuse_if_pending(session)
-        original = validate_times(session, kind, requested_time, now=timezone.now())
+        original = validate_times(
+            session, kind, requested_time, now=timezone.now(), travel_minutes=travel_minutes
+        )
         try:
             with transaction.atomic():
                 return AttendanceCorrection.objects.create(
@@ -309,7 +319,13 @@ def approve_correction(
         _refuse_own(actor, session)
         _require_pending(correction)
         refuse_if_in_locked_payroll(session, action="corrected")
-        validate_times(session, correction.kind, correction.requested_time, now=timezone.now())
+        validate_times(
+            session,
+            correction.kind,
+            correction.requested_time,
+            now=timezone.now(),
+            travel_minutes=correction.travel_minutes,
+        )
         correction.status = CorrectionStatus.APPROVED
         correction.decided_by = actor
         correction.decided_at = timezone.now()
@@ -362,7 +378,9 @@ def direct_correction(
         refuse_if_in_locked_payroll(session, action="corrected")
         _refuse_if_pending(session)
         now = timezone.now()
-        original = validate_times(session, kind, requested_time, now=now)
+        original = validate_times(
+            session, kind, requested_time, now=now, travel_minutes=travel_minutes
+        )
         correction = AttendanceCorrection.objects.create(
             session=session,
             kind=kind,

@@ -80,17 +80,19 @@ def _corrected_time(session_ref: str, kinds) -> Subquery:
 
 
 def effective_travel_minutes(session_ref: str = "pk"):
-    """The session's travel: the clock-out punch's answer, else an approved close
-    correction's (``None`` = not answered, paid as 0)."""
+    """The session's travel: the latest approved ``clock_out`` or ``close_open_session``
+    correction that set ``travel_minutes``, else the clock-out punch's answer
+    (``None`` = not answered, paid as 0). A correction without travel never overrides it."""
     punch = TimePunch.objects.filter(
         session=OuterRef(session_ref), punch_type=PunchType.CLOCK_OUT
     ).values("batch_item__travel_minutes")[:1]
-    closing = (
-        _approved(session_ref, (CorrectionKind.CLOSE_OPEN_SESSION,))
+    corrected = (
+        _approved(session_ref, CLOCK_OUT_KINDS)
+        .filter(travel_minutes__isnull=False)
         .order_by("-decided_at", "-id")
         .values("travel_minutes")[:1]
     )
-    return Coalesce(Subquery(punch), Subquery(closing), output_field=IntegerField())
+    return Coalesce(Subquery(corrected), Subquery(punch), output_field=IntegerField())
 
 
 def effective_clock_in(session_ref: str = "pk"):

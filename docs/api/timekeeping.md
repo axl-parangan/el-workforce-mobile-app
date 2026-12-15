@@ -463,6 +463,11 @@ The geofence is a circle around the job's coordinates, 100 m by default.
   - `reason` is required and must not be blank.
   - Only **closed** sessions can be reviewed; an open one gets **409**
     `session_open`.
+  - A **rejected** session can be approved again only while its effective
+    times do not overlap another non-rejected session of the same employee:
+    otherwise **409** `session_overlaps_session`, with
+    `{"overlapping_session_id"}` in `details`. Rejecting again is always
+    allowed.
   - A session on a line of an **approved or paid payroll run** can no longer
     be reviewed: **409** `session_in_locked_payroll`, with
     `{"payroll_run_id", "payroll_run_status"}` in `details`. A session in a
@@ -521,13 +526,15 @@ hours, payroll lines and the CSV export.
     session, so the employee can clock in again.
 - `requested_time` needs a UTC offset.
 - `reason` is trimmed and must have at least 10 characters.
-- `travel_minutes` (optional, `close_open_session` only): travel to the site,
-  0–480 in steps of 5, as at a clock-out. Anything else is **400**
-  (`validation_error`, or `correction_travel_not_allowed` on the other kinds).
-  An **approved** close correction supplies the session's travel, because
-  that session has no clock-out punch; it is not paid while the request is
-  pending, or after a rejection. Session payloads show it as
-  `travel_minutes`.
+- `travel_minutes` (optional, `clock_out` and `close_open_session` only):
+  travel to the site, 0–480 in steps of 5, as at a clock-out. Anything else is
+  **400** (`validation_error`, or `correction_travel_not_allowed` on
+  `clock_in`). An **approved** correction's travel overrides the clock-out
+  punch's answer (the latest one wins; a correction without travel never
+  overrides it), and supplies the travel of a session closed by correction,
+  which has no punch. It is not paid while the request is pending, or after a
+  rejection. Session payloads show the effective value as `travel_minutes`.
+- A `clock_out` correction may keep the same time and change only the travel.
 - **201** with the correction, status `pending`.
 - Only your own sessions: anyone else's session is a **404**, including your
   crew's.
@@ -583,11 +590,11 @@ hours, payroll lines and the CSV export.
 | 400 `correction_time_in_future` | The requested time is in the future |
 | 400 `correction_out_of_order` | The clock-out would not be after the clock-in |
 | 400 `correction_changes_work_date` | A corrected clock-in on another work date (America/Toronto) |
-| 409 `correction_overlaps_session` | It would overlap another session of the employee (touching is fine) |
+| 409 `correction_overlaps_session` | It would overlap another **non-rejected** session of the employee (touching is fine) |
 | 400 `correction_too_long` | The session would be longer than 16 hours |
-| 400 `correction_no_change` | The requested time equals the current effective time |
+| 400 `correction_no_change` | Neither the time nor (for a `clock_out`) the travel would change |
 | 400 `validation_error` | A reason shorter than 10 characters, a rejection without a note, travel outside 0–480 or not in steps of 5, or a bad body |
-| 400 `correction_travel_not_allowed` | `travel_minutes` on a `clock_in` or `clock_out` correction |
+| 400 `correction_travel_not_allowed` | `travel_minutes` on a `clock_in` correction |
 | 409 `session_in_locked_payroll` | The session has a line in an approved or paid payroll run |
 
 ### Payroll and review effects

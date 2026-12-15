@@ -49,6 +49,7 @@ export function DirectCorrectionScreen() {
             status: session.session_status,
             clockIn: effectiveClockIn(session),
             clockOut: effectiveClockOut(session),
+            travelMinutes: session.travel_minutes ?? null,
           }}
         />
       ) : null}

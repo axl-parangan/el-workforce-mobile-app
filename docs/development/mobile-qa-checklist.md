@@ -400,6 +400,13 @@ development build from section 10. Use `demo.worker` for requests and
   work date 24th, next day 02:30). It records as the 25th 02:30 in Toronto
   time and the session shows the longer duration. A time on a daylight-saving
   change (02:30 on the spring date) is refused with an explanation.
+- [ ] **Wrong travel at clock-out:** on a finished session choose **Clock-out
+  time**: the form opens on the current clock-out and shows the current travel
+  ("Currently: 15 min"). Choose a new travel answer and send with the time
+  unchanged: it is accepted as a travel-only correction; with neither the time
+  nor the travel changed, it is refused with "Nothing has changed". After the
+  Manager approves, the session shows the new travel and a draft payroll run
+  that was made earlier is stale until regenerated.
 - [ ] **Direct correction:** as the Manager, open another person's session →
   **Correct this session**; a confirmation says it takes effect now. The
   button is absent on your own sessions and disabled for a session in an
