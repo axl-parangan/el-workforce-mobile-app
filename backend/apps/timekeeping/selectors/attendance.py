@@ -79,6 +79,17 @@ def _corrected_time(session_ref: str, kinds) -> Subquery:
     )
 
 
+def exclude_rejected(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
+    """Drop sessions whose review is ``rejected``.
+
+    A rejected session is never paid, so it never clashes with another session's times:
+    a rejected mistaken punch must not block a late punch or a correction. This is the one
+    rule behind every overlap check (punches and corrections); reversing a rejection is
+    guarded in ``review_session`` instead (``session_overlaps_session``).
+    """
+    return queryset.exclude(review_status=ReviewStatus.REJECTED)
+
+
 def effective_travel_minutes(session_ref: str = "pk"):
     """The session's travel: the latest approved ``clock_out`` or ``close_open_session``
     correction that set ``travel_minutes``, else the clock-out punch's answer

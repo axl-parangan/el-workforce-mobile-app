@@ -1,8 +1,10 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   Body,
+  Button,
   Card,
   colors,
   EmptyState,
@@ -11,16 +13,23 @@ import {
   ListCard,
   ListRow,
   SectionHeader,
+  Segmented,
   StatusBadge,
 } from '@/components/ui';
+import { useRolePath } from '@/features/auth/capabilities';
+import { formatTime } from '@/lib/company-time';
 
 import { hoursFromSeconds, money, paidHours } from '../format';
 import {
   WARNING_LABELS,
+  type DaySession,
   type EmployeeSummary,
   type Exclusion,
+  type JobGroup,
   type PayrollPreview,
 } from '../schemas';
+
+type View_ = 'employee' | 'job';
 
 /**
  * Totals, per-employee rows that expand to jobs and days, review warnings and
@@ -28,6 +37,7 @@ import {
  */
 export function PayrollSummary({ summary }: { summary: PayrollPreview }) {
   const { totals } = summary;
+  const [view, setView] = useState<View_>('employee');
   return (
     <>
       <Card testID="payroll-totals">
@@ -44,19 +54,35 @@ export function PayrollSummary({ summary }: { summary: PayrollPreview }) {
         </Body>
       </Card>
 
-      <SectionHeader>Employees</SectionHeader>
+      <Segmented<View_>
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'employee', label: 'By employee' },
+          { value: 'job', label: 'By job' },
+        ]}
+      />
+
       {summary.employees.length === 0 ? (
-        <EmptyState
-          testID="payroll-no-employees"
-          title="Nothing to pay"
-          message="No eligible attendance for this period."
-        />
+        <>
+          <SectionHeader>{view === 'job' ? 'Jobs' : 'Employees'}</SectionHeader>
+          <EmptyState
+            testID="payroll-no-employees"
+            title="Nothing to pay"
+            message="No eligible attendance for this period."
+          />
+        </>
+      ) : view === 'employee' ? (
+        <>
+          <SectionHeader>Employees</SectionHeader>
+          <ListCard>
+            {summary.employees.map((employee) => (
+              <EmployeeRow key={employee.employee_id} employee={employee} />
+            ))}
+          </ListCard>
+        </>
       ) : (
-        <ListCard>
-          {summary.employees.map((employee) => (
-            <EmployeeRow key={employee.employee_id} employee={employee} />
-          ))}
-        </ListCard>
+        <JobView jobs={summary.jobs} />
       )}
 
       {summary.warnings.length ? (
@@ -105,22 +131,191 @@ function EmployeeRow({ employee }: { employee: EmployeeSummary }) {
           ))}
           <Text style={styles.detailHeading}>By day</Text>
           {employee.days.map((day) => (
-            <View key={day.work_date} style={styles.dayRow}>
-              <Text style={styles.detailLine}>
-                {day.work_date} — worked {hoursFromSeconds(day.elapsed_seconds)}, lunch{' '}
-                {hoursFromSeconds(day.lunch_deduction_seconds)}, travel{' '}
-                {hoursFromSeconds(day.travel_seconds)} → {paidHours(day.hours_paid)} ·{' '}
-                {money(day.final_amount)}
-              </Text>
-              {day.is_prior_period ? <StatusBadge label="Earlier period" tone="info" /> : null}
-              {day.warnings.map((w) => (
-                <StatusBadge key={w} label={WARNING_LABELS[w] ?? w} tone="warning" />
-              ))}
-            </View>
+            <DayRow
+              key={day.work_date}
+              testID={`day-${employee.employee_id}-${day.work_date}`}
+              day={day}
+              warnings={day.warnings}
+            />
           ))}
         </View>
       ) : null}
     </>
+  );
+}
+
+type DayLike = {
+  work_date: string;
+  is_prior_period: boolean;
+  elapsed_seconds: number;
+  lunch_deduction_seconds: number;
+  travel_seconds: number;
+  hours_paid: string;
+  final_amount: string;
+  sessions: DaySession[];
+};
+
+/** A day's figures; tap it to see its sessions (start to finish, job, travel, lunch). */
+function DayRow({
+  day,
+  warnings = [],
+  testID,
+}: {
+  day: DayLike;
+  warnings?: string[];
+  testID: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.dayRow}>
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((value) => !value)}
+      >
+        <Text style={styles.detailLine}>
+          {day.work_date} — worked {hoursFromSeconds(day.elapsed_seconds)}, lunch{' '}
+          {hoursFromSeconds(day.lunch_deduction_seconds)}, travel{' '}
+          {hoursFromSeconds(day.travel_seconds)} → {paidHours(day.hours_paid)} ·{' '}
+          {money(day.final_amount)}
+        </Text>
+      </Pressable>
+      {day.is_prior_period ? <StatusBadge label="Earlier period" tone="info" /> : null}
+      {warnings.map((w) => (
+        <StatusBadge key={w} label={WARNING_LABELS[w] ?? w} tone="warning" />
+      ))}
+      {open ? (
+        <View style={styles.sessions} testID={`${testID}-sessions`}>
+          {day.sessions.length === 0 ? (
+            <Text style={styles.detailLine}>No session details from this server.</Text>
+          ) : (
+            day.sessions.map((session) => (
+              <SessionLine key={session.session_id} session={session} />
+            ))
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** One session: start to finish (company time), job, travel and lunch, with a link to it. */
+function SessionLine({ session }: { session: DaySession }) {
+  const router = useRouter();
+  const to = useRolePath();
+  const start = session.clock_in ? formatTime(session.clock_in) : '?';
+  const end = session.clock_out ? formatTime(session.clock_out) : '?';
+  return (
+    <View style={styles.session} testID={`payroll-session-${session.session_id}`}>
+      <Text style={styles.detailLine}>
+        {start}–{end} · {session.job_number}
+        {session.client_name ? ` · ${session.client_name}` : ''}
+      </Text>
+      <Text style={styles.sessionMeta}>
+        Travel {hoursFromSeconds(session.travel_seconds)} · lunch{' '}
+        {hoursFromSeconds(session.lunch_deduction_seconds)} → {paidHours(session.hours_paid)}
+      </Text>
+      {session.corrected ? (
+        <StatusBadge
+          label="Corrected"
+          tone="info"
+          testID={`session-${session.session_id}-corrected`}
+        />
+      ) : null}
+      <Button
+        compact
+        variant="secondary"
+        label="Open session"
+        testID={`open-session-${session.session_id}`}
+        onPress={() => router.push(to(`/attendance/${session.session_id}`))}
+      />
+    </View>
+  );
+}
+
+/** Client → job rows (hours and pay), which expand to employees and then days. */
+function JobView({ jobs }: { jobs: JobGroup[] }) {
+  if (jobs.length === 0) {
+    return (
+      <Body muted testID="payroll-no-jobs">
+        This server does not send the job view yet.
+      </Body>
+    );
+  }
+  const clients = [...new Set(jobs.map((job) => job.client_name))];
+  return (
+    <>
+      {clients.map((client) => (
+        <View key={client || 'no-client'} testID={`client-${client || 'none'}`}>
+          <SectionHeader>{client || 'No client'}</SectionHeader>
+          <ListCard>
+            {jobs
+              .filter((job) => job.client_name === client)
+              .map((job) => (
+                <JobRow key={`${job.job_id}-${job.client_manager?.id ?? 'none'}`} job={job} />
+              ))}
+          </ListCard>
+        </View>
+      ))}
+    </>
+  );
+}
+
+function JobRow({ job }: { job: JobGroup }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <ListRow
+        testID={`job-${job.job_id}`}
+        title={job.job_number}
+        subtitle={`${paidHours(job.hours_paid)} · worked ${hoursFromSeconds(job.elapsed_seconds)}`}
+        right={<Text style={styles.amount}>{money(job.final_amount)}</Text>}
+        onPress={() => setOpen((value) => !value)}
+      />
+      {open ? (
+        <View style={styles.detail} testID={`job-${job.job_id}-detail`}>
+          {job.employees.map((employee) => (
+            <JobEmployee key={employee.employee_id} job={job} employee={employee} />
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function JobEmployee({
+  job,
+  employee,
+}: {
+  job: JobGroup;
+  employee: JobGroup['employees'][number];
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.dayRow}>
+      <Pressable
+        testID={`job-${job.job_id}-employee-${employee.employee_id}`}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((value) => !value)}
+      >
+        <Text style={styles.detailHeading}>
+          {employee.employee_name} — {paidHours(employee.hours_paid)} ·{' '}
+          {money(employee.final_amount)}
+        </Text>
+      </Pressable>
+      {open
+        ? employee.days.map((day) => (
+            <DayRow
+              key={day.work_date}
+              testID={`jobday-${job.job_id}-${employee.employee_id}-${day.work_date}`}
+              day={day}
+              warnings={day.warnings}
+            />
+          ))
+        : null}
+    </View>
   );
 }
 
@@ -156,4 +351,7 @@ const styles = StyleSheet.create({
   detailHeading: { color: colors.muted, fontWeight: '700', marginTop: 6 },
   detailLine: { color: colors.text },
   dayRow: { gap: 4 },
+  sessions: { gap: 8, paddingLeft: 12, paddingVertical: 4 },
+  session: { gap: 4 },
+  sessionMeta: { color: colors.muted },
 });

@@ -271,10 +271,10 @@ location flags apply.
 | Situation | Result |
 | --- | --- |
 | A clock-in while a session is open (any job) | `already_clocked_in` |
-| A clock-in whose time falls inside one of the employee's closed sessions | `overlaps_existing_session` |
+| A clock-in whose time falls inside one of the employee's closed sessions, **not counting rejected ones** (a rejected session is never paid; re-approving it later over the new time is refused with `session_overlaps_session`) | `overlaps_existing_session` |
 | A late-arriving earlier session that does not overlap anything | Accepted normally |
 | A clock-out earlier than the open session's clock-in | Rejected `clock_out_before_clock_in`; the session stays open and is flagged `clock_out_rejected` |
-| A clock-out that would make the session overlap another session | Rejected `overlaps_existing_session`; the session stays open and is flagged `clock_out_rejected` |
+| A clock-out that would make the session overlap another, non-rejected session | Rejected `overlaps_existing_session`; the session stays open and is flagged `clock_out_rejected` |
 | A device time more than 5 minutes ahead of server time (`ATTENDANCE_FUTURE_TOLERANCE_SECONDS`) | Accepted; flagged `future_timestamp` |
 | A clock-in captured while the assignment was active, synced after a Manager ended it (Q6) | Accepted, if the punch is dated on or before the end date and was captured before the end was recorded |
 | A clock-in captured after the assignment was ended, or on a cancelled assignment | `no_active_assignment` |

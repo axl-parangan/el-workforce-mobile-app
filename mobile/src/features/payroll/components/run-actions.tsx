@@ -175,6 +175,7 @@ export function RunActions({ run }: { run: RunDetail }) {
 const EXPORT_LABELS: Record<ExportKind, string> = {
   summary: 'Export summary (CSV)',
   detail: 'Export detail (CSV)',
+  timelog: 'Export TIME LOG (CSV)',
 };
 
 const CSV_MIME = 'text/csv';
@@ -236,7 +237,7 @@ export function ExportButtons({ run }: { run: RunDetail }) {
   return (
     <>
       {error ? <Banner tone="danger">{describePayrollError(error)}</Banner> : null}
-      {(['summary', 'detail'] as const).map((kind) => (
+      {(['summary', 'detail', 'timelog'] as const).map((kind) => (
         <Button
           key={kind}
           label={EXPORT_LABELS[kind]}

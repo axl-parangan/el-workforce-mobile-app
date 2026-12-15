@@ -30,7 +30,7 @@ from apps.timekeeping.models import (
     TimePunch,
     WorkSession,
 )
-from apps.timekeeping.selectors.attendance import with_session_times
+from apps.timekeeping.selectors.attendance import exclude_rejected, with_session_times
 from apps.timekeeping.services import workdays
 from common.timezones import to_company_time, work_date_for
 
@@ -262,15 +262,19 @@ def _open_session(employee, *, lock: bool = False) -> WorkSession | None:
 
 
 def _sessions_overlapping(employee, *, start: datetime, end: datetime):
-    """Closed sessions of the employee that intersect [start, end].
+    """Closed, non-rejected sessions of the employee that intersect [start, end].
 
     Touching boundaries (one session ending exactly when the next begins) do
-    not count as overlap.
+    not count as overlap. Rejected sessions are never paid, so they do not count
+    either (``exclude_rejected``); the review guard stops such a session from being
+    approved again over the new time (``session_overlaps_session``).
     """
     return (
         with_session_times(
-            WorkSession.objects.filter(
-                assignment__employee=employee, session_status=SessionStatus.CLOSED
+            exclude_rejected(
+                WorkSession.objects.filter(
+                    assignment__employee=employee, session_status=SessionStatus.CLOSED
+                )
             )
         )
         .filter(Q(clock_in_at__lt=end) | Q(clock_in_at=start))
