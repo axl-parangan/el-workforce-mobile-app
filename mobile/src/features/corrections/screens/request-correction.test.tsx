@@ -181,15 +181,15 @@ it('sends a request to the session’s corrections endpoint and goes back', asyn
 it('uses summer time on a summer date', async () => {
   mockSession = makeSession('closed', '2026-07-15');
   await render(<RequestCorrectionScreen />);
-  await fill('13', '0');
+  await fill('14', '0');
   await fireEvent.press(screen.getByTestId('correction-submit'));
   await waitFor(() => expect(sent()).toBeTruthy());
-  expect(sent()![1].body.requested_time).toBe('2026-07-15T13:00:00-04:00');
+  expect(sent()![1].body.requested_time).toBe('2026-07-15T14:00:00-04:00');
 });
 
 it.each([
   ['the spring change', '2026-03-08', '3', '30', '2026-03-08T03:30:00-04:00'],
-  ['the autumn change', '2026-11-01', '12', '0', '2026-11-01T12:00:00-05:00'],
+  ['the autumn change', '2026-11-01', '12', '30', '2026-11-01T12:30:00-05:00'],
   ['before the autumn change', '2026-11-01', '0', '30', '2026-11-01T00:30:00-04:00'],
 ])('uses the right offset on %s', async (_name, workDate, hour, minute, expected) => {
   mockSession = makeSession('closed', workDate);
@@ -245,11 +245,130 @@ it('counts the reason live and refuses fewer than 10 characters', async () => {
 
 // --- Travel: only when closing an open session ---------------------------------------------------
 
-it('does not ask about travel for a clock-out or clock-in correction', async () => {
+it('does not ask about travel for a clock-in correction', async () => {
   await render(<RequestCorrectionScreen />);
-  expect(screen.queryByTestId('correction-travel')).toBeNull();
   await fireEvent.press(screen.getByText('Clock-in time'));
   expect(screen.queryByTestId('correction-travel')).toBeNull();
+});
+
+// --- A clock-out correction: prefilled, with an optional travel answer ---------------------------
+
+describe('a clock-out correction', () => {
+  beforeEach(() => {
+    mockSession = { ...makeSession('closed'), travel_minutes: 15 } as Session;
+  });
+
+  it('opens on the current clock-out, so the time can be left unchanged', async () => {
+    await render(<RequestCorrectionScreen />);
+    expect(screen.getByTestId('correction-hour').props.value).toBe('12');
+    expect(screen.getByTestId('correction-minute').props.value).toBe('00');
+    expect(screen.getByTestId('correction-preview')).toHaveTextContent(/Nov 24, 12:00/);
+    expect(screen.getByTestId('correction-original')).toHaveTextContent('Currently: Nov 24, 12:00');
+  });
+
+  it('prefills an overnight clock-out with the next day', async () => {
+    mockSession = {
+      ...makeSession('closed'),
+      effective_clock_out_at: '2026-11-25T02:30:00-05:00',
+    } as Session;
+    await render(<RequestCorrectionScreen />);
+    expect(screen.getByTestId('correction-hour').props.value).toBe('2');
+    expect(screen.getByTestId('correction-minute').props.value).toBe('30');
+    expect(screen.getByTestId('correction-preview')).toHaveTextContent(/Nov 25, 02:30/);
+  });
+
+  it('shows the original travel next to the travel question, nothing preselected', async () => {
+    await render(<RequestCorrectionScreen />);
+    expect(screen.getByTestId('correction-travel-current')).toHaveTextContent(
+      /Currently: 15 min\./,
+    );
+    expect(screen.getByTestId('correction-travel')).toHaveTextContent(
+      'Not changing the travel time.',
+    );
+    await fireEvent.press(screen.getByTestId('correction-travel-choose'));
+    expect(screen.getByTestId('travel-other')).toBeTruthy();
+    for (const minutes of [0, 15, 30, 45, 60, 90, 120]) {
+      expect(screen.getByTestId(`travel-${minutes}`)).toBeTruthy();
+    }
+  });
+
+  it('says when the travel was never answered', async () => {
+    mockSession = { ...makeSession('closed'), travel_minutes: null } as Session;
+    await render(<RequestCorrectionScreen />);
+    expect(screen.getByTestId('correction-travel-current')).toHaveTextContent(/not answered/);
+  });
+
+  it('sends a travel-only correction with the same time', async () => {
+    await render(<RequestCorrectionScreen />);
+    await fireEvent.changeText(screen.getByTestId('correction-reason'), REASON);
+    await fireEvent.press(screen.getByTestId('correction-travel-choose'));
+    await fireEvent.press(screen.getByTestId('travel-60'));
+    await fireEvent.press(screen.getByTestId('correction-submit'));
+
+    await waitFor(() => expect(sent()).toBeTruthy());
+    expect(sent()![1].body).toEqual({
+      kind: 'clock_out',
+      requested_time: '2026-11-24T12:00:00-05:00',
+      reason: REASON,
+      travel_minutes: 60,
+    });
+  });
+
+  it('sends a time-only correction without travel', async () => {
+    await render(<RequestCorrectionScreen />);
+    await fill('13', '30');
+    await fireEvent.press(screen.getByTestId('correction-submit'));
+
+    await waitFor(() => expect(sent()).toBeTruthy());
+    expect(sent()![1].body).toEqual({
+      kind: 'clock_out',
+      requested_time: '2026-11-24T13:30:00-05:00',
+      reason: REASON,
+    });
+  });
+
+  it('sends the time and the travel together', async () => {
+    await render(<RequestCorrectionScreen />);
+    await fill('13', '30');
+    await fireEvent.press(screen.getByTestId('correction-travel-choose'));
+    await fireEvent.press(screen.getByTestId('travel-0'));
+    await fireEvent.press(screen.getByTestId('correction-submit'));
+
+    await waitFor(() => expect(sent()).toBeTruthy());
+    expect(sent()![1].body).toMatchObject({
+      requested_time: '2026-11-24T13:30:00-05:00',
+      travel_minutes: 0,
+    });
+  });
+
+  it('refuses when neither the time nor the travel would change', async () => {
+    await render(<RequestCorrectionScreen />);
+    await fireEvent.changeText(screen.getByTestId('correction-reason'), REASON);
+    await fireEvent.press(screen.getByTestId('correction-submit'));
+    expect(await screen.findByTestId('correction-nothing-changed')).toBeTruthy();
+
+    // Choosing the travel already recorded is not a change either.
+    await fireEvent.press(screen.getByTestId('correction-travel-choose'));
+    await fireEvent.press(screen.getByTestId('travel-15'));
+    await fireEvent.press(screen.getByTestId('correction-submit'));
+    expect(screen.getByTestId('correction-nothing-changed')).toBeTruthy();
+    expect(sent()).toBeUndefined();
+  });
+
+  it('clears the prefill and the travel answer when another kind is chosen', async () => {
+    await render(<RequestCorrectionScreen />);
+    await fireEvent.press(screen.getByTestId('correction-travel-choose'));
+    await fireEvent.press(screen.getByTestId('travel-60'));
+    await fireEvent.press(screen.getByText('Clock-in time'));
+
+    expect(screen.getByTestId('correction-hour').props.value).toBe('');
+    expect(screen.queryByTestId('correction-travel')).toBeNull();
+    await fireEvent.press(screen.getByText('Clock-out time'));
+    expect(screen.getByTestId('correction-hour').props.value).toBe('12');
+    expect(screen.getByTestId('correction-travel')).toHaveTextContent(
+      'Not changing the travel time.',
+    );
+  });
 });
 
 it('asks the travel question when closing an open session, with nothing preselected', async () => {

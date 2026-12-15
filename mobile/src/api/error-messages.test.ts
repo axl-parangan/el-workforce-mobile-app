@@ -14,6 +14,7 @@ const CODES = [
   'correction_too_long',
   'correction_no_change',
   'correction_travel_not_allowed',
+  'session_overlaps_session',
 ];
 
 it.each(CODES)('explains %s in plain language', (code) => {
@@ -26,5 +27,13 @@ it.each(CODES)('explains %s in plain language', (code) => {
 it('points the old "too old" refusal at the real action', () => {
   expect(describeError(new ApiError(409, 'admin_entry_not_current', 'x'))).toMatch(
     /Request correction/,
+  );
+});
+
+it('explains the reversed-rejection refusal and the updated correction messages', () => {
+  expect(describeError(new ApiError(409, 'session_overlaps_session', 'x'))).toMatch(/paid twice/);
+  expect(describeError(new ApiError(400, 'correction_no_change', 'x'))).toMatch(/travel time/);
+  expect(describeError(new ApiError(400, 'correction_travel_not_allowed', 'x'))).toMatch(
+    /clock-out/,
   );
 });

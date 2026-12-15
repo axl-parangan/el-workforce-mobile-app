@@ -140,6 +140,7 @@ export const WARNING_LABELS: Record<string, string> = {
   travel_over_3h: 'Travel over 3 h',
   payable_over_14h: 'Over 14 payable hours',
   session_over_16h: 'A session over 16 h',
+  lunch_not_fully_deducted: 'Lunch not fully deducted',
 };
 
 export const EVENT_LABELS: Record<string, string> = {

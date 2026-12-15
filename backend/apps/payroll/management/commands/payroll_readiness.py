@@ -25,9 +25,16 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 from django.utils import timezone
 
-from apps.payroll.selectors.runs import preview_period
+from apps.payroll.models import PayrollRun, PayrollRunStatus
+from apps.payroll.selectors.runs import (
+    calculate_period,
+    exclusion_rows,
+    preview_period,
+    run_summary,
+)
 from apps.payroll.services.calculations import (
     INCOMPLETE_CLOCK_OUT_REJECTED,
+    WARNING_LUNCH_NOT_FULLY_DEDUCTED,
     WARNING_PAYABLE_OVER_14H,
     WARNING_SESSION_OVER_16H,
     WARNING_TRAVEL_OVER_3H,
@@ -49,6 +56,7 @@ WARNING_LABELS = {
     WARNING_TRAVEL_OVER_3H: "travel over 3 hours",
     WARNING_PAYABLE_OVER_14H: "payable time over 14 hours",
     WARNING_SESSION_OVER_16H: "a session over 16 hours",
+    WARNING_LUNCH_NOT_FULLY_DEDUCTED: "unpaid lunch not fully deducted",
 }
 
 
@@ -90,13 +98,14 @@ class Command(BaseCommand):
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION READ ONLY")
-            report = self.build(period)
+            report, blocking = self.build(period)
             transaction.set_rollback(True)
         self.stdout.write(report)
-        if not report.rstrip().endswith("\nREADY"):
+        if blocking:
             raise SystemExit(1)
 
-    def build(self, period) -> str:
+    def build(self, period) -> tuple[str, bool]:
+        """The report text and whether anything blocks (the exit status follows it)."""
         first = payroll_start_date()
         in_range = WorkSession.objects.filter(work_date__gte=first, work_date__lte=period.end)
         lines = [
@@ -130,7 +139,28 @@ class Command(BaseCommand):
                 f"{session.work_date} · {age}"
             )
 
-        preview = preview_period(period)
+        # With a run already (draft, approved or paid), its own lines are what matters: a
+        # preview counts them as already paid and would show nothing useful.
+        run = (
+            PayrollRun.objects.filter(period_start=period.start)
+            .exclude(status=PayrollRunStatus.CANCELLED)
+            .first()
+        )
+        if run is None:
+            summary = preview_period(period)
+            excluded = summary["excluded"]
+        else:
+            summary = run_summary(run)
+            excluded = (
+                summary["excluded"]
+                if "excluded" in summary
+                else exclusion_rows(calculate_period(period).exclusions)
+            )
+            lines[2:2] = [
+                f"A payroll run already exists for this period: #{run.pk} ({run.status}). "
+                "The figures below are that run's lines.",
+                "",
+            ]
         corrections = list(
             AttendanceCorrection.objects.filter(
                 status=CorrectionStatus.PENDING,
@@ -140,11 +170,7 @@ class Command(BaseCommand):
             .select_related("session__assignment__employee")
             .order_by("session__assignment__employee__name", "session__work_date", "pk")
         )
-        refused = [
-            e
-            for e in preview["excluded"]
-            if INCOMPLETE_CLOCK_OUT_REJECTED in e["incomplete_reasons"]
-        ]
+        refused = [e for e in excluded if INCOMPLETE_CLOCK_OUT_REJECTED in e["incomplete_reasons"]]
         lines += self._section(
             "Pending corrections and days held back by a refused clock-out",
             corrections + refused,
@@ -162,29 +188,29 @@ class Command(BaseCommand):
 
         blocking = bool(no_rate or open_sessions or corrections or refused)
 
-        warnings = preview["warnings"]
+        warnings = summary["warnings"]
         lines += self._section("Days with review warnings (information only)", warnings)
         for entry in warnings:
             labels = ", ".join(WARNING_LABELS.get(w, w) for w in entry["warnings"])
             lines.append(f"  {entry['employee_name']} · {entry['work_date']} · {labels}")
 
         lines += self._section("Payable hours and gross pay, as a run would compute them")
-        for employee in preview["employees"]:
+        for employee in summary["employees"]:
             lines.append(
                 f"  {employee['employee_name']}: {_hours(employee['hours_paid'])} h · "
                 f"{employee['gross_pay']:.2f}"
             )
-        if not preview["employees"]:
+        if not summary["employees"]:
             lines.append("  none")
-        totals = preview["totals"]
+        totals = summary["totals"]
         lines += [
             "",
-            f"Totals: {len(preview['employees'])} employees · "
+            f"Totals: {len(summary['employees'])} employees · "
             f"{_hours(totals['hours_paid'])} payable hours · gross {totals['gross_pay']:.2f}",
             "",
             "NOT READY" if blocking else "READY",
         ]
-        return "\n".join(lines) + "\n"
+        return "\n".join(lines) + "\n", blocking
 
     @staticmethod
     def _section(title: str, items=None) -> list[str]:

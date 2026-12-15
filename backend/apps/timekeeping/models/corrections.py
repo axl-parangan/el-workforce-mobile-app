@@ -56,9 +56,10 @@ class AttendanceCorrection(models.Model):
     original_time = models.DateTimeField(null=True, blank=True)
     requested_time = models.DateTimeField()
     reason = models.TextField()
-    # close_open_session only: travel to the site, as at a clock-out (0-480 in steps
-    # of 5; null = not answered, paid as 0). A closed-by-correction session has no
-    # clock-out punch, so this supplies its travel once approved.
+    # clock_out and close_open_session only: travel to the site, as at a clock-out (0-480
+    # in steps of 5; null = not given). An approved correction's travel overrides the
+    # clock-out punch's answer; a session closed by correction has no punch, so this
+    # supplies its travel.
     travel_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -106,8 +107,8 @@ class AttendanceCorrection(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(travel_minutes__isnull=True)
-                | Q(kind=CorrectionKind.CLOSE_OPEN_SESSION),
-                name="timekeeping_correction_travel_only_when_closing",
+                | Q(kind__in=[CorrectionKind.CLOCK_OUT, CorrectionKind.CLOSE_OPEN_SESSION]),
+                name="timekeeping_correction_travel_only_on_clock_out_kinds",
             ),
             models.CheckConstraint(
                 condition=Q(travel_minutes__isnull=True)

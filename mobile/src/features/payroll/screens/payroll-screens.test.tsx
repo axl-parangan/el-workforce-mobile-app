@@ -283,6 +283,23 @@ it('shows exclusions with their labels on drafts', async () => {
   expect(screen.getByTestId('payroll-history')).toHaveTextContent(/Created by Max Manager/);
 });
 
+it('labels the lunch warning in plain language', async () => {
+  mockRun = makeRun({
+    warnings: [
+      {
+        employee_id: 1,
+        employee_name: 'Ana Crew',
+        work_date: '2026-11-24',
+        warnings: ['lunch_not_fully_deducted'],
+      },
+    ],
+  });
+  await render(<PayrollRunScreen />);
+  expect(await screen.findByTestId('payroll-warnings')).toHaveTextContent(
+    /Ana Crew · 2026-11-24.*Lunch not fully deducted/,
+  );
+});
+
 it('hides exclusions on approved runs', async () => {
   mockRun = makeRun({ status: 'approved', excluded: undefined });
   await render(<PayrollRunScreen />);

@@ -1,4 +1,5 @@
-"""Travel on a close_open_session correction (ADR 013): paid once approved, never before."""
+"""Travel on clock_out and close_open_session corrections (ADR 013): paid once approved,
+never before; never on clock_in."""
 
 import uuid
 from datetime import date, datetime
@@ -17,6 +18,7 @@ from apps.payroll.services import runs
 from apps.timekeeping.models import AttendanceCorrection, WorkSession
 from apps.timekeeping.services import corrections as svc
 from apps.timekeeping.services.attendance import AttendanceEvent, record_attendance
+from common.exceptions import ApplicationError
 from common.pay_periods import period_for
 
 pytestmark = pytest.mark.django_db
@@ -147,21 +149,9 @@ def test_a_clock_out_punch_still_supplies_travel_for_normal_sessions(worker, man
 # --- Refusals ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("kind", ["clock_in", "clock_out"])
-def test_travel_is_refused_on_the_other_kinds(worker, manager, stuck, kind):
-    if kind == "clock_out":
-        record_attendance(
-            actor=worker.user,
-            event=AttendanceEvent(
-                event_id=uuid.uuid4(),
-                action_type="clock_out",
-                job=stuck.assignment.job,
-                captured_at=at("12:00"),
-            ),
-        )
+@pytest.mark.parametrize("kind", ["clock_in"])
+def test_travel_is_refused_on_a_clock_in_correction(worker, manager, stuck, kind):
     body = {"kind": kind, "requested_time": at("07:30").isoformat(), "reason": REASON}
-    if kind == "clock_out":
-        body["requested_time"] = at("13:00").isoformat()
     api = APIClient()
     api.force_authenticate(worker.user)
 
@@ -221,8 +211,10 @@ def test_database_checks(worker, stuck):
         "requested_by": worker.user,
     }
     cases = [
-        ({"kind": "clock_in", "original_time": at("08:00"), "travel_minutes": 15}, "only_when"),
-        ({"kind": "clock_out", "original_time": at("12:00"), "travel_minutes": 0}, "only_when"),
+        (
+            {"kind": "clock_in", "original_time": at("08:00"), "travel_minutes": 15},
+            "only_on_clock_out_kinds",
+        ),
         ({"kind": "close_open_session", "travel_minutes": 7}, "range_and_steps"),
         ({"kind": "close_open_session", "travel_minutes": 485}, "range_and_steps"),
     ]
@@ -262,3 +254,184 @@ def test_the_payloads_and_the_csv_show_it(worker, manager, stuck):
         "true",
         "8.7500",
     )
+
+
+# --- Travel on clock_out corrections (G2) ---------------------------------------------------
+
+
+def clock_out_at(worker, session, hhmm="12:00", *, travel=15):
+    record_attendance(
+        actor=worker.user,
+        event=AttendanceEvent(
+            event_id=uuid.uuid4(),
+            action_type="clock_out",
+            job=session.assignment.job,
+            captured_at=at(hhmm),
+            travel_minutes=travel,
+        ),
+    )
+
+
+@pytest.fixture
+def closed(worker, stuck):
+    """08:00-12:00, with 15 minutes of travel answered at the clock-out."""
+    clock_out_at(worker, stuck)
+    return stuck
+
+
+def ask(worker, session, hhmm="12:00", travel=None, kind="clock_out"):
+    return svc.request_correction(
+        actor=worker.user,
+        session_id=session.pk,
+        kind=kind,
+        requested_time=at(hhmm),
+        reason=REASON,
+        travel_minutes=travel,
+    )
+
+
+def test_a_travel_only_correction_changes_the_payroll_line(worker, manager, closed):
+    draft = runs.create_draft(PERIOD, manager.user)
+    (line,) = draft.lines.all()
+    assert (line.travel_seconds, line.payable_seconds) == (900, 4 * 3600 + 900)
+
+    correction = ask(worker, closed, "12:00", travel=60)  # the same time, only the travel
+    assert correction.original_time == at("12:00")
+    assert facts(closed).travel_minutes == 15  # not paid while pending
+    svc.approve_correction(actor=manager.user, correction_id=correction.pk)
+
+    assert facts(closed).travel_minutes == 60
+    with pytest.raises(runs.PayrollRunStaleError) as stale:
+        runs.approve(draft, manager.user)
+    assert stale.value.details["changed_session_ids"] == [closed.pk]
+    runs.regenerate(draft, manager.user)
+    (line,) = draft.lines.all()
+    assert (line.travel_seconds, line.payable_seconds) == (3600, 4 * 3600 + 3600)
+    assert (line.hours_paid, line.gross_pay) == (Decimal("5.0000"), Decimal("100.00"))
+    assert runs.approve(draft, manager.user).status == "approved"
+
+
+def test_a_pending_travel_correction_holds_the_day_back_and_a_rejection_keeps_the_punch_answer(
+    worker, manager, closed
+):
+    correction = ask(worker, closed, travel=60)
+    assert runs.create_draft(PERIOD, manager.user).lines.count() == 0  # a pending correction
+    svc.reject_correction(actor=manager.user, correction_id=correction.pk, decision_note="No.")
+    assert facts(closed).travel_minutes == 15
+
+
+def test_time_and_travel_can_change_together(worker, manager, closed):
+    correction = ask(worker, closed, "13:00", travel=30)
+    svc.approve_correction(actor=manager.user, correction_id=correction.pk)
+
+    f = facts(closed)
+    assert (f.travel_minutes, f.clock_out_at) == (30, at("13:00"))
+    hours = workday(worker, DAY).hours
+    assert (hours.elapsed_seconds, hours.travel_seconds) == (5 * 3600, 1800)
+
+
+def test_a_time_only_correction_leaves_the_punch_travel_alone(worker, manager, closed):
+    svc.approve_correction(actor=manager.user, correction_id=ask(worker, closed, "13:00").pk)
+    assert facts(closed).travel_minutes == 15
+
+
+def test_no_change_is_refused_only_when_neither_time_nor_travel_changes(worker, closed):
+    for travel in (None, 15):  # no travel given, or the travel already answered
+        with pytest.raises(svc.CorrectionError) as error:
+            ask(worker, closed, "12:00", travel=travel)
+        assert error.value.code == "correction_no_change"
+    assert ask(worker, closed, "12:00", travel=0).travel_minutes == 0  # a real change
+
+
+def test_answering_unanswered_travel_with_the_same_time_is_a_change(worker, stuck):
+    clock_out_at(worker, stuck, travel=None)
+    assert ask(worker, stuck, "12:00", travel=0).travel_minutes == 0
+
+
+def test_the_api_refuses_no_change_and_accepts_a_travel_only_request(worker, closed):
+    api = APIClient()
+    api.force_authenticate(worker.user)
+    target = reverse("v1:timekeeping:session-corrections", args=[closed.pk])
+    body = {"kind": "clock_out", "requested_time": at("12:00").isoformat(), "reason": REASON}
+
+    same = api.post(target, {**body, "travel_minutes": 15}, format="json")
+    assert (same.status_code, same.json()["error"]["code"]) == (400, "correction_no_change")
+    changed = api.post(target, {**body, "travel_minutes": 45}, format="json")
+    assert (changed.status_code, changed.json()["travel_minutes"]) == (201, 45)
+
+
+def test_clock_in_with_travel_is_still_refused(worker, closed):
+    with pytest.raises(svc.CorrectionError) as error:
+        ask(worker, closed, "07:30", travel=15, kind="clock_in")
+    assert error.value.code == "correction_travel_not_allowed"
+
+
+def test_the_latest_approved_correction_with_travel_wins_over_the_punch(worker, manager, closed):
+    assert facts(closed).travel_minutes == 15  # the punch's answer
+    first = ask(worker, closed, "12:00", travel=60)
+    svc.approve_correction(actor=manager.user, correction_id=first.pk)
+    assert facts(closed).travel_minutes == 60  # a correction beats the punch
+
+    second = ask(worker, closed, "12:30", travel=30)
+    svc.approve_correction(actor=manager.user, correction_id=second.pk)
+    assert facts(closed).travel_minutes == 30  # the latest wins
+
+    third = ask(worker, closed, "12:45")  # no travel given: does not override
+    svc.approve_correction(actor=manager.user, correction_id=third.pk)
+    assert facts(closed).travel_minutes == 30
+
+    rejected = ask(worker, closed, "13:00", travel=120)
+    svc.reject_correction(actor=manager.user, correction_id=rejected.pk, decision_note="No.")
+    assert facts(closed).travel_minutes == 30
+
+
+def test_a_pending_or_withdrawn_request_never_overrides_the_punch(worker, closed):
+    pending = ask(worker, closed, "12:00", travel=90)
+    assert facts(closed).travel_minutes == 15
+    svc.withdraw_correction(actor=worker.user, correction_id=pending.pk)
+    assert facts(closed).travel_minutes == 15
+
+
+def test_a_direct_correction_can_carry_travel_on_a_clock_out(worker, manager, closed):
+    correction = svc.direct_correction(
+        actor=manager.user,
+        session_id=closed.pk,
+        kind="clock_out",
+        requested_time=at("12:00"),
+        reason=REASON,
+        travel_minutes=75,
+    )
+    assert (correction.status, correction.travel_minutes) == ("approved", 75)
+    assert facts(closed).travel_minutes == 75
+    with pytest.raises(svc.CorrectionError):
+        svc.direct_correction(
+            actor=manager.user,
+            session_id=closed.pk,
+            kind="clock_out",
+            requested_time=at("12:00"),
+            reason=REASON,
+            travel_minutes=75,
+        )
+
+
+def test_range_and_steps_apply_to_clock_out_travel_too(worker, closed):
+    for bad in (7, 485, -5):
+        with pytest.raises((svc.CorrectionError, ApplicationError)):
+            ask(worker, closed, "12:30", travel=bad)
+
+
+def test_the_check_constraint_allows_clock_out_and_close_but_not_clock_in(worker, closed):
+    base = {"session": closed, "reason": REASON, "requested_by": worker.user}
+    with transaction.atomic():
+        AttendanceCorrection.objects.create(
+            **base,
+            kind="clock_out",
+            original_time=at("12:00"),
+            requested_time=at("12:30"),
+            travel_minutes=60,
+            status="withdrawn",
+            decided_at=at("12:40"),
+        )
+    for bad in ({"kind": "clock_in", "original_time": at("08:00"), "requested_time": at("07:30")},):
+        with pytest.raises(IntegrityError, match="only_on_clock_out_kinds"), transaction.atomic():
+            AttendanceCorrection.objects.create(**base, **bad, travel_minutes=15)
