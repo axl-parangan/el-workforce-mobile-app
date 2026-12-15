@@ -924,3 +924,94 @@ npm audit and device QA remain separate tasks.
   access (ADR 010's original direction) are future enhancements.
 - Correcting attendance itself (T1, W-a) is still the separate, future
   correction workflow. Billing corrections never edit attendance.
+
+## Amendment: Phase 4 revised (CP-10, proposed 2026-12-17)
+
+Status: **proposed, awaiting approval** (CP-10a). It replaces "Attendance additions
+(Phase 4)" **only** where stated; K1, K7 and the visibility table stand. Goal: every
+session records the Client Manager the time is for, so the job view, TIME LOG and
+invoicing group by Client Manager + Job. **Pay never depends on it.**
+
+### Revisions
+
+- **R-A (confirmed).** Whoever performs the clock-in chooses: Employees, Crew Leaders,
+  Managers and Admins, self and group punches (admin entries too). This replaces A1/CB6.
+  `attendance.choose_client_manager` goes to all four roles (ADR 011 updated at build).
+- **R-B (confirmed, four refinements).** A new correction kind `client_manager`, same
+  workflow, roles and "never your own". Not refused for payroll locks; refused while an
+  active CP-8 job sign-off covers the session (a `refuse_if_signed_off` seam, a no-op until
+  CP-8). Replaces CB-d. Refinements: (1) it is **pay-neutral**, so a pending one never holds a
+  day back or counts in `has_pending_correction` for payroll, and must not block a pay
+  correction: the one-pending-per-session index is split in two (pay kinds; `client_manager`);
+  (2) `corrected` stays "times or lunch" (the CSV column), with a separate
+  `client_manager_corrected`; (3) a correction picks a manager, it cannot clear one (a null
+  would fall through to the punch's choice); (4) it needs `uses_client_managers`, an active
+  manager of the job's client, and re-checks both at approval.
+- **R-C (confirmed).** Effective Client Manager = latest approved `client_manager`
+  correction, else the clock-in batch's validated choice, else null.
+
+### Model (migration `timekeeping/0009`, additive; no column altered or dropped)
+
+- `AttendanceBatch`: `client_manager` (FK `clients.ClientManager`, null, PROTECT) and
+  `client_manager_requested_id` (nullable integer: the raw value, K1). Clock-in batches only.
+- `CorrectionKind.client_manager`; `AttendanceCorrection.requested_client_manager` and
+  `original_client_manager` (FKs, null, PROTECT; original null = none chosen). For this kind
+  `requested_time` is null and `original_time` is the session's clock-in (A2 lateness).
+- Checks replaced (constraints only, as in 0007/0008): `kind_valid`; `lunch_fields_match_kind`
+  becomes `kind_fields_match` (each kind has exactly its own fields, travel excepted); the
+  pending index is split as above.
+
+### The one expression and its readers
+
+`effective_client_manager_id()` in `selectors/attendance.py` (Coalesce of the latest approved
+correction and the clock-in punch's batch choice), with names looked up in one extra query.
+A guard test pins every module that reads a batch's or correction's Client Manager.
+
+| Reader | Switches to |
+|---|---|
+| payroll `calculate_period` → `PlannedLine.client_manager_id` → `job_group` | effective id; job view groups are (job, manager) |
+| run/preview summaries (`jobs[].client_manager`) | `{id, name}` or null; groups ordered client, job, manager |
+| TIME LOG "Manager" | the manager's name, blank when null; sorted Client, Manager, Job#, Employee, Date, Start (proposal: the spreadsheet's order) |
+| readiness | new information-only section: sessions on Client-Manager clients with none |
+| session payloads | `client_manager` `{id, name}`, `client_manager_corrected` |
+| correction payloads | `requested_client_manager`, `original_client_manager` as `{id, name}` |
+| crew status, status | not needed (open sessions use the session payload) |
+| stale-draft F1 | unchanged: `comparable()` has no manager, so a change never stales a draft (tested) |
+
+### Punches, replay and visibility
+
+- `_EventSerializer` accepts `client_manager_id` on a clock-in (a clock-out with it is 400)
+  and never rejects on its value: a non-integer is kept as null; an unknown, inactive or
+  foreign id leaves the validated FK null and the raw id stored. It is validated only when the
+  job's client `uses_client_managers`. One choice per group punch.
+- Replay (K1): `same_event` also compares the raw id (`None == None` for old events), so a
+  retry with a different id is `IdempotencyConflictError`.
+- K7: `assignments/mine/` and job payloads get `client_managers: [{id, name}]` (active only)
+  beside `client`, prefetched (no N+1). Never email or phone outside `clients.manage`
+  endpoints; serializer tests assert it for assignment, job, attendance, correction and
+  payroll payloads. No `clients.view` is granted.
+
+### Mobile and correction flow
+
+- Picker (names only), nothing preselected, for jobs whose client uses managers and has an
+  active one: **individual clock-in**, **group clock-in** (one for the group), and **Switch
+  here** (the new job's clock-in). It uses the names cached with the assignment list, so it
+  works offline; the queued event carries `client_manager_id`; old queued events without it stay
+  valid. Cached shape: `assignment.job.client_managers: [{id, name}]`.
+- Correction: session details → "Change Client Manager" (picker of that job's active
+  managers), then the usual request, withdraw, decide and direct screens, "Client Manager:
+  A → B". Online only. Errors: `correction_no_change`, `correction_kind_invalid`, new
+  `correction_client_manager_invalid` (400); `job_signoff_active` (409) arrives with CP-8.
+
+### Release order
+
+Server first (migration, then the new field; old apps send none), then the app.
+
+### Decisions for you
+
+1. **Require a choice?** Proposed: the app **requires an answer** when the job's client uses
+   managers and has an active one, but "Not sure" is an explicit option (stored null), as
+   "None" is for travel. Forcing a manager invites a wrong tap that nobody sees; a null is
+   listed by readiness and fixable by correction. Cost: more nulls to chase before invoicing.
+2. **Preselect a single active manager?** Proposed: **no**, as with lunch and travel: one tap
+   on the name or "Not sure". A default turns an unanswered question into a silent answer.
