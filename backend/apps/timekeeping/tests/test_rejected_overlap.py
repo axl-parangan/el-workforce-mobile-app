@@ -261,3 +261,76 @@ def test_a_correction_and_a_review_decision_never_both_succeed(people, slots):
     real_in = svc_effective_in(real)
     both = mistaken.review_status == ReviewStatus.APPROVED and real_in == at("11:00")
     assert not both, "approved and overlapping: the same time would be paid twice"
+
+
+# --- Punches ignore rejected sessions too (T2) ---------------------------------------------
+
+
+def punch(employee, job, action, hhmm):
+    from apps.timekeeping.models import AttendanceBatchItem
+
+    record_attendance(
+        actor=employee.user,
+        event=AttendanceEvent(
+            event_id=uuid.uuid4(), action_type=action, job=job, captured_at=at(hhmm)
+        ),
+    )
+    item = AttendanceBatchItem.objects.order_by("-id").first()
+    return item.result_status, item.result_code
+
+
+def test_a_late_clock_in_inside_a_rejected_sessions_window_is_accepted(people, job):
+    worker = people["worker"]
+    mistaken = work(worker, job, "08:00", "12:00")
+    decide(mistaken, people["manager"], "rejected")
+
+    assert punch(worker, job, "clock_in", "09:00") == ("accepted", "clocked_in")
+    assert punch(worker, job, "clock_out", "10:00") == ("accepted", "clocked_out")
+
+    replacement = WorkSession.objects.filter(assignment__employee=worker).order_by("-id").first()
+    assert replacement.pk != mistaken.pk
+    # The rejection cannot now be reversed over the new time.
+    with pytest.raises(SessionOverlapsSessionError) as error:
+        decide(mistaken, people["manager"], "approved")
+    assert error.value.code == "session_overlaps_session"
+    assert error.value.details == {"overlapping_session_id": replacement.pk}
+    mistaken.refresh_from_db()
+    assert mistaken.review_status == ReviewStatus.REJECTED
+
+
+def test_a_clock_out_that_spans_a_rejected_session_is_accepted(people, job):
+    worker = people["worker"]
+    mistaken = work(worker, job, "08:00", "12:00")
+    decide(mistaken, people["manager"], "rejected")
+
+    assert punch(worker, job, "clock_in", "07:00") == ("accepted", "clocked_in")
+    assert punch(worker, job, "clock_out", "13:00") == ("accepted", "clocked_out")  # spans 08-12
+
+    with pytest.raises(SessionOverlapsSessionError):
+        decide(mistaken, people["manager"], "approved")
+
+
+def test_overlap_with_a_non_rejected_session_is_still_refused(people, job):
+    worker = people["worker"]
+    kept = work(worker, job, "08:00", "12:00")
+    decide(kept, people["manager"], "approved")  # approved, not rejected
+
+    assert punch(worker, job, "clock_in", "09:00") == ("rejected", "overlaps_existing_session")
+    assert punch(worker, job, "clock_in", "07:00") == ("accepted", "clocked_in")
+    assert punch(worker, job, "clock_out", "13:00") == ("rejected", "overlaps_existing_session")
+
+
+def test_a_session_that_was_never_reviewed_still_blocks_punches(people, job):
+    work(people["worker"], job, "08:00", "12:00")  # not_required
+    assert punch(people["worker"], job, "clock_in", "09:00") == (
+        "rejected",
+        "overlaps_existing_session",
+    )
+
+
+def test_rejecting_it_afterwards_frees_the_slot(people, job):
+    worker = people["worker"]
+    mistaken = work(worker, job, "08:00", "12:00")
+    assert punch(worker, job, "clock_in", "09:00")[0] == "rejected"
+    decide(mistaken, people["manager"], "rejected")
+    assert punch(worker, job, "clock_in", "09:00")[0] == "accepted"

@@ -120,8 +120,14 @@ may not move it (ADR 008 unchanged).
   would pay the same time twice. `review_session` now takes the employee row
   lock (payroll, employee, session: the same order as corrections and punches),
   so a correction and a review decision on the two sessions cannot both
-  succeed. The overlap check on new **punches** (`_sessions_overlapping`) is
-  unchanged and still counts rejected closed sessions.
+  succeed.
+- **Punches ignore rejected sessions too (T2).** The overlap check on new
+  punches (`_sessions_overlapping`) uses the same rule
+  (`selectors.attendance.exclude_rejected`, also behind the correction check),
+  so a late offline clock-in inside a rejected session's window, or a clock-out
+  that spans one, is accepted. A session that was approved or never reviewed
+  still blocks. Re-approving the rejected session afterwards is refused with
+  `session_overlaps_session`.
 
 ### Rules
 

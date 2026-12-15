@@ -29,7 +29,7 @@ from apps.accounts.models import User
 from apps.payroll.locks import lock_payroll_shared
 from apps.payroll.models import LOCKED_STATUSES, PayrollLine
 from apps.timekeeping.models import ReviewStatus, SessionStatus, WorkSession, WorkSessionReview
-from apps.timekeeping.selectors.attendance import with_session_times
+from apps.timekeeping.selectors.attendance import exclude_rejected, with_session_times
 from apps.workforce.models import Employee
 from common.exceptions import ApplicationError
 
@@ -65,9 +65,11 @@ def find_overlapping_session(
     """
     return (
         with_session_times(
-            WorkSession.objects.filter(assignment__employee_id=employee_id)
-            .exclude(pk=exclude_pk)
-            .exclude(review_status=ReviewStatus.REJECTED)
+            exclude_rejected(
+                WorkSession.objects.filter(assignment__employee_id=employee_id).exclude(
+                    pk=exclude_pk
+                )
+            )
         )
         .filter(clock_in_at__lt=end)
         .filter(Q(clock_out_at__gt=start) | Q(clock_out_at__isnull=True))
