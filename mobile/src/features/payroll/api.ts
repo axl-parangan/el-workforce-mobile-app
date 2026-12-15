@@ -6,7 +6,7 @@ import { periodsSchema, previewSchema, runDetailSchema } from './schemas';
 // Payroll is online only (Managers and Admins, payroll.manage). Nothing is queued.
 
 export type RunAction = 'regenerate' | 'approve' | 'mark-paid' | 'cancel';
-export type ExportKind = 'summary' | 'detail';
+export type ExportKind = 'summary' | 'detail' | 'timelog';
 
 export function listPeriods(around?: string) {
   return apiRequest(withQuery('/payroll/periods/', { around }), { schema: periodsSchema });

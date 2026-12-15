@@ -40,7 +40,7 @@ standard envelope ([README](README.md)).
 | POST | `runs/{id}/mark-paid/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_approved` |
 | POST | `runs/{id}/cancel/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft` |
 | POST | `runs/{id}/reopen/` | `payroll.manage` | 200 | 400 (blank or missing `reason`), 401, 403, 404, 409 `payroll_run_not_approved` |
-| GET | `runs/{id}/export/?kind=summary\|detail` | `payroll.manage` | 200 (CSV) | 400 (bad `kind`), 401, 403, 404 |
+| GET | `runs/{id}/export/?kind=summary\|detail\|timelog` | `payroll.manage` | 200 (CSV) | 400 (bad `kind`), 401, 403, 404 |
 
 `OPTIONS` is answered on every path. Other methods are **405**.
 
@@ -251,6 +251,42 @@ The time and money fields are `elapsed_seconds`, `lunch_deduction_seconds`,
    "incomplete_reasons": ["open_session"], "incomplete_labels": ["A session is still open"]}]}
 ```
 
+**Job view and sessions** (preview and run summaries alike). `jobs` has one
+entry per job group, a **(job, client manager)** pair built from the same lines
+as `employees`, so every total agrees whichever way it is added up. The Client
+Manager is not captured yet: `client_manager` is always `null` and groups
+are per job today. Groups are ordered by client name, then job number. No pay
+rate appears here.
+
+```json
+"jobs": [
+ {"job_id": 721, "job_number": "J-100", "client_id": 31, "client_name": "Acme Construction",
+  "client_manager": null,
+  "elapsed_seconds": 14400, "lunch_deduction_seconds": 0, "travel_seconds": 900,
+  "payable_seconds": 15300, "hours_paid": "4.2500", "gross_pay": "106.25",
+  "adjustment_amount": "0.00", "final_amount": "106.25",
+  "employees": [
+   {"employee_id": 991, "employee_name": "Ana Crew", "...totals": "as above",
+    "days": [{"work_date": "2026-11-24", "is_prior_period": false, "...totals": "as above",
+              "sessions": ["..."]}]}]}]
+```
+
+Each day, in either view, also lists its `sessions` (the lines, ordered by
+start):
+
+```json
+{"session_id": 5501, "job_id": 721, "job_number": "J-100", "client_name": "Acme Construction",
+ "clock_in": "2026-11-24T07:00:00-05:00", "clock_out": "2026-11-24T11:00:00-05:00",
+ "corrected": false,
+ "elapsed_seconds": 14400, "lunch_deduction_seconds": 0, "travel_seconds": 900,
+ "payable_seconds": 15300, "hours_paid": "4.2500", "gross_pay": "106.25",
+ "adjustment_amount": "0.00", "final_amount": "106.25"}
+```
+
+`clock_in` and `clock_out` are the **effective** times in Toronto time;
+`corrected` says an approved correction changed either. In a job group a day
+holds only that job's sessions.
+
 A warning entry looks like:
 `{"employee_id": 991, "employee_name": "Ana Crew", "work_date": "2026-11-24", "warnings": ["travel_over_3h"]}`.
 
@@ -279,7 +315,7 @@ an approval never interleave:
 - either the review commits first, and the approval sees it as stale;
 - or the approval commits first, and the review is refused.
 
-## `GET runs/{id}/export/?kind=summary|detail`
+## `GET runs/{id}/export/?kind=summary|detail|timelog`
 
 The run as a CSV download.
 
@@ -287,7 +323,8 @@ The run as a CSV download.
   `Content-Disposition: attachment; filename="payroll_<period_start>_<period_end>_<kind>_<status>.csv"`.
   - The status part is `DRAFT` for drafts; otherwise `approved`, `paid` or
     `cancelled`.
-  - `kind` defaults to `summary`; anything else is a 400.
+  - `kind` is `summary` (the default), `detail` or `timelog`; anything else is
+    a 400.
 - **Format:**
   - UTF-8 with a byte-order mark, so Excel reads accents.
   - **Formula-injection protection:** a text cell starting with `=`, `+`, `-`,
@@ -328,11 +365,40 @@ The run as a CSV download.
     seconds ÷ 3600, rounded half-up to 4 decimals. They are informational, so
     the rows may not add up to the total row in the last decimal.
 
+### `timelog`
+
+One row per line (session), in the layout of the company's TIME LOG
+spreadsheet (Client → Manager → Job# → Employee → Start / Finish / Travel),
+sorted by client, job number, employee, date and start. The first columns,
+in this order, match the spreadsheet:
+
+`Date, Day, Month, Year, Client, Manager, Job#, Employee, Start, Finish,
+Travel, Work Hours, Total Hours, Notes`
+
+then the extras `Lunch Deducted, Corrected, Session ID`.
+
+- `Date` is the **work date** (`YYYY-MM-DD`): an overnight session is dated by
+  its clock-in. `Day` is the short weekday (`Tue`), `Month` the full month
+  name, `Year` four digits.
+- `Start` and `Finish` are `HH:MM`, 24-hour, **Toronto time**, the effective
+  times (an approved correction overrides the punch). `Finish` of an overnight
+  session is the next morning's time.
+- `Travel`, `Work Hours` (elapsed − lunch), `Total Hours` (Work + Travel) and
+  `Lunch Deducted` are decimal hours with **2 decimals**, from the line's own
+  seconds. Rows are rounded individually, so a job's rows add up to the job
+  view's seconds only to within the rounding (exactly when times are multiples
+  of 36 s, e.g. quarter hours).
+- `Manager` is empty until the Client Manager is captured; `Notes` is always
+  empty. `Corrected` is `true` or `false`; `Session ID` links the row to the
+  staff session screen.
+- The same protections and not-final row as the other kinds.
+
 ## Dry runs: `python manage.py payroll_preview`
 
 ```bash
 python manage.py payroll_preview --period-start 2026-11-22                       # summary to stdout
 python manage.py payroll_preview --period-start 2026-11-22 --kind detail --output /tmp/p.csv
+python manage.py payroll_preview --period-start 2026-11-22 --kind timelog --output /tmp/timelog.csv
 ```
 
 - **Output:** the same CSV as the export, built from the preview (what a new

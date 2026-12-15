@@ -90,13 +90,14 @@ class Command(BaseCommand):
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION READ ONLY")
-            report = self.build(period)
+            report, blocking = self.build(period)
             transaction.set_rollback(True)
         self.stdout.write(report)
-        if not report.rstrip().endswith("\nREADY"):
+        if blocking:
             raise SystemExit(1)
 
-    def build(self, period) -> str:
+    def build(self, period) -> tuple[str, bool]:
+        """The report text and whether anything blocks (the exit status follows it)."""
         first = payroll_start_date()
         in_range = WorkSession.objects.filter(work_date__gte=first, work_date__lte=period.end)
         lines = [
@@ -184,7 +185,7 @@ class Command(BaseCommand):
             "",
             "NOT READY" if blocking else "READY",
         ]
-        return "\n".join(lines) + "\n"
+        return "\n".join(lines) + "\n", blocking
 
     @staticmethod
     def _section(title: str, items=None) -> list[str]:

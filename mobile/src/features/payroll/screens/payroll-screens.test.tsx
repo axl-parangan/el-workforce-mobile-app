@@ -12,7 +12,13 @@ import { makeUser } from '@/test-utils/fixtures';
 import { renderWithQuery as render } from '@/test-utils/render';
 
 import { describePayrollError } from '../format';
-import { periodsSchema, type PayPeriods, type PayrollPreview, type RunDetail } from '../schemas';
+import {
+  periodsSchema,
+  previewSchema,
+  type PayPeriods,
+  type PayrollPreview,
+  type RunDetail,
+} from '../schemas';
 import { PayrollPeriodsScreen } from './periods-screen';
 import { PayrollPreviewScreen } from './preview-screen';
 import { PayrollRunScreen } from './run-screen';
@@ -61,6 +67,42 @@ jest.mock('@/api/client', () => ({
   apiDownloadText: (path: string) => mockDownload(path),
 }));
 
+const SESSION_FIGURES = {
+  elapsed_seconds: 14400,
+  lunch_deduction_seconds: 0,
+  travel_seconds: 900,
+  payable_seconds: 15300,
+  hours_paid: '4.2500',
+  gross_pay: '106.25',
+  adjustment_amount: '0.00',
+  final_amount: '106.25',
+};
+
+const SESSIONS = [
+  {
+    session_id: 55,
+    job_id: 9,
+    job_number: 'J-100',
+    client_name: 'Acme Construction',
+    clock_in: '2026-11-24T07:00:00-05:00',
+    clock_out: '2026-11-24T11:00:00-05:00',
+    corrected: true,
+    ...SESSION_FIGURES,
+  },
+  {
+    session_id: 56,
+    job_id: 9,
+    job_number: 'J-100',
+    client_name: 'Acme Construction',
+    clock_in: '2026-11-24T11:00:00-05:00',
+    clock_out: '2026-11-24T15:30:00-05:00',
+    corrected: false,
+    ...SESSION_FIGURES,
+    travel_seconds: 0,
+    lunch_deduction_seconds: 1800,
+  },
+];
+
 const TOTALS = {
   elapsed_seconds: 30600,
   lunch_deduction_seconds: 1800,
@@ -91,7 +133,49 @@ function makeRun(overrides: Partial<RunDetail> = {}): RunDetail {
         hourly_rates: ['25.0000'],
         ...TOTALS,
         jobs: [{ job_id: 9, job_number: 'J-100', client_name: 'Acme Construction', ...TOTALS }],
-        days: [{ work_date: '2026-11-24', is_prior_period: false, ...TOTALS, warnings: [] }],
+        days: [
+          {
+            work_date: '2026-11-24',
+            is_prior_period: false,
+            ...TOTALS,
+            warnings: [],
+            sessions: SESSIONS,
+          },
+        ],
+      },
+    ],
+    jobs: [
+      {
+        job_id: 9,
+        job_number: 'J-100',
+        client_id: 3,
+        client_name: 'Acme Construction',
+        client_manager: null,
+        ...TOTALS,
+        employees: [
+          {
+            employee_id: 1,
+            employee_name: 'Ana Crew',
+            ...TOTALS,
+            days: [
+              {
+                work_date: '2026-11-24',
+                is_prior_period: false,
+                ...TOTALS,
+                sessions: SESSIONS,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        job_id: 10,
+        job_number: 'J-200',
+        client_id: null,
+        client_name: '',
+        client_manager: null,
+        ...TOTALS,
+        employees: [],
       },
     ],
     totals: TOTALS,
@@ -327,7 +411,7 @@ it('reopens an approved run only with a reason', async () => {
 
 const NAME = (kind: string) => `payroll_2026-11-22_2026-12-05_${kind}_DRAFT.csv`;
 
-describe.each(['summary', 'detail'] as const)('exporting the %s CSV', (kind) => {
+describe.each(['summary', 'detail', 'timelog'] as const)('exporting the %s CSV', (kind) => {
   beforeEach(() => {
     mockDownload.mockResolvedValue({ text: 'a,b\n', filename: NAME(kind) });
     mockShareAsync.mockResolvedValue(undefined);
@@ -374,6 +458,126 @@ describe.each(['summary', 'detail'] as const)('exporting the %s CSV', (kind) => 
     await waitFor(() => expect(share).toHaveBeenCalled());
     expect(mockShareAsync).not.toHaveBeenCalled();
     share.mockRestore();
+  });
+});
+
+it('offers the TIME LOG export next to the other CSV exports', async () => {
+  await render(<PayrollRunScreen />);
+  expect(await screen.findByTestId('export-summary')).toBeTruthy();
+  expect(screen.getByTestId('export-detail')).toBeTruthy();
+  expect(screen.getByText('Export TIME LOG (CSV)')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('export-timelog'));
+  await waitFor(() =>
+    expect(mockDownload).toHaveBeenCalledWith('/payroll/runs/7/export/?kind=timelog'),
+  );
+});
+
+// --- By employee / By job, and a day's sessions ----------------------------------------------
+
+describe('the job view and the day drill-down', () => {
+  it('opens on By employee, and switches to By job grouped by client', async () => {
+    await render(<PayrollRunScreen />);
+
+    expect(await screen.findByTestId('payroll-employee-1')).toBeTruthy();
+    expect(screen.queryByTestId('job-9')).toBeNull();
+
+    await fireEvent.press(screen.getByText('By job'));
+
+    expect(screen.queryByTestId('payroll-employee-1')).toBeNull();
+    expect(screen.getByTestId('client-Acme Construction')).toHaveTextContent(/Acme Construction/);
+    expect(screen.getByTestId('job-9')).toHaveTextContent(/J-100.*8\.2500 h.*\$206\.25/);
+    expect(screen.getByTestId('client-none')).toHaveTextContent(/No client.*J-200/);
+    await fireEvent.press(screen.getByText('By employee'));
+    expect(screen.getByTestId('payroll-employee-1')).toBeTruthy();
+  });
+
+  it('expands a job to its employees and then days', async () => {
+    await render(<PayrollRunScreen />);
+    await fireEvent.press(await screen.findByText('By job'));
+
+    await fireEvent.press(screen.getByTestId('job-9'));
+    const employee = screen.getByTestId('job-9-employee-1');
+    expect(employee).toHaveTextContent(/Ana Crew — 8\.2500 h · \$206\.25/);
+    expect(screen.queryByTestId('jobday-9-1-2026-11-24')).toBeNull();
+
+    await fireEvent.press(employee);
+    expect(screen.getByTestId('jobday-9-1-2026-11-24')).toHaveTextContent(
+      /2026-11-24 — worked 8\.50 h/,
+    );
+  });
+
+  it('shows a day’s sessions from the job view, with Corrected and a link', async () => {
+    await render(<PayrollRunScreen />);
+    await fireEvent.press(await screen.findByText('By job'));
+    await fireEvent.press(screen.getByTestId('job-9'));
+    await fireEvent.press(screen.getByTestId('job-9-employee-1'));
+    await fireEvent.press(screen.getByTestId('jobday-9-1-2026-11-24'));
+
+    const first = screen.getByTestId('payroll-session-55');
+    expect(first).toHaveTextContent(/07:00–11:00 · J-100 · Acme Construction/);
+    expect(first).toHaveTextContent(/Travel 0\.25 h · lunch 0\.00 h/);
+    expect(screen.getByTestId('session-55-corrected')).toHaveTextContent('Corrected');
+    const second = screen.getByTestId('payroll-session-56');
+    expect(second).toHaveTextContent(/11:00–15:30/);
+    expect(second).toHaveTextContent(/lunch 0\.50 h/);
+    expect(screen.queryByTestId('session-56-corrected')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('open-session-55'));
+    expect(mockPush).toHaveBeenLastCalledWith('/manager/attendance/55');
+  });
+
+  it('shows the same sessions from the employee view', async () => {
+    await render(<PayrollRunScreen />);
+    await fireEvent.press(await screen.findByTestId('payroll-employee-1'));
+    expect(screen.queryByTestId('payroll-session-55')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('day-1-2026-11-24'));
+
+    expect(screen.getByTestId('payroll-session-55')).toHaveTextContent(/07:00–11:00/);
+    expect(screen.getByTestId('session-55-corrected')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('open-session-56'));
+    expect(mockPush).toHaveBeenLastCalledWith('/manager/attendance/56');
+  });
+
+  it('works on the preview screen too', async () => {
+    mockParams = { periodStart: '2026-11-22' };
+    const { employees, jobs, totals, warnings } = makeRun();
+    mockRequest.mockImplementation(async (path: string) => {
+      if (path.startsWith('/payroll/preview/')) {
+        return {
+          period_start: '2026-11-22',
+          period_end: '2026-12-05',
+          employees,
+          jobs,
+          totals,
+          warnings,
+          excluded: [],
+        };
+      }
+      throw new Error(path);
+    });
+    await render(<PayrollPreviewScreen />);
+
+    await fireEvent.press(await screen.findByText('By job'));
+    expect(screen.getByTestId('job-9')).toBeTruthy();
+  });
+
+  it('says so when an older server sends no job view', async () => {
+    mockRun = makeRun({ jobs: [] });
+    await render(<PayrollRunScreen />);
+    await fireEvent.press(await screen.findByText('By job'));
+    expect(screen.getByTestId('payroll-no-jobs')).toBeTruthy();
+  });
+
+  it('parses a server without jobs or sessions', () => {
+    const parsed = previewSchema.parse({
+      period_start: '2026-12-06',
+      period_end: '2026-12-19',
+      employees: [],
+      totals: TOTALS,
+      warnings: [],
+    });
+    expect(parsed.jobs).toEqual([]);
   });
 });
 
@@ -488,6 +692,7 @@ const PREVIEW: PayrollPreview = {
   period_start: '2026-12-06',
   period_end: '2026-12-19',
   employees: [],
+  jobs: [],
   totals: { ...TOTALS, hours_paid: '0.0000', final_amount: '0.00' },
   warnings: [],
   excluded: [],

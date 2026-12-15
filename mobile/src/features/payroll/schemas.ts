@@ -19,11 +19,26 @@ const totals = {
 export const totalsSchema = z.object(totals);
 export type PayrollTotals = z.infer<typeof totalsSchema>;
 
+/** One line (session) of a day: effective times (company time), its job and its own figures. */
+export const daySessionSchema = z.object({
+  session_id: int,
+  job_id: int,
+  job_number: z.string(),
+  client_name: z.string(),
+  clock_in: z.string().nullable(),
+  clock_out: z.string().nullable(),
+  corrected: z.boolean(),
+  ...totals,
+});
+export type DaySession = z.infer<typeof daySessionSchema>;
+
 const daySchema = z.object({
   work_date: z.string(),
   is_prior_period: z.boolean(),
   ...totals,
   warnings: z.array(z.string()),
+  /** Missing from older servers. */
+  sessions: z.array(daySessionSchema).optional().catch([]).default([]),
 });
 
 const jobSchema = z.object({
@@ -42,6 +57,32 @@ export const employeeSummarySchema = z.object({
   days: z.array(daySchema),
 });
 export type EmployeeSummary = z.infer<typeof employeeSummarySchema>;
+
+/** The job view: one group per (job, client manager). The manager is null until captured. */
+export const jobGroupSchema = z.object({
+  job_id: int,
+  job_number: z.string(),
+  client_id: int.nullable().optional().default(null),
+  client_name: z.string(),
+  client_manager: person.optional().default(null),
+  ...totals,
+  employees: z.array(
+    z.object({
+      employee_id: int,
+      employee_name: z.string(),
+      ...totals,
+      days: z.array(
+        z.object({
+          work_date: z.string(),
+          is_prior_period: z.boolean(),
+          ...totals,
+          sessions: z.array(daySessionSchema),
+        }),
+      ),
+    }),
+  ),
+});
+export type JobGroup = z.infer<typeof jobGroupSchema>;
 
 const warningEntrySchema = z.object({
   employee_id: int,
@@ -65,6 +106,8 @@ const summary = {
   period_start: z.string(),
   period_end: z.string(),
   employees: z.array(employeeSummarySchema),
+  /** Missing from older servers. */
+  jobs: z.array(jobGroupSchema).optional().catch([]).default([]),
   totals: totalsSchema,
   warnings: z.array(warningEntrySchema),
   /** Drafts and previews only; absent for approved and paid runs. */

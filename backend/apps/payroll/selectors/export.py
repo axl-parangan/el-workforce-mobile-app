@@ -1,6 +1,6 @@
 """Payroll CSV export (CP-4b): a stored run, or a preview of a period. Read-only.
 
-Two kinds:
+Three kinds:
 
 - ``summary``: one row per employee per job, then one total row per employee
   (``job_number`` = ``ALL JOBS``) and a grand total row (``employee_name`` =
@@ -9,12 +9,18 @@ Two kinds:
   are the **effective** times (ADR 013); ``corrected`` says whether an approved
   correction changed either of them.
 
-Hours have 4 decimals and money 2, as in the API. ``payable_hours`` is the sum
-of the lines' ``hours_paid``, and money the sum of the lines' amounts, so the
-totals equal ``run_summary`` exactly. ``elapsed_hours``, ``lunch_deducted_hours``
-and ``travel_hours`` are each row's seconds / 3600 rounded half-up to 4
-decimals (informational). Drafts, previews and cancelled runs start with a row
-saying the figures are not final.
+- ``timelog``: one row per line (session), laid out like the company's TIME LOG
+  spreadsheet (Client, Manager, Job#, Employee, Start, Finish, Travel, hours),
+  sorted by client, job, employee, date and start; see ``TIMELOG_COLUMNS``. Its
+  hours have 2 decimals; Manager is empty until the Client Manager is captured.
+  The date is the work date (the clock-in's date, also for overnight sessions).
+
+Hours have 4 decimals and money 2, as in the API (``timelog`` hours: 2).
+``payable_hours`` is the sum of the lines' ``hours_paid``, and money the sum of
+the lines' amounts, so the totals equal ``run_summary`` exactly.
+``elapsed_hours``, ``lunch_deducted_hours`` and ``travel_hours`` are each row's
+seconds / 3600 rounded half-up to 4 decimals (informational). Drafts, previews
+and cancelled runs start with a row saying the figures are not final.
 """
 
 from __future__ import annotations
@@ -34,7 +40,7 @@ from common.csv_safety import csv_text
 from common.pay_periods import PayPeriod
 from common.timezones import to_company_time
 
-KINDS = ("summary", "detail")
+KINDS = ("summary", "detail", "timelog")
 
 SUMMARY_COLUMNS = (
     "period_start",
@@ -76,6 +82,43 @@ DETAIL_COLUMNS = (
     "warnings",
 )
 
+#: The spreadsheet's columns, in its order, then the extras.
+TIMELOG_COLUMNS = (
+    "Date",
+    "Day",
+    "Month",
+    "Year",
+    "Client",
+    "Manager",
+    "Job#",
+    "Employee",
+    "Start",
+    "Finish",
+    "Travel",
+    "Work Hours",
+    "Total Hours",
+    "Notes",
+    "Lunch Deducted",
+    "Corrected",
+    "Session ID",
+)
+
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
 NOT_FINAL = {
     PayrollRunStatus.DRAFT: "DRAFT: these figures are not final until the run is approved.",
     PayrollRunStatus.CANCELLED: "CANCELLED: this run was cancelled and pays nothing.",
@@ -83,11 +126,13 @@ NOT_FINAL = {
 }
 
 _HOURS = Decimal("0.0001")
+_HOURS_2DP = Decimal("0.01")
 _MONEY = Decimal("0.01")
 
 
 @dataclass(frozen=True)
 class ExportLine:
+    session_id: int
     employee_id: int
     employee_number: str
     employee_name: str
@@ -143,6 +188,7 @@ def run_lines(run: PayrollRun) -> list[ExportLine]:
     facts = _session_facts(line.session_id for line in lines)
     return [
         ExportLine(
+            session_id=line.session_id,
             employee_id=line.session.assignment.employee_id,
             employee_number=line.session.assignment.employee.employee_number or "",
             employee_name=line.session.assignment.employee.name,
@@ -178,6 +224,7 @@ def preview_lines(period: PayPeriod) -> list[ExportLine]:
     facts = _session_facts(line.session_id for line in plan.lines)
     return [
         ExportLine(
+            session_id=line.session_id,
             employee_id=line.employee_id,
             employee_number=facts[line.session_id]["assignment__employee__employee_number"] or "",
             employee_name=line.employee_name,
@@ -279,6 +326,57 @@ def summary_rows(lines: list[ExportLine], *, period: PayPeriod, status: str) -> 
     return rows
 
 
+def _hours_2dp(seconds: int) -> Decimal:
+    return (Decimal(seconds) / Decimal(3600)).quantize(_HOURS_2DP, ROUND_HALF_UP)
+
+
+def _hhmm(instant: datetime | None) -> str:
+    return to_company_time(instant).strftime("%H:%M") if instant else ""
+
+
+def timelog_rows(lines: list[ExportLine]) -> list[list]:
+    """One row per line, in the TIME LOG spreadsheet's layout (see ``TIMELOG_COLUMNS``).
+
+    Work Hours = elapsed - lunch; Total Hours = Work Hours + Travel, all from the
+    line's own seconds, so the rows add up to the job view (to the rounding of each
+    row). Manager and Notes are empty.
+    """
+    ordered = sorted(
+        lines,
+        key=lambda x: (
+            x.client_name.casefold(),
+            x.job_number,
+            x.employee_name.casefold(),
+            x.employee_id,
+            x.work_date,
+            x.clock_in.timestamp() if x.clock_in else 0.0,
+            x.session_id,
+        ),
+    )
+    return [
+        [
+            line.work_date.isoformat(),
+            _DAYS[line.work_date.weekday()],
+            _MONTHS[line.work_date.month - 1],
+            line.work_date.year,
+            line.client_name,
+            "",
+            line.job_number,
+            line.employee_name,
+            _hhmm(line.clock_in),
+            _hhmm(line.clock_out),
+            _hours_2dp(line.travel_seconds),
+            _hours_2dp(line.elapsed_seconds - line.lunch_deduction_seconds),
+            _hours_2dp(line.elapsed_seconds - line.lunch_deduction_seconds + line.travel_seconds),
+            "",
+            _hours_2dp(line.lunch_deduction_seconds),
+            "true" if line.corrected else "false",
+            line.session_id,
+        ]
+        for line in ordered
+    ]
+
+
 def _iso(instant: datetime | None) -> str:
     return to_company_time(instant).isoformat() if instant else ""
 
@@ -326,6 +424,9 @@ def render(lines: list[ExportLine], *, kind: str, period: PayPeriod, status: str
     if kind == "summary":
         rows.append(list(SUMMARY_COLUMNS))
         rows.extend(summary_rows(lines, period=period, status=status))
+    elif kind == "timelog":
+        rows.append(list(TIMELOG_COLUMNS))
+        rows.extend(timelog_rows(lines))
     else:
         rows.append(list(DETAIL_COLUMNS))
         rows.extend(detail_rows(lines))

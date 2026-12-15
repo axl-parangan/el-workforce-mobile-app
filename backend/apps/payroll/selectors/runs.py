@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from django.db.models import Exists, OuterRef, Q
@@ -41,6 +41,7 @@ from apps.payroll.services.calculations import (
 )
 from apps.payroll.start_date import payroll_start_date, require_payable_period
 from apps.timekeeping.models import ReviewStatus, WorkdayClosure, WorkSession
+from apps.timekeeping.selectors.attendance import with_session_times
 from common.pay_periods import PayPeriod
 
 EXCLUDED_INCOMPLETE = "incomplete"
@@ -71,6 +72,14 @@ class PlannedLine:
     hours: LineHours
     hourly_rate: Decimal
     gross_pay: Decimal
+    client_id: int | None = None
+    #: The Client Manager is not captured yet, so job groups are (job, None). Everything
+    #: that groups lines by job keys on the pair, so capturing it later needs no redesign.
+    client_manager_id: int | None = None
+
+    @property
+    def job_group(self) -> tuple[int, int | None]:
+        return (self.job_id, self.client_manager_id)
 
     def comparable(self) -> tuple:
         """Everything that must match the stored line for a draft to be current (F1)."""
@@ -226,6 +235,7 @@ def calculate_period(
                     job_id=job.pk,
                     job_number=job.job_number,
                     client_name=job.client.name if job.client_id else "",
+                    client_id=job.client_id,
                     work_date=work_date,
                     is_prior_period=work_date < period.start,
                     hours=hours,
@@ -261,6 +271,12 @@ class _Row:
     gross_pay: Decimal
     adjustment_amount: Decimal
     final_amount: Decimal
+    session_id: int
+    clock_in: datetime | None
+    clock_out: datetime | None
+    corrected: bool
+    client_id: int | None = None
+    client_manager_id: int | None = None
 
 
 _TIME = ("elapsed_seconds", "lunch_deduction_seconds", "travel_seconds", "payable_seconds")
@@ -271,6 +287,28 @@ def _totals(rows) -> dict:
     totals = {name: sum(getattr(r, name) for r in rows) for name in _TIME}
     totals.update({name: sum((getattr(r, name) for r in rows), Decimal(0)) for name in _MONEY})
     return totals
+
+
+def _session(row: _Row) -> dict:
+    """One line (session) of a day: effective times, its job and its own time and money."""
+    return {
+        "session_id": row.session_id,
+        "job_id": row.job_id,
+        "job_number": row.job_number,
+        "client_name": row.client_name,
+        "clock_in": row.clock_in,
+        "clock_out": row.clock_out,
+        "corrected": row.corrected,
+        **_totals([row]),
+    }
+
+
+def _sessions(day_rows: list[_Row]) -> list[dict]:
+    ordered = sorted(
+        day_rows,
+        key=lambda r: (r.clock_in is None, r.clock_in or datetime.min, r.session_id),
+    )
+    return [_session(r) for r in ordered]
 
 
 def _day(day: date, day_rows: list[_Row]) -> dict:
@@ -284,7 +322,63 @@ def _day(day: date, day_rows: list[_Row]) -> dict:
             payable_seconds=totals["payable_seconds"],
             session_elapsed_seconds=[r.elapsed_seconds for r in day_rows],
         ),
+        "sessions": _sessions(day_rows),
     }
+
+
+def _job_groups(rows: list[_Row]) -> list[dict]:
+    """The job view: one entry per (job, client manager), built from the same rows as the
+    employee view, so every total agrees. The Client Manager is not captured yet
+    (``client_manager`` is null); groups key on the pair already."""
+    groups: dict[tuple[int, int | None], list[_Row]] = defaultdict(list)
+    for row in rows:
+        groups[(row.job_id, row.client_manager_id)].append(row)
+
+    def order(item):
+        (job_id, manager_id), group = item
+        return (group[0].client_name.casefold(), group[0].job_number, job_id, manager_id or 0)
+
+    result = []
+    for (job_id, _manager_id), group in sorted(groups.items(), key=order):
+        by_employee: dict[int, list[_Row]] = defaultdict(list)
+        for row in group:
+            by_employee[row.employee_id].append(row)
+        employees = []
+        for employee_rows in sorted(
+            by_employee.values(), key=lambda r: (r[0].employee_name, r[0].employee_id)
+        ):
+            days: dict[date, list[_Row]] = defaultdict(list)
+            for row in employee_rows:
+                days[row.work_date].append(row)
+            employees.append(
+                {
+                    "employee_id": employee_rows[0].employee_id,
+                    "employee_name": employee_rows[0].employee_name,
+                    **_totals(employee_rows),
+                    "days": [
+                        {
+                            "work_date": day,
+                            "is_prior_period": day_rows[0].is_prior_period,
+                            **_totals(day_rows),
+                            "sessions": _sessions(day_rows),
+                        }
+                        for day, day_rows in sorted(days.items())
+                    ],
+                }
+            )
+        first = group[0]
+        result.append(
+            {
+                "job_id": job_id,
+                "job_number": first.job_number,
+                "client_id": first.client_id,
+                "client_name": first.client_name,
+                "client_manager": None,
+                **_totals(group),
+                "employees": employees,
+            }
+        )
+    return result
 
 
 def _summarise(rows: list[_Row]) -> dict:
@@ -334,7 +428,12 @@ def _summarise(rows: list[_Row]) -> dict:
         for day in employee["days"]
         if day["warnings"]
     ]
-    return {"employees": employees, "totals": _totals(rows), "warnings": warnings}
+    return {
+        "employees": employees,
+        "jobs": _job_groups(rows),
+        "totals": _totals(rows),
+        "warnings": warnings,
+    }
 
 
 def _exclusions(exclusions: list[Exclusion]) -> list[dict]:
@@ -352,12 +451,23 @@ def _exclusions(exclusions: list[Exclusion]) -> list[dict]:
     ]
 
 
+def _session_times(session_ids) -> dict[int, tuple[datetime | None, datetime | None, bool]]:
+    """Effective clock-in and clock-out and whether a correction changed them (one query)."""
+    return {
+        row["pk"]: (row["clock_in_at"], row["clock_out_at"], row["is_corrected"])
+        for row in with_session_times(WorkSession.objects.filter(pk__in=list(session_ids))).values(
+            "pk", "clock_in_at", "clock_out_at", "is_corrected"
+        )
+    }
+
+
 def preview_period(period: PayPeriod) -> dict:
     """What a new run for ``period`` would hold now, without storing anything.
 
     Refuses a period that ends before the payroll start date."""
     require_payable_period(period)
     plan = calculate_period(period)
+    times = _session_times(line.session_id for line in plan.lines)
     rows = [
         _Row(
             employee_id=line.employee_id,
@@ -376,6 +486,12 @@ def preview_period(period: PayPeriod) -> dict:
             gross_pay=line.gross_pay,
             adjustment_amount=Decimal("0.00"),
             final_amount=line.gross_pay,
+            session_id=line.session_id,
+            clock_in=times[line.session_id][0],
+            clock_out=times[line.session_id][1],
+            corrected=times[line.session_id][2],
+            client_id=line.client_id,
+            client_manager_id=line.client_manager_id,
         )
         for line in plan.lines
     ]
@@ -399,6 +515,8 @@ def run_summary(run: PayrollRun) -> dict:
     lines = PayrollLine.objects.filter(payroll_run=run).select_related(
         "session__assignment__employee", "session__assignment__job__client"
     )
+    lines = list(lines)
+    times = _session_times(line.session_id for line in lines)
     rows = [
         _Row(
             employee_id=line.session.assignment.employee_id,
@@ -421,6 +539,11 @@ def run_summary(run: PayrollRun) -> dict:
             gross_pay=line.gross_pay,
             adjustment_amount=line.adjustment_amount,
             final_amount=line.final_amount,
+            session_id=line.session_id,
+            clock_in=times[line.session_id][0],
+            clock_out=times[line.session_id][1],
+            corrected=times[line.session_id][2],
+            client_id=line.session.assignment.job.client_id,
         )
         for line in lines
     ]

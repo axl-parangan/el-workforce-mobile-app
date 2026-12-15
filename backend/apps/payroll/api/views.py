@@ -176,7 +176,7 @@ class ReopenView(APIView):
 
 
 class ExportView(APIView):
-    """``?kind=summary|detail`` (default summary): the run as a CSV download.
+    """``?kind=summary|detail|timelog`` (default summary): the run as a CSV download.
 
     UTF-8 with a byte-order mark, formula-injection protection. Drafts are named
     ``…_DRAFT.csv`` and start with a row saying the figures are not final.

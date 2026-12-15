@@ -203,6 +203,22 @@ prior-period.
   older unpaid history eligible again; moving it later would hide days not yet
   paid. Change it only deliberately, before the affected period is paid.
 
+### Job view (CP-7)
+
+Payroll stays employee-first, one run per period. A **job view** sits on top of
+the same lines, mirroring the company's TIME LOG spreadsheet (Client → Manager →
+Job# → Employee → Start/Finish/Travel) and feeding invoicing later.
+
+- A job's hours for a period are exactly the hours payroll attributes to that
+  job's lines: the same elapsed, lunch, travel and payable seconds per line,
+  with lunch on the session that finished the day (R7). There is no separate
+  billing allocation, so the two views always add up to the same totals.
+- A **job group** is the pair (job, client manager). The Client Manager is not
+  captured yet, so it is always null and groups are per job; everything is keyed
+  on the pair so capturing it later needs no redesign.
+- Summaries list each employee-day's sessions, and the `timelog` CSV has one row
+  per session in the spreadsheet's layout ([API](../api/payroll.md)).
+
 ## Deferred (requires schema additions when needed)
 
 - **Rate history** (effective-dated) and **compensation types** (daily,

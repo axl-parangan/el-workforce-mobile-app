@@ -349,6 +349,19 @@ of real data or the demo data; payroll actions are online only.
 - [ ] **Cancel draft:** the run shows "This run was cancelled and pays
   nothing."; its period shows the run as cancelled; a new draft can be
   created for it.
+- [ ] **By employee / By job:** the run and preview screens show a toggle.
+  **By job** lists Client headings (jobs without a client under "No client"),
+  each job with its hours and pay; a job opens to its employees, then days.
+  Totals match the By employee view.
+- [ ] **Day sessions:** tap a day (either view): each session shows start to
+  finish in Toronto time, the job, travel and lunch, a **Corrected** badge
+  for corrected sessions, and **Open session** goes to the attendance session
+  screen.
+- [ ] **TIME LOG export:** **Export TIME LOG (CSV)** shares
+  `payroll_<start>_<end>_timelog_<status>.csv`. Columns: Date, Day, Month,
+  Year, Client, Manager, Job#, Employee, Start, Finish, Travel, Work Hours,
+  Total Hours, Notes, Lunch Deducted, Corrected, Session ID. Compare a few rows
+  with the paper TIME LOG; Manager and Notes are empty.
 - [ ] **Export (file sharing):** this needs a **new development build**
   (`expo-file-system` and `expo-sharing` were added; rebuild with
   `npx expo run:android` or EAS before testing). **Export summary (CSV)** and

@@ -41,7 +41,7 @@ class ReopenSerializer(serializers.Serializer):
 
 
 class ExportSerializer(serializers.Serializer):
-    kind = serializers.ChoiceField(choices=("summary", "detail"), default="summary")
+    kind = serializers.ChoiceField(choices=("summary", "detail", "timelog"), default="summary")
 
 
 class AroundSerializer(serializers.Serializer):
