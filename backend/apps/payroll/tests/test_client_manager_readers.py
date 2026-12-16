@@ -344,3 +344,68 @@ def test_the_client_endpoint_is_where_contact_details_live(mixed):
     text = client.get(reverse("v1:clients:detail", args=[mixed["acme"].pk])).content.decode()
     assert "jane@acme.test" in text  # clients.manage only: the control for the sweep above
     assert json.loads(text)["id"] == mixed["acme"].pk
+
+
+# --- Query counts stay flat as employees grow (T2) ----------------------------------------------
+
+
+def test_the_job_view_and_the_time_log_cost_the_same_queries_for_2_and_12_employees(
+    world, kim, make_employee, make_assignment
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    manager = world["people"]["manager"]
+    acme = world["jobs"]["acme"]
+    jane = world["managers"]["jane"]
+
+    def add(n):
+        for i in range(n):
+            employee = make_employee(role="worker", name=f"Counted {uuid_hex()}")
+            make_assignment(employee=employee, job=acme)
+            chosen = (jane, kim, None)[i % 3]
+            punch(employee, acme, hhmm="08:00", client_manager_id=chosen.pk if chosen else None)
+            punch(employee, acme, "clock_out", "12:00")
+            if i % 4 == 0:  # some corrected ones
+                svc.direct_correction(
+                    actor=manager.user,
+                    session_id=session_of(employee).pk,
+                    kind="client_manager",
+                    requested_client_manager_id=kim.pk if chosen != kim else jane.pk,
+                    reason=REASON,
+                )
+
+    def counts():
+        run = runs.create_draft(PERIOD, manager.user)
+        results = {}
+        for label, call in {
+            "run_summary": lambda: run_summary(run),
+            "timelog": lambda: run_csv(run, "timelog"),
+            "detail": lambda: run_csv(run, "detail"),
+        }.items():
+            with CaptureQueriesContext(connection) as queries:
+                call()
+            results[label] = len(queries)
+        runs.cancel(run, manager.user)
+        for label, call in {
+            "preview": lambda: preview_period(PERIOD),
+            "preview_timelog": lambda: preview_csv(PERIOD, "timelog"),
+        }.items():
+            with CaptureQueriesContext(connection) as queries:
+                call()
+            results[label] = len(queries)
+        return results
+
+    add(2)
+    few = counts()
+    add(10)
+    many = counts()
+
+    assert many == few, (few, many)
+    assert len(run_summary(runs.create_draft(PERIOD, manager.user))["employees"]) == 12
+
+
+def uuid_hex() -> str:
+    import uuid
+
+    return uuid.uuid4().hex[:6]
