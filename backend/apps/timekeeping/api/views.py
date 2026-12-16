@@ -433,14 +433,16 @@ class StaffDirectCorrectionView(APIView):
             requested_client_manager_id=data["requested_client_manager_id"],
             apply_to_batch=data["apply_to_batch"],
         )
-        if isinstance(correction, list):  # apply_to_batch: one correction per session
+        if isinstance(correction, correction_services.BatchCorrection):
+            # apply_to_batch: one correction per changed session, and the ones left alone.
             results = [
                 s.correction_list_data(
                     correction_selectors.corrections_for_display().get(pk=item.pk)
                 )
-                for item in correction
+                for item in correction.corrections
             ]
             return Response(
-                {"count": len(results), "results": results}, status=status.HTTP_201_CREATED
+                {"count": len(results), "results": results, "skipped": correction.skipped},
+                status=status.HTTP_201_CREATED,
             )
         return _correction_response(correction.pk, status.HTTP_201_CREATED)

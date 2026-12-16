@@ -502,9 +502,10 @@ def batch_correct(world, who, manager, session, **extra):
 def test_a_crew_of_five_is_corrected_in_one_call_with_an_audit_row_each(world, crew, kim):
     sessions = [session_of(m) for m in crew]
 
-    corrections = batch_correct(world, "admin", kim, sessions[2])  # any session of the batch
+    result = batch_correct(world, "admin", kim, sessions[2])  # any session of the batch
+    corrections = result.corrections
 
-    assert len(corrections) == 5
+    assert (len(corrections), result.skipped) == (5, [])
     assert {c.session_id for c in corrections} == {s.pk for s in sessions}
     for correction in corrections:
         assert (correction.kind, correction.status) == ("client_manager", "approved")
@@ -535,7 +536,7 @@ def test_the_endpoint_returns_one_correction_per_session(world, crew, kim):
 
     assert response.status_code == 201
     body = response.json()
-    assert body["count"] == 5
+    assert (body["count"], body["skipped"]) == (5, [])
     assert {c["session_id"] for c in body["results"]} == {s.pk for s in sessions}
 
 
@@ -574,16 +575,18 @@ def test_all_or_nothing_when_one_session_is_the_actors_own(
     assert {effective(session_of(m))[0] for m in others} == {world["managers"]["jane"].pk}
 
 
-def test_each_blocked_session_is_listed_with_its_reason(world, crew, kim):
+def test_a_blocked_session_is_listed_and_a_session_already_correct_is_skipped_not_blocked(
+    world, crew, kim
+):
     sessions = [session_of(m) for m in crew]
-    ask_ = svc.request_correction(  # a pending Client Manager correction on member 1
+    pending = svc.request_correction(  # a pending Client Manager correction on member 1
         actor=crew[0].user,
         session_id=sessions[0].pk,
         kind="client_manager",
         requested_client_manager_id=kim.pk,
         reason=REASON,
     )
-    approved_already = svc.direct_correction(  # member 2 already has Kim
+    svc.direct_correction(  # member 2 is already on Kim
         actor=world["people"]["admin"].user,
         session_id=sessions[1].pk,
         kind="client_manager",
@@ -594,13 +597,80 @@ def test_each_blocked_session_is_listed_with_its_reason(world, crew, kim):
     error = code_of(lambda: batch_correct(world, "admin", kim, sessions[4]))
 
     assert error.code == "correction_batch_blocked"
-    assert {(b["session_id"], b["code"]) for b in error.details["blocked"]} == {
-        (sessions[0].pk, "correction_already_pending"),
-        (sessions[1].pk, "correction_no_change"),
-    }
+    assert [(b["session_id"], b["code"]) for b in error.details["blocked"]] == [
+        (sessions[0].pk, "correction_already_pending")
+    ]
+    assert [(k["session_id"], k["code"]) for k in error.details["skipped"]] == [
+        (sessions[1].pk, "already_on_requested_manager")
+    ]
     assert AttendanceCorrection.objects.count() == 2  # only the two set up above
-    assert ask_.status == "pending"
-    assert approved_already.status == "approved"
+    assert pending.status == "pending"
+
+
+def test_a_mixed_crew_changes_three_and_skips_the_two_already_correct(world, crew, kim):
+    sessions = [session_of(m) for m in crew]
+    for done in sessions[:2]:
+        svc.direct_correction(
+            actor=world["people"]["admin"].user,
+            session_id=done.pk,
+            kind="client_manager",
+            requested_client_manager_id=kim.pk,
+            reason=REASON,
+        )
+
+    result = batch_correct(world, "manager", kim, sessions[3])
+
+    assert {c.session_id for c in result.corrections} == {s.pk for s in sessions[2:]}
+    assert {(k["session_id"], k["code"]) for k in result.skipped} == {
+        (sessions[0].pk, "already_on_requested_manager"),
+        (sessions[1].pk, "already_on_requested_manager"),
+    }
+    assert {effective(s)[0] for s in sessions} == {kim.pk}
+    assert AttendanceCorrection.objects.filter(kind="client_manager").count() == 5  # 2 + 3
+
+
+def test_the_endpoint_lists_the_skipped_sessions(world, crew, kim):
+    sessions = [session_of(m) for m in crew]
+    svc.direct_correction(
+        actor=world["people"]["admin"].user,
+        session_id=sessions[0].pk,
+        kind="client_manager",
+        requested_client_manager_id=kim.pk,
+        reason=REASON,
+    )
+
+    response = api_for(world["people"]["manager"]).post(
+        reverse("v1:staff_attendance:direct-correction", args=[sessions[1].pk]),
+        {
+            "kind": "client_manager",
+            "requested_client_manager_id": kim.pk,
+            "apply_to_batch": True,
+            "reason": REASON,
+        },
+        format="json",
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["count"] == 4
+    assert body["skipped"] == [
+        {
+            "session_id": sessions[0].pk,
+            "employee": {"id": crew[0].pk, "name": "Crew Member 1"},
+            "code": "already_on_requested_manager",
+        }
+    ]
+
+
+def test_a_crew_that_is_all_already_correct_is_refused_as_no_change(world, crew):
+    sessions = [session_of(m) for m in crew]
+    jane = world["managers"]["jane"]  # everyone was clocked in for Jane
+
+    error = code_of(lambda: batch_correct(world, "admin", jane, sessions[0]))
+
+    assert (error.code, error.status_code) == ("correction_no_change", 400)
+    assert len(error.details["skipped"]) == 5
+    assert not AttendanceCorrection.objects.exists()
 
 
 def test_a_client_that_does_not_use_managers_or_an_inactive_manager_blocks_everything(

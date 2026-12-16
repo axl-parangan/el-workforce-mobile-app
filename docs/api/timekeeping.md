@@ -649,10 +649,15 @@ Changes which Client Manager a session's time is for ([ADR 012](../decisions/012
 - Payload: `requested_client_manager` and `original_client_manager` as `{id, name}` (null = none);
   `requested_time`, `requested_lunch` null; `original_time` is the clock-in.
 - **Crew-wide (Managers and Admins, direct only):** add `"apply_to_batch": true` to correct every
-  session the same clock-in batch created, all or nothing → **201** `{"count": 5, "results": [...]}`,
-  one approved correction per session. If any would be refused: **409** `correction_batch_blocked`,
-  `details {"session_count", "blocked": [{"session_id", "employee": {"id", "name"}, "code"}]}`, and
-  nothing is written. `apply_to_batch` with another kind is **400** `validation_error`.
+  session the same clock-in batch created → **201** `{"count": 3, "results": [...], "skipped": [...]}`,
+  one approved correction per **changed** session. A session already on the requested manager is
+  **skipped**, not blocked: `skipped` lists it as `{"session_id", "employee": {"id", "name"},
+  "code": "already_on_requested_manager"}`. If every session would be skipped the call is **400**
+  `correction_no_change` (`details.skipped`). Any other refusal is all or nothing: **409**
+  `correction_batch_blocked`, `details {"session_count", "blocked": [...], "skipped": [...]}` (each
+  blocked entry has a `code`: `cannot_correct_own_session`, `correction_already_pending`,
+  `correction_kind_invalid`, `correction_client_manager_invalid`), and nothing is written.
+  `apply_to_batch` with another kind is **400** `validation_error`.
 - An active job sign-off will refuse it (409 `job_signoff_active`, CP-8); until then there is none.
 
 ### Decisions

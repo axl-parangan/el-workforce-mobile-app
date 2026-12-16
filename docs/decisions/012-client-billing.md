@@ -1022,11 +1022,13 @@ Server first (migration, then the new field; old apps send none), then the app.
   `apply_to_batch: true` and then corrects **every session the same clock-in batch created**:
   one approved correction (its own audit row) per session, in one transaction, under the
   documented lock order (shared payroll lock, employee rows in id order, session rows in id
-  order). All or nothing: if any session would be refused (the actor's own, a pending Client
-  Manager correction, a client that does not use Client Managers, a manager not active for it,
-  or already that manager), nothing is written and `409 correction_batch_blocked` lists each
-  blocked session with its reason. Managers and Admins only; request, approve and reject stay per
-  session.
+  order). A session already on the requested manager is **skipped** (listed as
+  `already_on_requested_manager`); if every session would be skipped the call is refused with
+  `correction_no_change`. The other refusals are all or nothing: if any session would be refused
+  (the actor's own, a pending Client Manager correction, a client that does not use Client
+  Managers, a manager not active for it), nothing is written and `409 correction_batch_blocked`
+  lists each blocked session with its reason. Managers and Admins only; request, approve and
+  reject stay per session.
 
 ### As built (CP-10b)
 

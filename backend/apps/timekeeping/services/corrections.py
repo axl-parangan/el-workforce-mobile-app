@@ -29,6 +29,7 @@ is in an approved or paid run, and re-checks all of that when approving.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.db import IntegrityError, transaction
@@ -603,16 +604,30 @@ def _create_client_manager(
         ) from None
 
 
+@dataclass(frozen=True)
+class BatchCorrection:
+    """The result of a crew-wide Client Manager correction."""
+
+    corrections: list[AttendanceCorrection]
+    #: Sessions already on the requested Client Manager: left alone, not an error.
+    skipped: list[dict]
+
+
+SKIPPED_ALREADY = "already_on_requested_manager"
+
+
 def _direct_client_manager_for_batch(
     actor: User, session_id: int, manager_id: int, reason: str
-) -> list[AttendanceCorrection]:
-    """Correct every session the same clock-in batch created, in one transaction, all or nothing.
+) -> BatchCorrection:
+    """Correct every session the same clock-in batch created, in one transaction.
 
-    One approved correction (and audit row) per session. Lock order as everywhere: the shared
-    payroll lock, then the employee rows **in id order**, then the session rows in id order.
-    If any session would be refused (the actor's own, a pending Client Manager correction, a
-    client that does not use Client Managers, a manager not active for it, or no change), nothing
-    is written and ``details.blocked`` lists each session with its reason."""
+    One approved correction (and audit row) per changed session. Lock order as everywhere: the
+    shared payroll lock, then the employee rows **in id order**, then the session rows in id
+    order. A session already on the requested manager is **skipped** (listed, not an error); if
+    every session would be skipped the call is refused (``correction_no_change``). Any other
+    refusal (the actor's own session, a pending Client Manager correction, a client that does not
+    use Client Managers, a manager not active for it) is all or nothing: nothing is written and
+    ``details.blocked`` lists each blocked session with its reason."""
     batch_id = (
         TimePunch.objects.filter(session_id=session_id, punch_type=PunchType.CLOCK_IN)
         .values_list("batch_item__batch_id", flat=True)
@@ -645,7 +660,18 @@ def _direct_client_manager_for_batch(
             .select_related("assignment__employee", "assignment__job__client")
             .order_by("pk")
         )
-        blocked = []
+
+        def entry(session, code):
+            return {
+                "session_id": session.pk,
+                "employee": {
+                    "id": session.assignment.employee_id,
+                    "name": session.assignment.employee.name,
+                },
+                "code": code,
+            }
+
+        blocked, skipped, changing = [], [], []
         for session in sessions:
             try:
                 if _owner_user_id(session) == actor.pk:
@@ -655,30 +681,34 @@ def _direct_client_manager_for_batch(
                     )
                 refuse_if_signed_off(session)
                 _prepare_client_manager(session, manager_id, check_pending=True)
+                changing.append(session)
             except ApplicationError as error:
-                blocked.append(
-                    {
-                        "session_id": session.pk,
-                        "employee": {
-                            "id": session.assignment.employee_id,
-                            "name": session.assignment.employee.name,
-                        },
-                        "code": error.code,
-                    }
-                )
+                if error.code == "correction_no_change":
+                    skipped.append(entry(session, SKIPPED_ALREADY))
+                else:
+                    blocked.append(entry(session, error.code))
         if blocked:
             raise CorrectionConflictError(
                 "The correction was not applied: some sessions of this clock-in cannot be "
                 "corrected. Nothing was changed.",
                 code="correction_batch_blocked",
-                details={"blocked": blocked, "session_count": len(sessions)},
+                details={"blocked": blocked, "skipped": skipped, "session_count": len(sessions)},
             )
-        return [
-            _create_client_manager(
-                session, actor=actor, manager_id=manager_id, reason=reason, direct=True
+        if not changing:
+            raise CorrectionError(
+                "Every session of this clock-in is already on that Client Manager.",
+                code="correction_no_change",
+                details={"skipped": skipped, "session_count": len(sessions)},
             )
-            for session in sessions
-        ]
+        return BatchCorrection(
+            corrections=[
+                _create_client_manager(
+                    session, actor=actor, manager_id=manager_id, reason=reason, direct=True
+                )
+                for session in changing
+            ],
+            skipped=skipped,
+        )
 
 
 # --- Operations ------------------------------------------------------------------------
@@ -845,7 +875,7 @@ def direct_correction(
     requested_lunch: str | None = None,
     requested_client_manager_id: int | None = None,
     apply_to_batch: bool = False,
-) -> AttendanceCorrection | list[AttendanceCorrection]:
+) -> AttendanceCorrection | BatchCorrection:
     """Manager/Admin: correct someone else's session now, recorded as approved by them.
 
     ``kind=lunch`` corrects the lunch of the session's day (the session only identifies it).
