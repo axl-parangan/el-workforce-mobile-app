@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from django.db.models import (
     CharField,
+    Count,
     DateTimeField,
     Exists,
     F,
@@ -278,6 +279,26 @@ def with_workday(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
     )
 
 
+def _clock_in_batch_sessions():
+    punch = TimePunch.objects.filter(session=OuterRef("pk"), punch_type=PunchType.CLOCK_IN)
+    siblings = (
+        TimePunch.objects.filter(
+            punch_type=PunchType.CLOCK_IN,
+            batch_item__batch_id=OuterRef("batch_id"),
+        )
+        .order_by()
+        .values("batch_item__batch_id")
+        .annotate(total=Count("session_id", distinct=True))
+        .values("total")
+    )
+    return Subquery(
+        punch.annotate(batch_id=F("batch_item__batch_id"))
+        .annotate(total=Subquery(siblings))
+        .values("total")[:1],
+        output_field=IntegerField(),
+    )
+
+
 def sessions_for_display(queryset: QuerySet[WorkSession] | None = None) -> QuerySet[WorkSession]:
     """Sessions with everything the API serializers read, in a fixed number of queries."""
     queryset = WorkSession.objects.all() if queryset is None else queryset
@@ -296,6 +317,9 @@ def sessions_for_display(queryset: QuerySet[WorkSession] | None = None) -> Query
         )
         # The status of the payroll run holding the session, if any (no amounts).
         .annotate(payroll_run_status=F("payroll_line__payroll_run__status"))
+        # How many sessions the clock-in batch of this session created (1 = an individual
+        # clock-in, more = a group clock-in): the app offers a crew-wide correction for more.
+        .annotate(clock_in_batch_sessions=_clock_in_batch_sessions())
         .prefetch_related(
             Prefetch("punches", queryset=punches),
             Prefetch(

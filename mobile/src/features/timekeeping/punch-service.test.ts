@@ -215,3 +215,44 @@ describe('submitOnlineOnly (Manager/Admin group punches, M7)', () => {
     expect(server.sessions).toHaveLength(2);
   });
 });
+
+describe('the Client Manager choice survives the offline queue', () => {
+  async function uploadedEvents() {
+    const uploaded: PunchPayload[] = [];
+    await runSync({
+      getOwner: () => USER,
+      listPending: (userId, limit) => listPendingEvents(db, userId, limit),
+      markSyncing: (ids) => markEventsSyncing(db, ids),
+      markSynced: (id, outcome) => markEventSynced(db, id, outcome),
+      markRejected: (id, error, outcome) => markEventRejected(db, id, error, outcome),
+      markRetry: (id, error) => markEventForRetry(db, id, error),
+      upload: (events) => {
+        uploaded.push(...events);
+        return server.sync(USER, events);
+      },
+    });
+    return uploaded;
+  }
+
+  it('queues the chosen id, an explicit null and an old event without the field, and uploads each as queued', async () => {
+    server.setOnline(false);
+    const chosen = { ...punch('clock_in', '2026-03-10T08:00:00-04:00', 1), client_manager_id: 9 };
+    const unsure = {
+      ...punch('clock_in', '2026-03-10T09:00:00-04:00', 2),
+      client_manager_id: null,
+    };
+    const old = punch('clock_in', '2026-03-10T10:00:00-04:00', 3); // queued by an older app version
+    for (const payload of [chosen, unsure, old]) {
+      expect((await recordPunches(deps(), USER, [payload]))[0]).toMatchObject({ kind: 'queued' });
+    }
+
+    server.setOnline(true);
+    const uploaded = await uploadedEvents();
+
+    const byJob = new Map(uploaded.map((event) => [event.job_id, event]));
+    expect(byJob.get(1)!.client_manager_id).toBe(9);
+    expect(byJob.get(2)!.client_manager_id).toBeNull();
+    expect(byJob.get(3)!.client_manager_id).toBeUndefined();
+    expect('client_manager_id' in byJob.get(3)!).toBe(false);
+  });
+});

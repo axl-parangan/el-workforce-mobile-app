@@ -22,7 +22,11 @@ import {
 import { useAuth } from '@/features/auth/auth-provider';
 import { useRolePath } from '@/features/auth/capabilities';
 import { useAssignedJobs, useMyAssignments } from '@/features/jobs/hooks';
-import { JOB_STATUS_LABELS, type Assignment } from '@/features/jobs/schemas';
+import {
+  JOB_STATUS_LABELS,
+  type Assignment,
+  type ClientManagerOption,
+} from '@/features/jobs/schemas';
 import { useNetworkStatus } from '@/hooks/use-network-status';
 import { useNow } from '@/hooks/use-now';
 import {
@@ -39,6 +43,9 @@ import { capturePunchLocation } from '@/lib/location';
 
 import type { AttendanceView } from '../attendance-state';
 import { SyncStatus } from '../components/sync-status';
+import { clientManagersToAsk } from '@/features/jobs/client-managers';
+
+import { ClientManagerDialog } from '../components/client-manager-question';
 import { TravelDialog } from '../components/travel-question';
 import { clockInWarnings } from '../eligibility';
 import { newPunch, useAttendanceView, useMySessions, usePunch, useWeekSessions } from '../hooks';
@@ -97,6 +104,11 @@ function TimeClock() {
     prompt: string;
     resolve: (minutes: number | null) => void;
   } | null>(null);
+  const [managerAsk, setManagerAsk] = useState<{
+    managers: ClientManagerOption[];
+    prompt: string;
+    resolve: (answer: { id: number | null } | null) => void;
+  } | null>(null);
 
   const active = uniqueByJob(assignments.data?.data ?? []);
   const jobsById = new Map((assignedJobs.data?.data ?? []).map((job) => [job.id, job]));
@@ -141,12 +153,44 @@ function TimeClock() {
     );
   }
 
+  /**
+   * "Which Client Manager is this for?", asked before a clock-in is confirmed (never at
+   * clock-out) from the cached job, so it works offline. Resolves with the choice (``id`` null =
+   * "Not sure"), with ``{ id: undefined }`` when the job's client uses no Client Managers (no
+   * question, nothing sent), or with null when cancelled.
+   */
+  function askClientManager(jobId: number): Promise<{ id: number | null | undefined } | null> {
+    const managers = clientManagersToAsk(
+      active.find((a) => a.job.id === jobId)?.job ?? jobsById.get(jobId),
+    );
+    if (managers.length === 0) return Promise.resolve({ id: undefined });
+    return new Promise((resolve) =>
+      setManagerAsk({
+        managers,
+        prompt: `Which Client Manager is this for? (${label(jobId)})`,
+        resolve,
+      }),
+    );
+  }
+
+  function answerManager(id: number | null | 'cancel') {
+    managerAsk?.resolve(id === 'cancel' ? null : { id });
+    setManagerAsk(null);
+  }
+
   async function clockIn(jobId: number) {
-    if (!(await confirmClockIn(jobId))) return;
+    const manager = await askClientManager(jobId);
+    if (manager === null || !(await confirmClockIn(jobId))) return;
     await run(async () => {
       const { capturedAt, location } = await capture();
       const [outcome] = await punch([
-        newPunch({ action_type: 'clock_in', job_id: jobId, captured_at: capturedAt, location }),
+        newPunch({
+          action_type: 'clock_in',
+          job_id: jobId,
+          captured_at: capturedAt,
+          location,
+          ...(manager.id !== undefined ? { client_manager_id: manager.id } : {}),
+        }),
       ]);
       return noticeForPunch(outcome!, label);
     });
@@ -203,7 +247,10 @@ function TimeClock() {
     );
     if (!ok) return;
     const travel = await askTravel(fromJobId);
-    if (travel === null || !(await confirmClockIn(toJobId))) return;
+    if (travel === null) return;
+    // The clock-in half is for the new job: ask for its Client Manager (never at clock-out).
+    const manager = await askClientManager(toJobId);
+    if (manager === null || !(await confirmClockIn(toJobId))) return;
     await run(async () => {
       const { capturedAt, location } = await capture();
       // One instant for both: the server processes the clock-out first (Q13).
@@ -215,7 +262,13 @@ function TimeClock() {
           location,
           travel_minutes: travel,
         }),
-        newPunch({ action_type: 'clock_in', job_id: toJobId, captured_at: capturedAt, location }),
+        newPunch({
+          action_type: 'clock_in',
+          job_id: toJobId,
+          captured_at: capturedAt,
+          location,
+          ...(manager.id !== undefined ? { client_manager_id: manager.id } : {}),
+        }),
       ]);
       return noticeForSwitch([outcomes[0]!, outcomes[1]!], label);
     });
@@ -368,6 +421,13 @@ function TimeClock() {
       </ListCard>
 
       <RecentAndWeek openSince={open?.since ?? null} />
+      <ClientManagerDialog
+        visible={managerAsk !== null}
+        managers={managerAsk?.managers ?? []}
+        prompt={managerAsk?.prompt}
+        onAnswer={(id) => answerManager(id)}
+        onCancel={() => answerManager('cancel')}
+      />
       <TravelDialog
         visible={travelAsk !== null}
         prompt={travelAsk?.prompt}

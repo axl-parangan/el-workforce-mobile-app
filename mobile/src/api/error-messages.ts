@@ -42,7 +42,12 @@ const CODE_MESSAGES: Record<string, string> = {
   correction_overlaps_session:
     "That time would overlap another of this employee's sessions. Choose a time that does not.",
   correction_too_long: 'A session cannot be longer than 16 hours.',
-  correction_no_change: 'Nothing would change. Choose a different time, travel time or lunch.',
+  correction_no_change:
+    'Nothing would change. Choose a different time, travel time, lunch or Client Manager.',
+  correction_client_manager_invalid:
+    'That Client Manager is not active for this job’s client any more. Choose another.',
+  correction_batch_blocked:
+    'Nothing was changed: some sessions of this clock-in cannot be corrected.',
   correction_travel_not_allowed:
     'Travel time is only given for a clock-out time or when closing an open session.',
   session_overlaps_session:
@@ -55,6 +60,31 @@ const CODE_MESSAGES: Record<string, string> = {
     'Payroll in this app starts later than this period. It was paid before, outside the app.',
   payroll_period_not_ended: 'This pay period has not ended yet, so it cannot be approved.',
 };
+
+const BLOCKED_REASONS: Record<string, string> = {
+  cannot_correct_own_session: 'your own session',
+  correction_already_pending: 'a Client Manager change is already waiting',
+  correction_kind_invalid: 'its client does not use Client Managers',
+  correction_client_manager_invalid: 'that Client Manager is not active for its client',
+};
+
+/** "Nothing was changed. Blocked: Ana (your own session); Bo (…)." from the 409's details. */
+function describeBatchBlocked(details: unknown): string {
+  const blocked = (details as { blocked?: unknown } | null | undefined)?.blocked;
+  const entries = Array.isArray(blocked)
+    ? blocked.flatMap((item) => {
+        const entry = item as { employee?: { name?: string }; code?: string };
+        return entry.employee?.name
+          ? [
+              `${entry.employee.name} (${BLOCKED_REASONS[entry.code ?? ''] ?? 'it cannot be corrected'})`,
+            ]
+          : [];
+      })
+    : [];
+  return entries.length
+    ? `Nothing was changed. Blocked: ${entries.join('; ')}.`
+    : CODE_MESSAGES.correction_batch_blocked!;
+}
 
 export function messageForCode(code: string, fallback?: string): string {
   return CODE_MESSAGES[code] ?? fallback ?? 'Something went wrong.';
@@ -75,10 +105,14 @@ export function describeError(error: unknown): string {
         return `${field.replace(/_/g, ' ')}: ${text}`;
       }
     }
+    if (error.code === 'correction_batch_blocked') return describeBatchBlocked(error.details);
     if (error.code === 'correction_already_pending') {
       const blocked = (error.details as { blocked_by?: string } | null | undefined)?.blocked_by;
       if (blocked === 'time_correction') {
         return 'A time correction for this day is waiting for a decision. Change the lunch after it is decided.';
+      }
+      if (blocked === 'client_manager_correction') {
+        return 'A Client Manager change for this session is already waiting for a decision. Wait for it, or withdraw it first.';
       }
       if (blocked === 'lunch_correction') {
         return 'A lunch change for this day is already waiting for a decision. Wait for it, or withdraw it first.';

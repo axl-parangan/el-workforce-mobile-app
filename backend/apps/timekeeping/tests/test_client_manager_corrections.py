@@ -772,3 +772,18 @@ def test_a_crew_correction_and_a_punch_on_one_member_both_complete(world, crew, 
     assert AttendanceCorrection.objects.filter(kind="client_manager").count() == 5
     assert {effective(session_of(m))[0] for m in crew} == {kim.pk}
     assert session_of(crew[2]).session_status == "closed"
+
+
+def test_the_session_payload_says_how_many_sessions_its_clock_in_created(world, crew):
+    staff = api_for(world["people"]["manager"])
+    member = session_of(crew[3])
+    group = staff.get(reverse("v1:staff_attendance:detail", args=[member.pk])).json()
+    assert group["clock_in_batch_sessions"] == 5
+
+    single = work(world, who="worker")
+    alone = staff.get(reverse("v1:staff_attendance:detail", args=[single.pk])).json()
+    assert alone["clock_in_batch_sessions"] == 1
+    own = api_for(world["people"]["worker"]).get(
+        reverse("v1:timekeeping:session-detail", args=[single.pk])
+    )
+    assert own.json()["clock_in_batch_sessions"] == 1

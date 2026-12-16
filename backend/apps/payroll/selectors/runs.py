@@ -75,8 +75,10 @@ class PlannedLine:
     hourly_rate: Decimal
     gross_pay: Decimal
     client_id: int | None = None
-    #: The Client Manager is not captured yet, so job groups are (job, None). Everything
-    #: that groups lines by job keys on the pair, so capturing it later needs no redesign.
+    #: The job's client uses Client Managers (display: a null manager is "No Client Manager").
+    client_uses_managers: bool = False
+    #: The session's effective Client Manager. Job groups are (job, client manager); pay never
+    #: depends on it and ``comparable()`` leaves it out.
     client_manager_id: int | None = None
     #: The day's unpaid lunch that could not be deducted (0 normally); the same on every
     #: line of the day. Drives the ``lunch_not_fully_deducted`` warning only.
@@ -235,6 +237,7 @@ def calculate_period(
                     job_number=job.job_number,
                     client_name=job.client.name if job.client_id else "",
                     client_id=job.client_id,
+                    client_uses_managers=bool(job.client_id and job.client.uses_client_managers),
                     # Display only: pay never depends on it, and ``comparable()`` leaves it out,
                     # so changing it never makes a draft stale.
                     client_manager_id=by_id[hours.session_id].effective_client_manager_id,
@@ -281,6 +284,7 @@ class _Row:
     client_id: int | None = None
     client_manager_id: int | None = None
     client_manager_name: str = ""
+    client_uses_managers: bool = False
     #: The day's unpaid lunch was not fully deducted (see ``lunch_shortfall_days``).
     lunch_short: bool = False
 
@@ -398,6 +402,9 @@ def _job_groups(rows: list[_Row]) -> list[dict]:
                 "job_number": first.job_number,
                 "client_id": first.client_id,
                 "client_name": first.client_name,
+                # Whether the client uses Client Managers: a null manager then reads
+                # "No Client Manager" and can be fixed by a correction before invoicing.
+                "client_uses_client_managers": first.client_uses_managers,
                 "client_manager": (
                     None
                     if manager_id is None
@@ -578,6 +585,7 @@ def preview_period(period: PayPeriod) -> dict:
             client_id=line.client_id,
             client_manager_id=line.client_manager_id,
             client_manager_name=names.get(line.client_manager_id, ""),
+            client_uses_managers=line.client_uses_managers,
             lunch_short=line.lunch_shortfall_seconds > 0,
         )
         for line in plan.lines
@@ -637,6 +645,10 @@ def run_summary(run: PayrollRun) -> dict:
             client_id=line.session.assignment.job.client_id,
             client_manager_id=times[line.session_id][3],
             client_manager_name=names.get(times[line.session_id][3], ""),
+            client_uses_managers=bool(
+                line.session.assignment.job.client_id
+                and line.session.assignment.job.client.uses_client_managers
+            ),
             lunch_short=(line.session.assignment.employee_id, line.work_date) in short_days,
         )
         for line in lines

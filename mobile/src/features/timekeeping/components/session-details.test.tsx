@@ -1,9 +1,13 @@
-import { render, screen } from '@testing-library/react-native';
+import { screen } from '@testing-library/react-native';
+
+import { renderWithQuery as render } from '@/test-utils/render';
 
 import type { Session } from '../schemas';
 import { sessionSchema } from '../schemas';
 import { SessionDetails } from './session-details';
 import { sessionTimes } from './session-row';
+
+jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: null }) }));
 
 const base = {
   id: 9,
@@ -242,4 +246,79 @@ it('says so when the day has no lunch (C4)', async () => {
   expect(screen.getByTestId('lunch-current')).toHaveTextContent(
     'No lunch recorded (the day was not finished)',
   );
+});
+
+// --- Client Manager: its own badge, separate from the time and lunch badges ---------------------
+
+const MANAGER_CHANGE = {
+  client_manager: { id: 10, name: 'Will Moodie' },
+  client_manager_corrected: true,
+  corrections: [
+    {
+      id: 1,
+      session_id: 1,
+      kind: 'client_manager',
+      status: 'approved',
+      original_time: null,
+      requested_time: null,
+      original_client_manager: { id: 8, name: 'Brad George' },
+      requested_client_manager: { id: 10, name: 'Will Moodie' },
+      reason: 'x'.repeat(12),
+      travel_minutes: null,
+      requested_by: { id: 1, name: 'Ana' },
+      decided_by: null,
+      decided_at: null,
+      decision_note: '',
+      created_at: '2026-11-25T09:00:00-05:00',
+      requested_after_seconds: 0,
+    },
+  ],
+};
+
+it('shows a separate "Client Manager corrected" badge, and says what it was', async () => {
+  const session = flagged(MANAGER_CHANGE);
+  await render(<SessionDetails session={session} />);
+
+  expect(screen.getByTestId('session-client-manager')).toHaveTextContent(
+    'Client Manager: Will Moodie',
+  );
+  expect(screen.getByTestId('client-manager-corrected')).toHaveTextContent(
+    'Client Manager corrected',
+  );
+  expect(screen.getByTestId('client-manager-corrected-line')).toHaveTextContent(
+    'Client Manager corrected to Will Moodie (was Brad George)',
+  );
+  expect(screen.queryByTestId('session-corrected')).toBeNull();
+  expect(screen.queryByTestId('lunch-corrected')).toBeNull();
+});
+
+it('shows all three badges for a session with time, lunch and Client Manager corrections', async () => {
+  const session = flagged({
+    ...MANAGER_CHANGE,
+    corrected: true,
+    times_corrected: true,
+    lunch_corrected: true,
+    workday: DAY,
+    ...TIME_CHANGE,
+  });
+  await render(<SessionDetails session={session} />);
+  expect(screen.getByTestId('session-corrected')).toBeTruthy();
+  expect(screen.getByTestId('lunch-corrected')).toBeTruthy();
+  expect(screen.getByTestId('client-manager-corrected')).toBeTruthy();
+});
+
+it('shows no Client Manager badge for an uncorrected one, and a pending note for a request', async () => {
+  await render(
+    <SessionDetails
+      session={flagged({
+        client_manager: { id: 8, name: 'Brad George' },
+        client_manager_correction_pending: true,
+      })}
+    />,
+  );
+  expect(screen.getByTestId('session-client-manager')).toHaveTextContent(
+    'Client Manager: Brad George',
+  );
+  expect(screen.queryByTestId('client-manager-corrected')).toBeNull();
+  expect(screen.getByTestId('client-manager-pending')).toBeTruthy();
 });

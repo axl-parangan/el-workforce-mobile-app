@@ -516,6 +516,8 @@ hours, payroll lines and the CSV export.
   waiting for a decision (pay kinds only), `lunch_correction_pending` when a lunch
   correction of this session's **day** is, and `client_manager_correction_pending` for a
   Client Manager one.
+- `clock_in_batch_sessions` is how many sessions this session's clock-in created: 1 for an individual
+  clock-in, more for a group clock-in (the app offers a crew-wide Client Manager correction then).
 - `client_manager` is the Client Manager the time is for, `{id, name}` or `null`: the latest
   approved `client_manager` correction, else the choice on the clock-in batch.
 - `corrections` lists the session's corrections, newest first.

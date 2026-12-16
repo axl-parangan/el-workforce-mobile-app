@@ -4,6 +4,8 @@ import { describeError } from '@/api/error-messages';
 import { CacheStatus } from '@/components/cache-status';
 import { Body, Button, QueryState, Screen } from '@/components/ui';
 import { useRolePath } from '@/features/auth/capabilities';
+import { clientManagersToAsk } from '@/features/jobs/client-managers';
+import { useJob } from '@/features/jobs/hooks';
 import { useNetworkStatus } from '@/hooks/use-network-status';
 
 import { SessionDetails } from '../components/session-details';
@@ -16,6 +18,9 @@ export function SessionDetailScreen() {
   const { isOnline } = useNetworkStatus();
   const query = useMySession(Number(id));
   const session = query.data?.data;
+  // The job's active Client Managers, from the cached job: the correction picks one of them.
+  const job = useJob(session?.job.id ?? Number.NaN);
+  const managers = clientManagersToAsk(job.data?.data);
   const offline = isOnline === false;
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
@@ -49,6 +54,17 @@ export function SessionDetailScreen() {
               onPress={() => router.push(to(`/history/lunch?sessionId=${session.id}`))}
             />
           )}
+          {session.session_status === 'closed' && managers.length > 0 ? (
+            session.client_manager_correction_pending ? null : (
+              <Button
+                label="Change Client Manager"
+                variant="secondary"
+                testID="change-client-manager"
+                disabled={offline}
+                onPress={() => router.push(to(`/history/client-manager?sessionId=${session.id}`))}
+              />
+            )
+          ) : null}
           {offline ? (
             <Body muted testID="corrections-offline">
               Corrections need an internet connection.

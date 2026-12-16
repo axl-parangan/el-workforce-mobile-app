@@ -97,6 +97,18 @@ function LunchCard({ session }: { session: Session }) {
   );
 }
 
+/** "Client Manager corrected to Will Moodie (was Brad George)", from the latest approved one. */
+function correctedManagerLine(session: Session): string {
+  const approved = (session.corrections ?? []).find(
+    (c) => c.kind === 'client_manager' && c.status === 'approved',
+  );
+  const now = session.client_manager?.name ?? approved?.requested_client_manager?.name ?? '?';
+  const was = approved?.original_client_manager?.name;
+  return was
+    ? `Client Manager corrected to ${now} (was ${was})`
+    : `Client Manager set to ${now} by a correction (none was chosen)`;
+}
+
 export function SessionDetails({
   session,
   allowWithdraw = false,
@@ -123,6 +135,26 @@ export function SessionDetails({
         ))}
         {session.lunch_corrected ? (
           <StatusBadge label="Lunch corrected" tone="info" testID="lunch-corrected" />
+        ) : null}
+        {session.client_manager ? (
+          <Body testID="session-client-manager">Client Manager: {session.client_manager.name}</Body>
+        ) : null}
+        {session.client_manager_corrected ? (
+          <>
+            <StatusBadge
+              label="Client Manager corrected"
+              tone="info"
+              testID="client-manager-corrected"
+            />
+            <Body muted testID="client-manager-corrected-line">
+              {correctedManagerLine(session)}
+            </Body>
+          </>
+        ) : null}
+        {session.client_manager_correction_pending ? (
+          <Body muted testID="client-manager-pending">
+            A Client Manager change for this session is waiting for a decision.
+          </Body>
         ) : null}
         <Body>
           {session.session_status === 'open' ? 'Open' : 'Closed'} ·{' '}

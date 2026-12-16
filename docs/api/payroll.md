@@ -266,7 +266,8 @@ entry per job group, a **(job, client manager)** pair built from the same lines
 as `employees`, so every total agrees whichever way it is added up. `client_manager` is
 the sessions' **effective Client Manager** (`{id, name}`: the latest approved Client Manager
 correction, else the choice made at clock-in), or `null` for sessions with none (the "No Client
-Manager" group). Groups are ordered by client name, job number, then manager (named ones first,
+Manager" group; `client_uses_client_managers` says whether the client uses them, so the app can
+flag a null as fixable by a correction before invoicing). Groups are ordered by client name, job number, then manager (named ones first,
 then none). It is display only: **pay never depends on it**, so a Client Manager change never
 makes a draft stale; a paid run's job view follows the current effective manager. No pay rate
 appears here.
@@ -274,7 +275,7 @@ appears here.
 ```json
 "jobs": [
  {"job_id": 721, "job_number": "J-100", "client_id": 31, "client_name": "Acme Construction",
-  "client_manager": {"id": 9, "name": "Jane Smith"},
+  "client_manager": {"id": 9, "name": "Jane Smith"}, "client_uses_client_managers": true,
   "elapsed_seconds": 14400, "lunch_deduction_seconds": 0, "travel_seconds": 900,
   "payable_seconds": 15300, "hours_paid": "4.2500", "gross_pay": "106.25",
   "adjustment_amount": "0.00", "final_amount": "106.25",

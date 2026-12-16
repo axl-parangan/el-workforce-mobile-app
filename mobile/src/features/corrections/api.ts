@@ -2,6 +2,7 @@ import { apiRequest } from '@/api/client';
 import { paginatedSchema, withQuery } from '@/api/pagination';
 
 import {
+  batchCorrectionResultSchema,
   correctionSchema,
   staffCorrectionDetailSchema,
   staffCorrectionListItemSchema,
@@ -28,6 +29,15 @@ export function requestDayLunch(
     method: 'POST',
     body: input,
     schema: correctionSchema,
+  });
+}
+
+/** Crew-wide: the same Client Manager for every session of the session's clock-in. */
+export function directCorrectionForBatch(sessionId: number, input: CorrectionInput) {
+  return apiRequest(`/staff/attendance/${sessionId}/corrections/`, {
+    method: 'POST',
+    body: { ...input, apply_to_batch: true },
+    schema: batchCorrectionResultSchema,
   });
 }
 

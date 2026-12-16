@@ -67,8 +67,15 @@ jest.mock('@/features/timekeeping/api', () => ({
 }));
 jest.mock('@/features/timekeeping/components/sync-status', () => ({ SyncStatus: () => null }));
 
+let mockClient: object | null = null;
+let mockManagers: { id: number; name: string }[] = [];
+
 function mockJobFor() {
-  return makeJob({ id: 1 }, { manages_job: mockManages });
+  return {
+    ...makeJob({ id: 1 }, { manages_job: mockManages }),
+    client: mockClient as never,
+    client_managers: mockManagers,
+  };
 }
 
 function batchFor(payload: PunchPayload) {
@@ -87,6 +94,8 @@ function batchFor(payload: PunchPayload) {
 }
 
 beforeEach(() => {
+  mockClient = null;
+  mockManagers = [];
   mockPunch.mockReset();
   mockSubmit.mockReset();
   mockManages = true;
@@ -262,5 +271,102 @@ describe('finishing crew workdays', () => {
       finish_workday: { employees: [{ employee_id: 30, lunch: 'unpaid' }] },
     });
     expect(mockPunch).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Client Manager question for a group clock-in', () => {
+  const ACME = { id: 3, name: 'Acme Construction', uses_client_managers: true };
+  const acceptAll = async ([payload]: PunchPayload[]) => [
+    { kind: 'accepted', payload, result: batchFor(payload!) },
+  ];
+
+  beforeEach(() => {
+    mockClient = ACME;
+    mockManagers = [
+      { id: 9, name: 'Jane Smith' },
+      { id: 10, name: 'Will Moodie' },
+    ];
+    mockUser = makeUser('leadhand');
+    mockPunch.mockImplementation(acceptAll);
+  });
+
+  it('asks once for the whole group, before the clock-in is sent', async () => {
+    await render(<CrewScreen />);
+    await fireEvent.press(screen.getByTestId('crew-30'));
+    await fireEvent.press(screen.getByTestId('crew-40'));
+    await fireEvent.press(screen.getByTestId('crew-clock-in'));
+
+    expect(await screen.findByTestId('client-manager-question')).toBeTruthy();
+    expect(screen.getByText(/One answer for the 2 people selected/)).toBeTruthy();
+    expect(mockPunch).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId('client-manager-10'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect(payload).toMatchObject({
+      action_type: 'clock_in',
+      employee_ids: [30, 40],
+      client_manager_id: 10,
+    });
+  });
+
+  it('sends "Not sure" as an explicit null for the group', async () => {
+    await render(<CrewScreen />);
+    await fireEvent.press(screen.getByTestId('crew-30'));
+    await fireEvent.press(screen.getByTestId('crew-clock-in'));
+    await fireEvent.press(await screen.findByTestId('client-manager-not-sure'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect(payload!.client_manager_id).toBeNull();
+  });
+
+  it('records nothing when the question is cancelled', async () => {
+    await render(<CrewScreen />);
+    await fireEvent.press(screen.getByTestId('crew-30'));
+    await fireEvent.press(screen.getByTestId('crew-clock-in'));
+    await fireEvent.press(await screen.findByTestId('client-manager-cancel'));
+    expect(mockPunch).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for a client that does not use Client Managers', async () => {
+    mockClient = { ...ACME, uses_client_managers: false };
+    await render(<CrewScreen />);
+    await fireEvent.press(screen.getByTestId('crew-30'));
+    await fireEvent.press(screen.getByTestId('crew-clock-in'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('client-manager-question')).toBeNull();
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect('client_manager_id' in payload!).toBe(false);
+  });
+
+  it('never asks at clock-out', async () => {
+    await render(<CrewScreen />);
+    await fireEvent.press(screen.getByTestId('crew-30'));
+    await fireEvent.press(screen.getByTestId('crew-clock-out'));
+    await fireEvent.press(screen.getByTestId('travel-30'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('client-manager-question')).toBeNull();
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect('client_manager_id' in payload!).toBe(false);
+  });
+
+  it('asks a Manager too, and keeps the choice when the online-only punch is retried', async () => {
+    mockUser = makeUser('manager');
+    mockSubmit.mockRejectedValueOnce(new NetworkError());
+    mockSubmit.mockImplementationOnce(async (payload: PunchPayload) => batchFor(payload));
+    await render(<CrewScreen />);
+    await fireEvent.press(screen.getByTestId('crew-30'));
+    await fireEvent.press(screen.getByTestId('crew-clock-in'));
+    await fireEvent.press(await screen.findByTestId('client-manager-9'));
+
+    await fireEvent.press(await screen.findByTestId('crew-retry'));
+    await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(2));
+    const [first, second] = mockSubmit.mock.calls.map(([p]) => p as PunchPayload);
+    expect(second).toEqual(first);
+    expect(first!.client_manager_id).toBe(9);
   });
 });

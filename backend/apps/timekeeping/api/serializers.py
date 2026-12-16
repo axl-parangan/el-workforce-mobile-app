@@ -371,6 +371,7 @@ class WorkSessionSerializer(serializers.ModelSerializer):
     lunch_corrected = serializers.SerializerMethodField()
     lunch_correction_pending = serializers.SerializerMethodField()
     client_manager = serializers.SerializerMethodField()
+    clock_in_batch_sessions = serializers.SerializerMethodField()
     client_manager_corrected = serializers.SerializerMethodField()
     client_manager_correction_pending = serializers.SerializerMethodField()
     has_pending_correction = serializers.SerializerMethodField()
@@ -395,6 +396,7 @@ class WorkSessionSerializer(serializers.ModelSerializer):
             "lunch_corrected",
             "lunch_correction_pending",
             "client_manager",
+            "clock_in_batch_sessions",
             "client_manager_corrected",
             "client_manager_correction_pending",
             "has_pending_correction",
@@ -439,6 +441,11 @@ class WorkSessionSerializer(serializers.ModelSerializer):
         if manager_id is None:
             return None
         return {"id": manager_id, "name": getattr(session, "effective_client_manager_name", "")}
+
+    def get_clock_in_batch_sessions(self, session) -> int | None:
+        """How many sessions this session's clock-in created (1 = individual, more = a group
+        clock-in). Null where the selector did not annotate it."""
+        return getattr(session, "clock_in_batch_sessions", None)
 
     def get_client_manager_corrected(self, session) -> bool:
         """An approved Client Manager correction is attached to this session."""

@@ -86,6 +86,16 @@ export function StaffSessionScreen() {
               onPress={() => router.push(to(`/attendance/lunch?sessionId=${session.id}`))}
             />
           ) : null}
+          {canCorrect ? (
+            // Pay-neutral: allowed on paid sessions too.
+            <Button
+              label="Change Client Manager"
+              variant="secondary"
+              testID="direct-client-manager"
+              disabled={isOnline === false}
+              onPress={() => router.push(to(`/attendance/client-manager?sessionId=${session.id}`))}
+            />
+          ) : null}
           {canCorrect && isPayrollLocked(session) ? (
             <Body muted testID="correction-locked">
               This session is in a {session.payroll_status} payroll run, so its times cannot be

@@ -466,3 +466,69 @@ this job only" day. Use `demo.worker` and `demo.manager`.
 - [ ] **Offline:** with airplane mode on, **Change lunch**, the form's send button,
   Approve, Reject and the direct change are all disabled with "Corrections need an
   internet connection."; nothing is queued.
+
+## 13. Client Manager (clock-in, corrections, invoicing)
+
+Needs a client with **Uses Client Managers** on and at least two active Client Managers
+(say Brad George and Will Moodie), a job under it with the demo worker and demo lead
+assigned, and a second job whose client does **not** use Client Managers. The dev
+database needs `migrate` first (`timekeeping 0008` and `0009`). Open the job list once
+online so the phone caches the names.
+
+- [ ] **Online, individual:** the worker taps **Clock in** on the Client Manager job.
+  "Which Client Manager is this for?" lists both names and **Not sure**, with nothing
+  selected, and the clock-in is not sent until one is chosen. **Cancel** records
+  nothing. Choosing Will Moodie clocks in; the session shows "Client Manager: Will
+  Moodie".
+- [ ] **A single Client Manager:** deactivate Brad George (Clients → the client). Clock in
+  again: the question still appears with only Will Moodie and **Not sure**, neither
+  preselected.
+- [ ] **Not sure:** clock in with **Not sure**. The session shows no Client Manager;
+  History → the session reads "Change Client Manager" with "Currently: Not chosen".
+- [ ] **No question:** clocking in on the job whose client does not use Client Managers
+  asks nothing. Neither does **Finish workday**, **Clock out of this job only** or
+  clocking out in a group.
+- [ ] **Airplane mode:** turn airplane mode on and clock in on the Client Manager job.
+  The question still lists the names (from the phone's cache). Answer it; the notice
+  says "Saved on this phone". Turn airplane mode off: the punch syncs, and the session
+  shows the chosen Client Manager. Repeat with **Not sure**.
+- [ ] **A name that changed while offline:** while offline, clock in choosing Will Moodie;
+  deactivate Will on another device; go online. The clock-in still syncs (nothing is
+  rejected) and the session shows no Client Manager.
+- [ ] **Switch here:** with the worker clocked in on one job, **Switch here** to the
+  Client Manager job. After the travel question, the Client Manager question appears
+  for the new job only. Switching to a job that does not use Client Managers asks
+  nothing.
+- [ ] **Group clock-in:** the lead (or Manager) selects three crew members and taps
+  **Clock in**: one question for the whole group, "One answer for the 3 people
+  selected". All three sessions show the same Client Manager.
+- [ ] **Employee correction:** History → a closed session on the job → **Change Client
+  Manager**: "Currently: …", the active names (no Not sure), and a reason. It needs a
+  choice, refuses the current one, and checks the reason length. After sending, the
+  session's Corrections card shows "Client Manager: Brad George → Will Moodie" as
+  waiting; **Withdraw** cancels it (after a confirmation). The button is disabled
+  offline.
+- [ ] **Manager decision:** Attendance → **Corrections (N waiting)** includes the Client
+  Manager request ("Client Manager: Brad George → Will Moodie"); the count goes down on
+  Approve/Reject. **Needs review** does not include it. After approval the session shows
+  a **Client Manager corrected** badge, separate from "Corrected" and "Lunch corrected".
+- [ ] **Direct correction (Manager/Admin):** staff session screen → **Change Client
+  Manager**. A confirmation says it applies at once. It is absent on your own sessions
+  and for Crew Leaders, and works on a session in an approved or paid payroll run (pay
+  is not affected).
+- [ ] **Crew-wide correction:** on a session from the group clock-in, the same screen
+  offers **Apply to everyone in this clock-in (3)**. Choose it: the note and the
+  confirmation say it covers all 3 sessions and that sessions already correct are
+  skipped. After applying, the result shows "Changed N sessions" and any skipped names.
+  Repeat with one member already on that Client Manager (skipped, listed), then with one
+  member having a pending Client Manager request (nothing changes; the message lists
+  that person as blocked). A session from an individual clock-in shows no such option.
+- [ ] **Invoicing preparation:** Payroll → a run or preview → **By job**: Client → Client
+  Manager → Job headings, with the hours and totals of each. Sessions with no choice sit
+  under **No Client Manager**, with the hint to fix them by a correction before
+  invoicing. Correct them (above), regenerate the draft, and the group disappears. A
+  client that does not use Client Managers lists its jobs directly.
+- [ ] **TIME LOG:** export the TIME LOG (CSV): a Client Manager column, sorted by Client,
+  Client Manager, Job number, Employee, Date, Start; rows with no Client Manager come
+  after the named ones for each client, and corrected sessions show the corrected name.
+  Pay amounts are the same as before the corrections.

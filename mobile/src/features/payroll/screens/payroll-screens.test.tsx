@@ -588,6 +588,71 @@ describe('the job view and the day drill-down', () => {
     expect(screen.getByTestId('payroll-no-jobs')).toBeTruthy();
   });
 
+  describe('grouped Client → Client Manager → Job', () => {
+    const group = (
+      job_id: number,
+      job_number: string,
+      manager: { id: number; name: string } | null,
+    ) => ({
+      job_id,
+      job_number,
+      client_id: 3,
+      client_name: 'Acme Construction',
+      client_uses_client_managers: true,
+      client_manager: manager,
+      ...TOTALS,
+      employees: [],
+    });
+
+    it('shows a heading per Client Manager, with "No Client Manager" last and a hint', async () => {
+      mockRun = makeRun({
+        jobs: [
+          group(9, 'J-100', null),
+          group(9, 'J-100', { id: 10, name: 'Will Moodie' }),
+          group(11, 'J-300', { id: 8, name: 'Brad George' }),
+          group(11, 'J-300', null),
+        ],
+      });
+      await render(<PayrollRunScreen />);
+      await fireEvent.press(await screen.findByText('By job'));
+
+      const client = screen.getByTestId('client-Acme Construction');
+      expect(client).toHaveTextContent(/Acme Construction.*Will Moodie.*J-100/s);
+      expect(screen.getByTestId('manager-Acme Construction-10')).toHaveTextContent(
+        /Will Moodie.*J-100/s,
+      );
+      expect(screen.getByTestId('manager-Acme Construction-8')).toHaveTextContent(
+        /Brad George.*J-300/s,
+      );
+      const none = screen.getByTestId('manager-Acme Construction-none');
+      expect(none).toHaveTextContent(/No Client Manager.*J-100.*J-300/s);
+      expect(screen.getByTestId('no-client-manager-hint')).toHaveTextContent(
+        /Fix it with a correction on the session before invoicing/,
+      );
+      expect(screen.getAllByTestId('no-client-manager-hint')).toHaveLength(1);
+    });
+
+    it('shows "No Client Manager" for a client that uses them even when nobody was chosen', async () => {
+      mockRun = makeRun({ jobs: [group(9, 'J-100', null)] });
+      await render(<PayrollRunScreen />);
+      await fireEvent.press(await screen.findByText('By job'));
+      expect(screen.getByTestId('manager-Acme Construction-none')).toHaveTextContent(
+        /No Client Manager/,
+      );
+    });
+
+    it('lists jobs directly, with no manager heading, for a client that does not use them', async () => {
+      mockRun = makeRun({
+        jobs: [{ ...group(9, 'J-100', null), client_uses_client_managers: false }],
+      });
+      await render(<PayrollRunScreen />);
+      await fireEvent.press(await screen.findByText('By job'));
+      expect(screen.getByTestId('job-9')).toBeTruthy();
+      expect(screen.queryByText('No Client Manager')).toBeNull();
+      expect(screen.queryByTestId('no-client-manager-hint')).toBeNull();
+    });
+  });
+
   it('parses a server without jobs or sessions', () => {
     const parsed = previewSchema.parse({
       period_start: '2026-12-06',

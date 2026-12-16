@@ -65,6 +65,8 @@ export const jobGroupSchema = z.object({
   client_id: int.nullable().optional().default(null),
   client_name: z.string(),
   client_manager: person.optional().default(null),
+  /** Whether the client uses Client Managers: a null manager then reads "No Client Manager". */
+  client_uses_client_managers: z.boolean().optional().catch(false),
   ...totals,
   employees: z.array(
     z.object({

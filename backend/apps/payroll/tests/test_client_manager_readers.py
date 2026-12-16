@@ -107,6 +107,7 @@ def test_the_preview_job_view_groups_by_job_and_client_manager(mixed):
     summary = preview_period(PERIOD)
 
     assert groups(summary) == EXPECTED_GROUPS  # named first, then "No Client Manager"
+    assert [g["client_uses_client_managers"] for g in summary["jobs"]] == [True, True, True, True]
     acme_jane = summary["jobs"][0]
     assert acme_jane["client_manager"] == {"id": mixed["managers"]["jane"].pk, "name": "Jane Smith"}
     assert [e["employee_name"] for e in acme_jane["employees"]] == ["Lee Lead", "Wendy Worker"]

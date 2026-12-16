@@ -95,7 +95,16 @@ function Detail({ correction }: { correction: StaffCorrectionDetail }) {
 
       <Card testID="correction-times">
         <Heading>{KIND_LABELS[correction.kind]}</Heading>
-        {correction.kind === 'lunch' ? (
+        {correction.kind === 'client_manager' ? (
+          <>
+            <Body testID="correction-original-manager">
+              Current Client Manager: {correction.original_client_manager?.name ?? 'not chosen'}
+            </Body>
+            <Body testID="correction-requested-manager">
+              Requested Client Manager: {correction.requested_client_manager?.name ?? '?'}
+            </Body>
+          </>
+        ) : correction.kind === 'lunch' ? (
           <>
             <Body testID="correction-original-lunch">
               Current lunch:{' '}
@@ -126,7 +135,9 @@ function Detail({ correction }: { correction: StaffCorrectionDetail }) {
           <Body muted testID="correction-after">
             {correction.kind === 'lunch'
               ? `Requested ${after.toLowerCase()} the end of the day`
-              : `Requested ${after.toLowerCase()} the time being corrected`}
+              : correction.kind === 'client_manager'
+                ? `Requested ${after.toLowerCase()} the clock-in`
+                : `Requested ${after.toLowerCase()} the time being corrected`}
           </Body>
         ) : null}
         <Body>Reason: {correction.reason}</Body>

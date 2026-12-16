@@ -246,18 +246,59 @@ function JobView({ jobs }: { jobs: JobGroup[] }) {
   const clients = [...new Set(jobs.map((job) => job.client_name))];
   return (
     <>
-      {clients.map((client) => (
-        <View key={client || 'no-client'} testID={`client-${client || 'none'}`}>
-          <SectionHeader>{client || 'No client'}</SectionHeader>
-          <ListCard>
-            {jobs
-              .filter((job) => job.client_name === client)
-              .map((job) => (
-                <JobRow key={`${job.job_id}-${job.client_manager?.id ?? 'none'}`} job={job} />
-              ))}
-          </ListCard>
-        </View>
-      ))}
+      {clients.map((client) => {
+        const ofClient = jobs.filter((job) => job.client_name === client);
+        // Client → Client Manager → Job. Clients that do not use Client Managers show their jobs
+        // directly; for the others a missing manager is its own "No Client Manager" group.
+        const grouped = ofClient.some(
+          (job) => job.client_manager !== null || job.client_uses_client_managers,
+        );
+        const managerIds = [
+          ...new Set(
+            [...ofClient]
+              .sort((a, b) => Number(a.client_manager === null) - Number(b.client_manager === null))
+              .map((job) => job.client_manager?.id ?? null),
+          ),
+        ];
+        return (
+          <View key={client || 'no-client'} testID={`client-${client || 'none'}`}>
+            <SectionHeader>{client || 'No client'}</SectionHeader>
+            {grouped ? (
+              managerIds.map((managerId) => {
+                const rows = ofClient.filter(
+                  (job) => (job.client_manager?.id ?? null) === managerId,
+                );
+                const name = rows[0]?.client_manager?.name;
+                return (
+                  <View
+                    key={managerId ?? 'none'}
+                    testID={`manager-${client || 'none'}-${managerId ?? 'none'}`}
+                  >
+                    <Heading>{name ?? 'No Client Manager'}</Heading>
+                    {managerId === null ? (
+                      <Body muted testID="no-client-manager-hint">
+                        No Client Manager was chosen for this time. Fix it with a correction on the
+                        session before invoicing.
+                      </Body>
+                    ) : null}
+                    <ListCard>
+                      {rows.map((job) => (
+                        <JobRow key={`${job.job_id}-${managerId ?? 'none'}`} job={job} />
+                      ))}
+                    </ListCard>
+                  </View>
+                );
+              })
+            ) : (
+              <ListCard>
+                {ofClient.map((job) => (
+                  <JobRow key={`${job.job_id}-none`} job={job} />
+                ))}
+              </ListCard>
+            )}
+          </View>
+        );
+      })}
     </>
   );
 }

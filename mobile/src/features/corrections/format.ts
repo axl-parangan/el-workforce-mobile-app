@@ -11,6 +11,10 @@ export function describeChange(c: Correction): string {
     const now = c.requested_lunch ? LUNCH_SHORT[c.requested_lunch] : '?';
     return `${KIND_LABELS.lunch}: ${was} → ${now}`;
   }
+  if (c.kind === 'client_manager') {
+    const was = c.original_client_manager?.name ?? 'Not chosen';
+    return `${KIND_LABELS.client_manager}: ${was} → ${c.requested_client_manager?.name ?? '?'}`;
+  }
   const from = c.original_time ? `${formatTorontoTime(c.original_time)} → ` : '';
   return `${KIND_LABELS[c.kind]}: ${from}${c.requested_time ? formatTorontoTime(c.requested_time) : '?'}`;
 }
