@@ -24,6 +24,7 @@ JOB_KEYS = {
     "viewer",
     "kind",
     "client",
+    "client_managers",  # Phase 4 (K7): names only
     "client_pending",
     "site",
     "client_change_requires_reason",  # Phase 2b-2
@@ -75,5 +76,5 @@ def test_assignment_data_job_includes_the_client(make_assignment, make_job, acme
 
     data = presentation.assignment_data(assignment)
 
-    assert set(data["job"]) == {"id", "job_number", "name", "client"}
+    assert set(data["job"]) == {"id", "job_number", "name", "client", "client_managers"}
     assert data["job"]["client"]["id"] == acme.pk

@@ -36,10 +36,12 @@ from django.db.models import (
 from django.db.models.functions import Coalesce
 
 from apps.accounts.models import User
+from apps.clients.models import ClientManager
 from apps.jobs.models import AssignmentStatus, Job, JobAssignment
 from apps.jobs.selectors.scope import attendance_jobs_for
 from apps.timekeeping.models import (
     CLOCK_OUT_KINDS,
+    PAY_KINDS,
     TIME_KINDS,
     AttendanceBatch,
     AttendanceBatchItem,
@@ -108,6 +110,21 @@ def effective_travel_minutes(session_ref: str = "pk"):
     return Coalesce(Subquery(corrected), Subquery(punch), output_field=IntegerField())
 
 
+def effective_client_manager_id(session_ref: str = "pk"):
+    """The Client Manager a session's time is for (ADR 012, Phase 4 revised): the latest
+    approved ``client_manager`` correction, else the validated choice on the session's
+    clock-in batch, else null. The one place this is worked out: pay never depends on it."""
+    corrected = (
+        _approved(session_ref, (CorrectionKind.CLIENT_MANAGER,))
+        .order_by("-decided_at", "-id")
+        .values("requested_client_manager_id")[:1]
+    )
+    chosen = TimePunch.objects.filter(
+        session=OuterRef(session_ref), punch_type=PunchType.CLOCK_IN
+    ).values("batch_item__batch__client_manager_id")[:1]
+    return Coalesce(Subquery(corrected), Subquery(chosen), output_field=IntegerField())
+
+
 def effective_clock_in(session_ref: str = "pk"):
     """The effective clock-in of the session at ``session_ref`` (an expression)."""
     return Coalesce(
@@ -133,17 +150,40 @@ def with_session_times(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]
         punch_clock_out_at=_punch_time(PunchType.CLOCK_OUT, "pk"),
         clock_in_at=effective_clock_in(),
         clock_out_at=effective_clock_out(),
-        # ``is_corrected`` = either of the two below (an approved correction of any kind).
-        is_corrected=Exists(_approved("pk", CorrectionKind.values)),
+        # ``is_corrected`` = either of the two below: an approved correction that can change
+        # pay. A Client Manager correction is pay-neutral and has its own flag.
+        is_corrected=Exists(_approved("pk", PAY_KINDS)),
         times_corrected=Exists(_approved("pk", TIME_KINDS)),
         lunch_corrected=Exists(_approved("pk", (CorrectionKind.LUNCH,))),
+        client_manager_corrected=Exists(_approved("pk", (CorrectionKind.CLIENT_MANAGER,))),
         has_clock_out_correction=Exists(_approved("pk", CLOCK_OUT_KINDS)),
         effective_travel_minutes=effective_travel_minutes(),
+        effective_client_manager_id=effective_client_manager_id(),
+        # Pending corrections that can change pay: they hold the day back and (one per session)
+        # block another. A pending Client Manager correction is neither.
         has_pending_correction=Exists(
             AttendanceCorrection.objects.filter(
-                session=OuterRef("pk"), status=CorrectionStatus.PENDING
+                session=OuterRef("pk"), status=CorrectionStatus.PENDING, kind__in=PAY_KINDS
             )
         ),
+        client_manager_correction_pending=Exists(
+            AttendanceCorrection.objects.filter(
+                session=OuterRef("pk"),
+                status=CorrectionStatus.PENDING,
+                kind=CorrectionKind.CLIENT_MANAGER,
+            )
+        ),
+    )
+
+
+def with_client_manager_name(queryset: QuerySet[WorkSession]) -> QuerySet[WorkSession]:
+    """``effective_client_manager_name``, for payloads (needs ``with_session_times``)."""
+    return queryset.annotate(
+        effective_client_manager_name=Subquery(
+            ClientManager.objects.filter(pk=OuterRef("effective_client_manager_id")).values("name")[
+                :1
+            ]
+        )
     )
 
 
@@ -245,9 +285,13 @@ def sessions_for_display(queryset: QuerySet[WorkSession] | None = None) -> Query
         "batch_item__batch__performed_by", "batch_item__batch__job"
     )
     return (
-        with_workday(
-            with_session_times(
-                queryset.select_related("assignment__employee", "assignment__job", "reviewed_by")
+        with_client_manager_name(
+            with_workday(
+                with_session_times(
+                    queryset.select_related(
+                        "assignment__employee", "assignment__job", "reviewed_by"
+                    )
+                )
             )
         )
         # The status of the payroll run holding the session, if any (no amounts).
@@ -257,7 +301,10 @@ def sessions_for_display(queryset: QuerySet[WorkSession] | None = None) -> Query
             Prefetch(
                 "corrections",
                 queryset=AttendanceCorrection.objects.select_related(
-                    "requested_by__employee", "decided_by__employee"
+                    "requested_by__employee",
+                    "decided_by__employee",
+                    "requested_client_manager",
+                    "original_client_manager",
                 ),
             ),
             Prefetch("reviews", queryset=WorkSessionReview.objects.select_related("reviewed_by")),
@@ -353,7 +400,9 @@ def _needs_review() -> Q:
     sessions with a rejected clock-out that nobody has resolved yet, and
     sessions with a pending correction (both hold their day back, ADR 005/013)."""
     pending_correction = Exists(
-        AttendanceCorrection.objects.filter(session=OuterRef("pk"), status=CorrectionStatus.PENDING)
+        AttendanceCorrection.objects.filter(
+            session=OuterRef("pk"), status=CorrectionStatus.PENDING, kind__in=PAY_KINDS
+        )
     )
     clock_out_corrected = Exists(_approved("pk", CLOCK_OUT_KINDS))
     return (

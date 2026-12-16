@@ -11,8 +11,9 @@ Three kinds:
 
 - ``timelog``: one row per line (session), laid out like the company's TIME LOG
   spreadsheet (Client, Manager, Job#, Employee, Start, Finish, Travel, hours),
-  sorted by client, job, employee, date and start; see ``TIMELOG_COLUMNS``. Its
-  hours have 2 decimals; Manager is empty until the Client Manager is captured.
+  sorted by client, Manager, job, employee, date and start (sessions with no
+  Manager after the named ones within a client); see ``TIMELOG_COLUMNS``. Its
+  hours have 2 decimals; Manager is the session's effective Client Manager (blank when none).
   The date is the work date (the clock-in's date, also for overnight sessions).
 
 Hours have 4 decimals and money 2, as in the API (``timelog`` hours: 2).
@@ -36,7 +37,7 @@ from apps.payroll.selectors.runs import calculate_period, lunch_shortfall_days
 from apps.payroll.services.calculations import workday_warnings
 from apps.payroll.start_date import require_payable_period
 from apps.timekeeping.models import WorkSession
-from apps.timekeeping.selectors.attendance import with_session_times
+from apps.timekeeping.selectors.attendance import with_client_manager_name, with_session_times
 from common.csv_safety import csv_text
 from common.pay_periods import PayPeriod
 from common.timezones import to_company_time
@@ -156,6 +157,8 @@ class ExportLine:
     review_status: str
     #: The day's unpaid lunch was not fully deducted (display only; see runs.lunch_shortfall_days).
     lunch_short: bool = False
+    #: The session's effective Client Manager (a name), or "" (ADR 012, Phase 4 revised).
+    client_manager_name: str = ""
 
 
 def _hours(seconds: int) -> Decimal:
@@ -167,16 +170,20 @@ def _money(value: Decimal) -> Decimal:
 
 
 def _session_facts(session_ids) -> dict[int, dict]:
-    """Effective clock times, correction flag, review status and employee number (one query)."""
+    """Effective clock times, correction flag, review status, employee number and Client Manager
+    name (one query)."""
     return {
         row["pk"]: row
-        for row in with_session_times(WorkSession.objects.filter(pk__in=list(session_ids))).values(
+        for row in with_client_manager_name(
+            with_session_times(WorkSession.objects.filter(pk__in=list(session_ids)))
+        ).values(
             "pk",
             "clock_in_at",
             "clock_out_at",
             "is_corrected",
             "review_status",
             "assignment__employee__employee_number",
+            "effective_client_manager_name",
         )
     }
 
@@ -219,6 +226,7 @@ def run_lines(run: PayrollRun) -> list[ExportLine]:
             final_amount=line.final_amount,
             review_status=facts[line.session_id]["review_status"],
             lunch_short=(line.session.assignment.employee_id, line.work_date) in short_days,
+            client_manager_name=facts[line.session_id]["effective_client_manager_name"] or "",
         )
         for line in lines
     ]
@@ -252,6 +260,7 @@ def preview_lines(period: PayPeriod) -> list[ExportLine]:
             final_amount=line.gross_pay,
             review_status=facts[line.session_id]["review_status"],
             lunch_short=line.lunch_shortfall_seconds > 0,
+            client_manager_name=facts[line.session_id]["effective_client_manager_name"] or "",
         )
         for line in plan.lines
     ]
@@ -347,12 +356,15 @@ def timelog_rows(lines: list[ExportLine]) -> list[list]:
 
     Work Hours = elapsed - lunch; Total Hours = Work Hours + Travel, all from the
     line's own seconds, so the rows add up to the job view (to the rounding of each
-    row). Manager and Notes are empty.
+    row). Manager is the session's effective Client Manager (blank when none); Notes is empty.
     """
     ordered = sorted(
         lines,
         key=lambda x: (
             x.client_name.casefold(),
+            # The spreadsheet's order: Client, Manager, Job#. Named managers first, then none.
+            x.client_manager_name == "",
+            x.client_manager_name.casefold(),
             x.job_number,
             x.employee_name.casefold(),
             x.employee_id,
@@ -368,7 +380,7 @@ def timelog_rows(lines: list[ExportLine]) -> list[list]:
             _MONTHS[line.work_date.month - 1],
             line.work_date.year,
             line.client_name,
-            "",
+            line.client_manager_name,
             line.job_number,
             line.employee_name,
             _hhmm(line.clock_in),

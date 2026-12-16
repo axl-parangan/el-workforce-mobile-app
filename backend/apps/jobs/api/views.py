@@ -228,8 +228,12 @@ class MyAssignmentListView(AssignmentListView):
 
 def _visible_assignment_or_404(request: Request, pk: int):
     assignment = (
-        assignments_visible_to(request.user)
-        .select_related("job", "job__client", "employee", "assigned_by__employee")
+        selectors.with_client_managers(
+            assignments_visible_to(request.user).select_related(
+                "job", "job__client", "employee", "assigned_by__employee"
+            ),
+            "job__client",
+        )
         .filter(pk=pk)
         .first()
     )

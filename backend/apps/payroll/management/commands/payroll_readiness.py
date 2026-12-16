@@ -194,6 +194,31 @@ class Command(BaseCommand):
             labels = ", ".join(WARNING_LABELS.get(w, w) for w in entry["warnings"])
             lines.append(f"  {entry['employee_name']} · {entry['work_date']} · {labels}")
 
+        # Information only, never blocking: pay does not depend on the Client Manager, but
+        # invoicing groups by it (ADR 012, Phase 4 revised), and a null can be corrected.
+        no_manager = list(
+            with_session_times(
+                in_range.exclude(review_status=ReviewStatus.REJECTED).filter(
+                    assignment__job__client__uses_client_managers=True
+                )
+            )
+            .filter(effective_client_manager_id__isnull=True)
+            .select_related("assignment__employee", "assignment__job__client")
+            .order_by(
+                "assignment__job__client__name", "assignment__job__job_number", "work_date", "pk"
+            )
+        )
+        lines += self._section(
+            "Sessions on Client Manager clients with no Client Manager (information only)",
+            no_manager,
+        )
+        for session in no_manager:
+            job = session.assignment.job
+            lines.append(
+                f"  {job.client.name} · {job.job_number} · {session.assignment.employee.name} · "
+                f"{session.work_date}"
+            )
+
         lines += self._section("Payable hours and gross pay, as a run would compute them")
         for employee in summary["employees"]:
             lines.append(

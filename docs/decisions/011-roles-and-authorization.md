@@ -75,12 +75,13 @@ The map:
 | `jobs.set_client` (2026-12-02, ADR 012): choose a client when creating a job; change it on **client** jobs they manage, never clearing it or changing `kind`; read the client change history of jobs they manage | | ✓ | ✓ | ✓ |
 | `clients.view` (2026-12-02, ADR 012): browse clients and Client Manager names, never contact details | | ✓ | ✓ | ✓ |
 | `clients.manage` (2026-12-02, ADR 012): create and edit clients and Client Managers; see Client Manager email and phone | | | ✓ | ✓ |
+| `attendance.choose_client_manager` (2026-12-17, ADR 012 Phase 4 revised): choose the Client Manager a clock-in is for, self or group | ✓ | ✓ | ✓ | ✓ |
 | `payroll.manage` (2026-12-09, ADR 005): preview, create, regenerate, approve, mark paid and cancel payroll runs; read their lines, rates and amounts | | | ✓ | ✓ |
 
 - The client capabilities are implemented (`clients.*` in Phase 1,
   `jobs.set_client` in Phase 2). The rest of ADR 012's capabilities
-  (`attendance.choose_client_manager`, `billing.*`, `invoicing.manage`) arrive
-  with their phases and are not in the map yet.
+  (`billing.*`, `invoicing.manage`) arrive with their phases and are not in the map
+  yet; `attendance.choose_client_manager` is (all four roles).
 - Employees hold none of the client capabilities. A Crew Leader holds
   `jobs.set_client` but acts only on jobs they manage; the capability alone
   never grants access to a particular job.

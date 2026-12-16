@@ -18,9 +18,8 @@ standard pagination.
 - **Clients, kinds and sites** (ADR 012, Phase 2) are described under
   [Job object](#job-object). Changing a job's client or kind is a separate,
   audited operation: [Change a job's client or kind](#change-a-jobs-client-or-kind).
-  Not yet implemented: Client Manager names in job and assignment payloads
-  (Phase 4), billing checks on client changes (Phase 5), and the mobile
-  screens (Phase 2e).
+  Client Manager names (`client_managers`) are in job and assignment payloads (Phase 4). Not yet
+  implemented: billing checks on client changes (Phase 5), and the mobile screens (Phase 2e).
 
 ## Endpoints and permissions
 
@@ -83,6 +82,7 @@ standard pagination.
  "viewer": {"manages_job": true, "is_lead_hand": true, "my_assignment_id": 31},
  "kind": "client",
  "client": {"id": 3, "name": "Acme Construction", "uses_client_managers": true},
+ "client_managers": [{"id": 9, "name": "Jane Smith"}],
  "client_pending": false,
  "site": "Tower B, level 3",
  "client_change_requires_reason": true,
@@ -99,6 +99,10 @@ standard pagination.
 - `client`: `{id, name, uses_client_managers}`, or `null` for client-pending
   and internal jobs. It never includes Client Manager names, emails or phone
   numbers.
+- `client_managers`: the **active** Client Managers of the job's client as `{id, name}`, ordered by
+  name (ADR 012, K7): `[]` when there is no client or it does not use Client Managers. Names only,
+  so a crew member can choose one at clock-in, also offline; email and phone are never included
+  (they come from the `clients/` endpoints, `clients.manage`).
 - `client_pending`: `true` only for a client job without a client. Internal
   jobs are `false`.
 - `site`: free text of up to 200 characters, separate from `name` and
@@ -466,7 +470,8 @@ changes, from the audit rows.
 ```json
 {"id": 31,
  "job": {"id": 12, "job_number": "J-100", "name": "Warehouse fit-out",
-         "client": {"id": 3, "name": "Acme Construction", "uses_client_managers": true}},
+         "client": {"id": 3, "name": "Acme Construction", "uses_client_managers": true},
+         "client_managers": [{"id": 9, "name": "Jane Smith"}]},
  "employee": {"id": 5, "name": "Ana", "employee_number": "E-5", "has_account": true},
  "status": "active", "start_date": null, "end_date": null, "is_lead_hand": false,
  "assigned_at": "…", "assigned_by": {"id": 3, "name": "Max Manager"}, "updated_at": "…"}
@@ -476,9 +481,9 @@ changes, from the audit rows.
 shape as the job object, or `null` (client-pending and internal jobs). It
 appears in every assignment response: `assignments/`, `assignments/mine/`,
 `jobs/{id}/assignments/`, `assignments/{id}/`, and the assignments inside
-assign results. **Client Manager names are not included yet**; they are
-planned for Phase 4 so Employees can choose one at clock-in. Email addresses
-and phone numbers never appear.
+assign results. `job.client_managers` lists the active Client Managers `{id, name}` of a
+client that uses them, so Employees can choose one at clock-in (cached with the list, so it works
+offline). Email addresses and phone numbers never appear.
 
 ### Assign: `POST jobs/{id}/assignments/` (Admin, Manager)
 

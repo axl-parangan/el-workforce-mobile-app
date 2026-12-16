@@ -37,18 +37,22 @@ from rest_framework import status
 
 from apps.accounts.authorization import Capability, has_capability
 from apps.accounts.models import User
+from apps.clients.models import ClientManager
 from apps.payroll.locks import lock_payroll_shared
 from apps.payroll.models import LOCKED_STATUSES, PayrollLine
 from apps.timekeeping.models import (
     MAX_TRAVEL_MINUTES,
     MIN_CORRECTION_REASON_LENGTH,
+    PAY_KINDS,
     TRAVEL_STEP_MINUTES,
     AttendanceCorrection,
     CorrectionKind,
     CorrectionStatus,
     LunchType,
+    PunchType,
     ReviewStatus,
     SessionStatus,
+    TimePunch,
     WorkSession,
 )
 from apps.timekeeping.selectors.attendance import with_effective_lunch, with_session_times
@@ -335,7 +339,9 @@ def _pending_blocker(employee_id: int, work_date, carrying: WorkSession) -> None
             details={"blocked_by": "lunch_correction", "correction_id": pending_lunch},
         )
     pending_time = (
-        AttendanceCorrection.objects.filter(session=carrying, status=CorrectionStatus.PENDING)
+        AttendanceCorrection.objects.filter(
+            session=carrying, status=CorrectionStatus.PENDING, kind__in=PAY_KINDS
+        )
         .values_list("pk", flat=True)
         .first()
     )
@@ -468,6 +474,213 @@ def _request_lunch(
         ) from None
 
 
+# --- Client Manager corrections (ADR 012, Phase 4 revised) --------------------------------
+
+
+def refuse_if_signed_off(session: WorkSession) -> None:
+    """Refuse a Client Manager change while an active job sign-off covers the session.
+
+    CP-8 (Admin job sign-off) will raise ``job_signoff_active`` (409) here. Until it exists
+    there is nothing to check, so this does nothing. Payroll locks are deliberately **not**
+    checked: a Client Manager change never changes pay, so it is allowed on paid sessions."""
+
+
+def _clean_kind_fields(
+    kind: str,
+    *,
+    requested_time,
+    requested_lunch,
+    requested_client_manager_id,
+    travel_minutes,
+):
+    """Each kind takes exactly its own fields. Returns the cleaned lunch and travel."""
+    if kind == CorrectionKind.LUNCH:
+        _refuse_lunch_without_session_fields(requested_time)
+        _refuse_manager_field(requested_client_manager_id)
+        requested_lunch = _clean_lunch(requested_lunch)
+        if travel_minutes is not None:
+            raise CorrectionError(
+                "Travel time is not given for a lunch correction.",
+                code="correction_travel_not_allowed",
+            )
+    elif kind == CorrectionKind.CLIENT_MANAGER:
+        _refuse_lunch_without_session_fields(requested_time)
+        _refuse_lunch_field(requested_lunch)
+        if requested_client_manager_id is None:
+            raise CorrectionError(
+                "Choose a Client Manager.",
+                code="validation_error",
+                details={"requested_client_manager_id": ["This field is required."]},
+            )
+        if travel_minutes is not None:
+            raise CorrectionError(
+                "Travel time is not given for a Client Manager correction.",
+                code="correction_travel_not_allowed",
+            )
+    else:
+        _refuse_lunch_field(requested_lunch)
+        _refuse_manager_field(requested_client_manager_id)
+        _require_time(requested_time)
+    return requested_lunch, _clean_travel(kind, travel_minutes)
+
+
+def _refuse_manager_field(requested_client_manager_id) -> None:
+    if requested_client_manager_id is not None:
+        raise CorrectionError(
+            "A Client Manager is only for a Client Manager correction.",
+            code="validation_error",
+            details={"requested_client_manager_id": ["Only for kind client_manager."]},
+        )
+
+
+def _prepare_client_manager(
+    session: WorkSession, manager_id: int, *, check_pending: bool
+) -> ClientManager:
+    """The rules a Client Manager correction must pass when it is made and when it is approved:
+    the job's client uses Client Managers, the manager is an **active** one of that client, it
+    differs from the effective one, and (when asked) none is pending on the session."""
+    client = session.assignment.job.client
+    if client is None or not client.uses_client_managers:
+        raise CorrectionError(
+            "This job's client does not use Client Managers.", code="correction_kind_invalid"
+        )
+    manager = ClientManager.objects.filter(pk=manager_id, client_id=client.pk).first()
+    if manager is None or not manager.is_active:
+        raise CorrectionError(
+            "Choose an active Client Manager of this job's client.",
+            code="correction_client_manager_invalid",
+            details={"requested_client_manager_id": [manager_id]},
+        )
+    if check_pending:
+        pending = (
+            AttendanceCorrection.objects.filter(
+                session=session,
+                status=CorrectionStatus.PENDING,
+                kind=CorrectionKind.CLIENT_MANAGER,
+            )
+            .values_list("pk", flat=True)
+            .first()
+        )
+        if pending is not None:
+            raise CorrectionConflictError(
+                "This session already has a Client Manager correction waiting for a decision.",
+                code="correction_already_pending",
+                details={"blocked_by": "client_manager_correction", "correction_id": pending},
+            )
+    if manager_id == session.effective_client_manager_id:
+        raise CorrectionError(
+            "That is already the Client Manager for this session.", code="correction_no_change"
+        )
+    return manager
+
+
+def _create_client_manager(
+    session: WorkSession, *, actor: User, manager_id: int, reason: str, direct: bool
+) -> AttendanceCorrection:
+    now = timezone.now()
+    extra = (
+        {"status": CorrectionStatus.APPROVED, "decided_by": actor, "decided_at": now}
+        if direct
+        else {}
+    )
+    try:
+        with transaction.atomic():
+            return AttendanceCorrection.objects.create(
+                session=session,
+                kind=CorrectionKind.CLIENT_MANAGER,
+                original_time=session.clock_in_at,
+                requested_time=None,
+                requested_client_manager_id=manager_id,
+                original_client_manager_id=session.effective_client_manager_id,
+                reason=reason,
+                requested_by=actor,
+                **extra,
+            )
+    except IntegrityError:
+        raise CorrectionConflictError(
+            "This session already has a Client Manager correction waiting for a decision.",
+            code="correction_already_pending",
+        ) from None
+
+
+def _direct_client_manager_for_batch(
+    actor: User, session_id: int, manager_id: int, reason: str
+) -> list[AttendanceCorrection]:
+    """Correct every session the same clock-in batch created, in one transaction, all or nothing.
+
+    One approved correction (and audit row) per session. Lock order as everywhere: the shared
+    payroll lock, then the employee rows **in id order**, then the session rows in id order.
+    If any session would be refused (the actor's own, a pending Client Manager correction, a
+    client that does not use Client Managers, a manager not active for it, or no change), nothing
+    is written and ``details.blocked`` lists each session with its reason."""
+    batch_id = (
+        TimePunch.objects.filter(session_id=session_id, punch_type=PunchType.CLOCK_IN)
+        .values_list("batch_item__batch_id", flat=True)
+        .first()
+    )
+    if batch_id is None:
+        raise CorrectionNotFoundError("No such work session.")
+    session_ids = sorted(
+        TimePunch.objects.filter(batch_item__batch_id=batch_id, punch_type=PunchType.CLOCK_IN)
+        .values_list("session_id", flat=True)
+        .distinct()
+    )
+    with transaction.atomic():
+        lock_payroll_shared()
+        employee_ids = sorted(
+            set(
+                WorkSession.objects.filter(pk__in=session_ids).values_list(
+                    "assignment__employee_id", flat=True
+                )
+            )
+        )
+        list(Employee.objects.select_for_update().filter(pk__in=employee_ids).order_by("pk"))
+        list(
+            WorkSession.objects.select_for_update(of=("self",))
+            .filter(pk__in=session_ids)
+            .order_by("pk")
+        )
+        sessions = list(
+            with_session_times(WorkSession.objects.filter(pk__in=session_ids))
+            .select_related("assignment__employee", "assignment__job__client")
+            .order_by("pk")
+        )
+        blocked = []
+        for session in sessions:
+            try:
+                if _owner_user_id(session) == actor.pk:
+                    raise CorrectionForbiddenError(
+                        "You cannot correct your own attendance.",
+                        code="cannot_correct_own_session",
+                    )
+                refuse_if_signed_off(session)
+                _prepare_client_manager(session, manager_id, check_pending=True)
+            except ApplicationError as error:
+                blocked.append(
+                    {
+                        "session_id": session.pk,
+                        "employee": {
+                            "id": session.assignment.employee_id,
+                            "name": session.assignment.employee.name,
+                        },
+                        "code": error.code,
+                    }
+                )
+        if blocked:
+            raise CorrectionConflictError(
+                "The correction was not applied: some sessions of this clock-in cannot be "
+                "corrected. Nothing was changed.",
+                code="correction_batch_blocked",
+                details={"blocked": blocked, "session_count": len(sessions)},
+            )
+        return [
+            _create_client_manager(
+                session, actor=actor, manager_id=manager_id, reason=reason, direct=True
+            )
+            for session in sessions
+        ]
+
+
 # --- Operations ------------------------------------------------------------------------
 
 
@@ -480,31 +693,38 @@ def request_correction(
     reason: str,
     travel_minutes: int | None = None,
     requested_lunch: str | None = None,
+    requested_client_manager_id: int | None = None,
 ) -> AttendanceCorrection:
     """An employee asks to correct their own session. Pending until decided.
 
     ``kind=lunch`` corrects the lunch of the session's **day**: the session only identifies
-    it, and the server attaches the correction to the day's carrying session."""
+    it, and the server attaches the correction to the day's carrying session.
+    ``kind=client_manager`` changes which Client Manager the session's time is for: pay-neutral."""
     if not has_capability(actor, Capability.ATTENDANCE_REQUEST_CORRECTION):
         raise CorrectionForbiddenError("Your role cannot request attendance corrections.")
     reason = _clean_reason(reason)
-    if kind == CorrectionKind.LUNCH:
-        _refuse_lunch_without_session_fields(requested_time)
-        requested_lunch = _clean_lunch(requested_lunch)
-        if travel_minutes is not None:
-            raise CorrectionError(
-                "Travel time is not given for a lunch correction.",
-                code="correction_travel_not_allowed",
-            )
-    else:
-        _refuse_lunch_field(requested_lunch)
-        _require_time(requested_time)
-    travel_minutes = _clean_travel(kind, travel_minutes)
+    requested_lunch, travel_minutes = _clean_kind_fields(
+        kind,
+        requested_time=requested_time,
+        requested_lunch=requested_lunch,
+        requested_client_manager_id=requested_client_manager_id,
+        travel_minutes=travel_minutes,
+    )
     with transaction.atomic():
         session = _lock(session_id)
         if _owner_user_id(session) != actor.pk:
             # Someone else's session: indistinguishable from one that does not exist.
             raise CorrectionNotFoundError("No such work session.")
+        if kind == CorrectionKind.CLIENT_MANAGER:
+            refuse_if_signed_off(session)
+            _prepare_client_manager(session, requested_client_manager_id, check_pending=True)
+            return _create_client_manager(
+                session,
+                actor=actor,
+                manager_id=requested_client_manager_id,
+                reason=reason,
+                direct=False,
+            )
         if kind == CorrectionKind.LUNCH:
             return _request_lunch(
                 actor, session.assignment.employee_id, session.work_date, requested_lunch, reason
@@ -556,7 +776,14 @@ def approve_correction(
         correction, session = _lock_correction(correction_id)
         _refuse_own(actor, session)
         _require_pending(correction)
-        if correction.kind == CorrectionKind.LUNCH:
+        if correction.kind == CorrectionKind.CLIENT_MANAGER:
+            # Pay-neutral: no payroll-lock check. Re-checked now: still allowed (no active
+            # sign-off), the manager still valid, and not already the effective one.
+            refuse_if_signed_off(session)
+            _prepare_client_manager(
+                session, correction.requested_client_manager_id, check_pending=False
+            )
+        elif correction.kind == CorrectionKind.LUNCH:
             # Re-checked now (C2): a run may have been approved, another lunch correction
             # decided, or the day may have no eligible session left. The request stays pending.
             _prepare_lunch(
@@ -616,27 +843,46 @@ def direct_correction(
     reason: str,
     travel_minutes: int | None = None,
     requested_lunch: str | None = None,
-) -> AttendanceCorrection:
+    requested_client_manager_id: int | None = None,
+    apply_to_batch: bool = False,
+) -> AttendanceCorrection | list[AttendanceCorrection]:
     """Manager/Admin: correct someone else's session now, recorded as approved by them.
 
-    ``kind=lunch`` corrects the lunch of the session's day (the session only identifies it)."""
+    ``kind=lunch`` corrects the lunch of the session's day (the session only identifies it).
+    ``kind=client_manager`` with ``apply_to_batch`` corrects every session the same clock-in
+    batch created, all or nothing (returns the list of corrections)."""
     _require_reviewer(actor)
     reason = _clean_reason(reason)
-    if kind == CorrectionKind.LUNCH:
-        _refuse_lunch_without_session_fields(requested_time)
-        requested_lunch = _clean_lunch(requested_lunch)
-        if travel_minutes is not None:
+    requested_lunch, travel_minutes = _clean_kind_fields(
+        kind,
+        requested_time=requested_time,
+        requested_lunch=requested_lunch,
+        requested_client_manager_id=requested_client_manager_id,
+        travel_minutes=travel_minutes,
+    )
+    if apply_to_batch:
+        if kind != CorrectionKind.CLIENT_MANAGER:
             raise CorrectionError(
-                "Travel time is not given for a lunch correction.",
-                code="correction_travel_not_allowed",
+                "apply_to_batch is only for a Client Manager correction.",
+                code="validation_error",
+                details={"apply_to_batch": ["Only for kind client_manager."]},
             )
-    else:
-        _refuse_lunch_field(requested_lunch)
-        _require_time(requested_time)
-    travel_minutes = _clean_travel(kind, travel_minutes)
+        return _direct_client_manager_for_batch(
+            actor, session_id, requested_client_manager_id, reason
+        )
     with transaction.atomic():
         session = _lock(session_id)
         _refuse_own(actor, session)
+        if kind == CorrectionKind.CLIENT_MANAGER:
+            refuse_if_signed_off(session)
+            _prepare_client_manager(session, requested_client_manager_id, check_pending=True)
+            return _create_client_manager(
+                session,
+                actor=actor,
+                manager_id=requested_client_manager_id,
+                reason=reason,
+                direct=True,
+            )
         if kind == CorrectionKind.LUNCH:
             carrying = _prepare_lunch(
                 session.assignment.employee_id,

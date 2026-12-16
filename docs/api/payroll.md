@@ -263,15 +263,18 @@ The time and money fields are `elapsed_seconds`, `lunch_deduction_seconds`,
 
 **Job view and sessions** (preview and run summaries alike). `jobs` has one
 entry per job group, a **(job, client manager)** pair built from the same lines
-as `employees`, so every total agrees whichever way it is added up. The Client
-Manager is not captured yet: `client_manager` is always `null` and groups
-are per job today. Groups are ordered by client name, then job number. No pay
-rate appears here.
+as `employees`, so every total agrees whichever way it is added up. `client_manager` is
+the sessions' **effective Client Manager** (`{id, name}`: the latest approved Client Manager
+correction, else the choice made at clock-in), or `null` for sessions with none (the "No Client
+Manager" group). Groups are ordered by client name, job number, then manager (named ones first,
+then none). It is display only: **pay never depends on it**, so a Client Manager change never
+makes a draft stale; a paid run's job view follows the current effective manager. No pay rate
+appears here.
 
 ```json
 "jobs": [
  {"job_id": 721, "job_number": "J-100", "client_id": 31, "client_name": "Acme Construction",
-  "client_manager": null,
+  "client_manager": {"id": 9, "name": "Jane Smith"},
   "elapsed_seconds": 14400, "lunch_deduction_seconds": 0, "travel_seconds": 900,
   "payable_seconds": 15300, "hours_paid": "4.2500", "gross_pay": "106.25",
   "adjustment_amount": "0.00", "final_amount": "106.25",
@@ -380,7 +383,8 @@ The run as a CSV download.
 
 One row per line (session), in the layout of the company's TIME LOG
 spreadsheet (Client → Manager → Job# → Employee → Start / Finish / Travel),
-sorted by client, job number, employee, date and start. The first columns,
+sorted by client, **Manager** (named ones first, sessions with none after them), job number,
+employee, date and start. The first columns,
 in this order, match the spreadsheet:
 
 `Date, Day, Month, Year, Client, Manager, Job#, Employee, Start, Finish,
@@ -399,7 +403,7 @@ then the extras `Lunch Deducted, Corrected, Session ID`.
   seconds. Rows are rounded individually, so a job's rows add up to the job
   view's seconds only to within the rounding (exactly when times are multiples
   of 36 s, e.g. quarter hours).
-- `Manager` is empty until the Client Manager is captured; `Notes` is always
+- `Manager` is the session's effective Client Manager's name (blank when none); `Notes` is always
   empty. `Corrected` is `true` or `false`; `Session ID` links the row to the
   staff session screen.
 - The same CSV protections as the other kinds, but **no** `DRAFT`/`PREVIEW`/
@@ -442,6 +446,8 @@ and lists:
 - open sessions, with how long each has been open;
 - pending corrections, and days held back by an unreviewed refused clock-out
   (`clock_out_rejected`);
+- sessions on Client Manager clients with **no Client Manager** (information only, never blocking:
+  pay does not depend on it, but invoicing groups by it, and a correction can fix it);
 - days with review warnings (`travel_over_3h`, `payable_over_14h`,
   `session_over_16h`, `lunch_not_fully_deducted`), for information;
 - per employee, the payable hours and gross pay `preview_period` computes,

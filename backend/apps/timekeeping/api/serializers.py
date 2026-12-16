@@ -101,6 +101,10 @@ class _EventSerializer(serializers.Serializer):
     travel_minutes = serializers.IntegerField(
         required=False, allow_null=True, default=None, min_value=0, max_value=MAX_TRAVEL_MINUTES
     )
+    # Clock-ins only (ADR 012, Phase 4 revised): the Client Manager the time is for. Never a
+    # reason to reject a punch: whatever arrives is kept raw, and only a positive integer can
+    # become a choice. An explicit null ("Not sure") and an absent field both mean none.
+    client_manager_id = RawValueField(required=False, allow_null=True, default=None)
 
     def validate_travel_minutes(self, value):
         if value is not None and value % TRAVEL_STEP_MINUTES:
@@ -115,6 +119,10 @@ class _EventSerializer(serializers.Serializer):
         if attrs.get("travel_minutes") is not None and action != PunchType.CLOCK_OUT:
             raise serializers.ValidationError(
                 {"travel_minutes": ["Travel time is only given at clock-out."]}
+            )
+        if attrs.get("client_manager_id") is not None and action != PunchType.CLOCK_IN:
+            raise serializers.ValidationError(
+                {"client_manager_id": ["A Client Manager is only chosen at clock-in."]}
             )
         finish = attrs.get("finish_workday")
         if finish is None:
@@ -162,7 +170,15 @@ class _EventSerializer(serializers.Serializer):
                 for entry in (finish or {}).get("employees", [])
             ),
             travel_minutes=data.get("travel_minutes"),
+            client_manager_id=_raw_client_manager_id(data.get("client_manager_id")),
         )
+
+
+def _raw_client_manager_id(value) -> int | None:
+    """The id the device sent, if it is a positive integer; anything else is no choice."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
 
 
 class _EmployeeIdsMixin(serializers.Serializer):
@@ -241,6 +257,11 @@ def _job(job: Job) -> dict:
 
 def _employee(employee: Employee) -> dict:
     return {"id": employee.pk, "name": employee.name}
+
+
+def _manager(manager) -> dict | None:
+    """A Client Manager as ``{id, name}``: email and phone never leave the client endpoints."""
+    return None if manager is None else {"id": manager.pk, "name": manager.name}
 
 
 def _user(user) -> dict | None:
@@ -349,6 +370,9 @@ class WorkSessionSerializer(serializers.ModelSerializer):
     times_corrected = serializers.SerializerMethodField()
     lunch_corrected = serializers.SerializerMethodField()
     lunch_correction_pending = serializers.SerializerMethodField()
+    client_manager = serializers.SerializerMethodField()
+    client_manager_corrected = serializers.SerializerMethodField()
+    client_manager_correction_pending = serializers.SerializerMethodField()
     has_pending_correction = serializers.SerializerMethodField()
     corrections = serializers.SerializerMethodField()
 
@@ -370,6 +394,9 @@ class WorkSessionSerializer(serializers.ModelSerializer):
             "times_corrected",
             "lunch_corrected",
             "lunch_correction_pending",
+            "client_manager",
+            "client_manager_corrected",
+            "client_manager_correction_pending",
             "has_pending_correction",
             "corrections",
             "duration_seconds",
@@ -405,6 +432,20 @@ class WorkSessionSerializer(serializers.ModelSerializer):
     def get_lunch_corrected(self, session) -> bool:
         """An approved lunch correction is attached to this session."""
         return bool(session.lunch_corrected)
+
+    def get_client_manager(self, session) -> dict | None:
+        """The Client Manager the time is for, ``{id, name}`` only (never contact details)."""
+        manager_id = getattr(session, "effective_client_manager_id", None)
+        if manager_id is None:
+            return None
+        return {"id": manager_id, "name": getattr(session, "effective_client_manager_name", "")}
+
+    def get_client_manager_corrected(self, session) -> bool:
+        """An approved Client Manager correction is attached to this session."""
+        return bool(getattr(session, "client_manager_corrected", False))
+
+    def get_client_manager_correction_pending(self, session) -> bool:
+        return bool(getattr(session, "client_manager_correction_pending", False))
 
     def get_lunch_correction_pending(self, session) -> bool:
         """A lunch correction of this session's day is waiting for a decision."""
@@ -644,6 +685,9 @@ def correction_data(correction, *, session_clock_in=None) -> dict:
         # one when it was asked (null = the day had no choice). ``requested_time`` is null.
         "requested_lunch": correction.requested_lunch,
         "original_lunch": correction.original_lunch,
+        # ``client_manager`` corrections only (null otherwise), as ``{id, name}``.
+        "requested_client_manager": _manager(correction.requested_client_manager),
+        "original_client_manager": _manager(correction.original_client_manager),
         "reason": correction.reason,
         "travel_minutes": correction.travel_minutes,
         "status": correction.status,
@@ -664,6 +708,13 @@ class CorrectionInputSerializer(serializers.Serializer):
     requested_lunch = serializers.ChoiceField(
         choices=LunchType.choices, required=False, allow_null=True, default=None
     )
+    # ``client_manager`` only: the manager asked for (the service validates it).
+    requested_client_manager_id = serializers.IntegerField(
+        required=False, allow_null=True, default=None, min_value=1
+    )
+    # Direct corrections of kind client_manager only: correct every session the same
+    # clock-in batch created, all or nothing.
+    apply_to_batch = serializers.BooleanField(required=False, default=False)
     # The length rule (at least 10 characters, trimmed) is checked by the service.
     reason = serializers.CharField(allow_blank=True, trim_whitespace=True, max_length=2000)
     # close_open_session only (the service refuses it for the other kinds); 0-480, steps of 5.

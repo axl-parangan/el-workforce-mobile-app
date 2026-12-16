@@ -27,6 +27,7 @@ from decimal import Decimal
 
 from django.db.models import Exists, OuterRef, Q, Sum
 
+from apps.clients.models import ClientManager
 from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
 from apps.payroll.selectors.workdays import facts_of, with_payroll_facts
 from apps.payroll.services.calculations import (
@@ -234,6 +235,9 @@ def calculate_period(
                     job_number=job.job_number,
                     client_name=job.client.name if job.client_id else "",
                     client_id=job.client_id,
+                    # Display only: pay never depends on it, and ``comparable()`` leaves it out,
+                    # so changing it never makes a draft stale.
+                    client_manager_id=by_id[hours.session_id].effective_client_manager_id,
                     work_date=work_date,
                     is_prior_period=work_date < period.start,
                     hours=hours,
@@ -276,6 +280,7 @@ class _Row:
     corrected: bool
     client_id: int | None = None
     client_manager_id: int | None = None
+    client_manager_name: str = ""
     #: The day's unpaid lunch was not fully deducted (see ``lunch_shortfall_days``).
     lunch_short: bool = False
 
@@ -335,8 +340,8 @@ def _day(day: date, day_rows: list[_Row]) -> dict:
 
 def _job_groups(rows: list[_Row]) -> list[dict]:
     """The job view: one entry per (job, client manager), built from the same rows as the
-    employee view, so every total agrees. The Client Manager is not captured yet
-    (``client_manager`` is null); groups key on the pair already."""
+    employee view, so every total agrees. ``client_manager`` is ``{id, name}`` (the session's
+    effective Client Manager), or null for sessions with none: the "No Client Manager" group."""
     groups: dict[tuple[int, int | None], list[_Row]] = defaultdict(list)
     employee_days: dict[tuple[int, date], list[_Row]] = defaultdict(list)
     for row in rows:
@@ -347,10 +352,18 @@ def _job_groups(rows: list[_Row]) -> list[dict]:
 
     def order(item):
         (job_id, manager_id), group = item
-        return (group[0].client_name.casefold(), group[0].job_number, job_id, manager_id or 0)
+        # Within a client and job, named managers first (by name), then "no Client Manager".
+        return (
+            group[0].client_name.casefold(),
+            group[0].job_number,
+            job_id,
+            manager_id is None,
+            group[0].client_manager_name.casefold(),
+            manager_id or 0,
+        )
 
     result = []
-    for (job_id, _manager_id), group in sorted(groups.items(), key=order):
+    for (job_id, manager_id), group in sorted(groups.items(), key=order):
         by_employee: dict[int, list[_Row]] = defaultdict(list)
         for row in group:
             by_employee[row.employee_id].append(row)
@@ -385,7 +398,11 @@ def _job_groups(rows: list[_Row]) -> list[dict]:
                 "job_number": first.job_number,
                 "client_id": first.client_id,
                 "client_name": first.client_name,
-                "client_manager": None,
+                "client_manager": (
+                    None
+                    if manager_id is None
+                    else {"id": manager_id, "name": first.client_manager_name}
+                ),
                 **_totals(group),
                 "employees": employees,
             }
@@ -463,14 +480,28 @@ def exclusion_rows(exclusions: list[Exclusion]) -> list[dict]:
     ]
 
 
-def _session_times(session_ids) -> dict[int, tuple[datetime | None, datetime | None, bool]]:
-    """Effective clock-in and clock-out and whether a correction changed them (one query)."""
+def _session_times(session_ids) -> dict[int, tuple]:
+    """Per session: effective clock-in and clock-out, whether a correction changed pay-relevant
+    things, and the effective Client Manager id (one query)."""
     return {
-        row["pk"]: (row["clock_in_at"], row["clock_out_at"], row["is_corrected"])
+        row["pk"]: (
+            row["clock_in_at"],
+            row["clock_out_at"],
+            row["is_corrected"],
+            row["effective_client_manager_id"],
+        )
         for row in with_session_times(WorkSession.objects.filter(pk__in=list(session_ids))).values(
-            "pk", "clock_in_at", "clock_out_at", "is_corrected"
+            "pk", "clock_in_at", "clock_out_at", "is_corrected", "effective_client_manager_id"
         )
     }
+
+
+def _manager_names(manager_ids) -> dict[int, str]:
+    """Client Manager names (``{id: name}``, one query): names only, never contact details."""
+    ids = {pk for pk in manager_ids if pk is not None}
+    if not ids:
+        return {}
+    return dict(ClientManager.objects.filter(pk__in=ids).values_list("pk", "name"))
 
 
 def lunch_shortfall_days(days) -> set[tuple[int, date]]:
@@ -521,6 +552,7 @@ def preview_period(period: PayPeriod) -> dict:
     require_payable_period(period)
     plan = calculate_period(period)
     times = _session_times(line.session_id for line in plan.lines)
+    names = _manager_names(line.client_manager_id for line in plan.lines)
     rows = [
         _Row(
             employee_id=line.employee_id,
@@ -545,6 +577,7 @@ def preview_period(period: PayPeriod) -> dict:
             corrected=times[line.session_id][2],
             client_id=line.client_id,
             client_manager_id=line.client_manager_id,
+            client_manager_name=names.get(line.client_manager_id, ""),
             lunch_short=line.lunch_shortfall_seconds > 0,
         )
         for line in plan.lines
@@ -571,6 +604,7 @@ def run_summary(run: PayrollRun) -> dict:
     )
     lines = list(lines)
     times = _session_times(line.session_id for line in lines)
+    names = _manager_names(times[line.session_id][3] for line in lines)
     short_days = lunch_shortfall_days(
         {(line.session.assignment.employee_id, line.work_date) for line in lines}
     )
@@ -601,6 +635,8 @@ def run_summary(run: PayrollRun) -> dict:
             clock_out=times[line.session_id][1],
             corrected=times[line.session_id][2],
             client_id=line.session.assignment.job.client_id,
+            client_manager_id=times[line.session_id][3],
+            client_manager_name=names.get(times[line.session_id][3], ""),
             lunch_short=(line.session.assignment.employee_id, line.work_date) in short_days,
         )
         for line in lines

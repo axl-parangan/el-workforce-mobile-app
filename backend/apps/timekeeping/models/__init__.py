@@ -16,6 +16,7 @@ from .choices import (
 from .corrections import (
     CLOCK_OUT_KINDS,
     MIN_CORRECTION_REASON_LENGTH,
+    PAY_KINDS,
     TIME_KINDS,
     AttendanceCorrection,
     CorrectionKind,
@@ -29,6 +30,7 @@ __all__ = [
     "CLOCK_OUT_KINDS",
     "MAX_TRAVEL_MINUTES",
     "MIN_CORRECTION_REASON_LENGTH",
+    "PAY_KINDS",
     "TIME_KINDS",
     "TRAVEL_STEP_MINUTES",
     "AttendanceBatch",

@@ -341,3 +341,25 @@ A guard test fails if any other module under `apps/` reads `WorkdayClosure.lunch
   the lunch is worked out; `payroll.selectors` no longer reads the closure at all. The guard
   tests (`apps/payroll/tests/test_lunch_readers.py`) pin every place that may read
   `WorkdayClosure` and where `closure.lunch` may be read raw.
+
+## Addendum: Client Manager corrections (CP-10b, 2026-12-17)
+
+A fourth correction kind, `client_manager`, changes which Client Manager a session's time is for
+([ADR 012](012-client-billing.md), Phase 4 revised). Same workflow, capabilities and "never your
+own" rule; differences:
+
+- **Attached to the session itself**, with `requested_client_manager` and
+  `original_client_manager` (`requested_time` is null; `original_time` is the clock-in, for A2).
+  It can only pick a manager, never clear one.
+- **Pay-neutral.** It is never refused for a payroll lock (allowed on paid sessions), never holds a
+  day back, is not part of `has_pending_correction` or "Needs review", is not in `is_corrected`,
+  and never makes a draft stale. The one-pending index is split in two so it neither blocks nor is
+  blocked by a pay correction.
+- Needs `Client.uses_client_managers` and an **active** manager of the job's client
+  (`correction_client_manager_invalid`, `correction_kind_invalid`), differing from the effective
+  one (`correction_no_change`); all re-checked at approval, where a refusal leaves it pending.
+- `refuse_if_signed_off(session)` is called on request, approve and direct; it does nothing until
+  CP-8 (`job_signoff_active`).
+- **Direct, crew-wide:** `apply_to_batch` (see ADR 012). Checks: `timekeeping_correction_kind_fields_match`
+  (each kind has exactly its own fields; replaces `lunch_fields_match_kind`),
+  `…_one_pending_per_session` (pay kinds) and `…_one_pending_client_manager_per_session`.

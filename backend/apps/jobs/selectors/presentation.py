@@ -4,9 +4,10 @@ Shared by the jobs API and the cross-domain workflows API (``apps/workflows``),
 so neither has to import the other's ``api`` package (ADR 001, rule 4). Output
 formatting only: no request handling, validation or business rules.
 
-Clients appear only as ``{id, name, uses_client_managers}``. Client Manager
-names, emails and phones are never part of job or assignment data (K7; names
-arrive with Phase 4).
+Clients appear only as ``{id, name, uses_client_managers}``, and a job's **active** Client
+Managers as ``client_managers: [{id, name}]`` beside it (K7, Phase 4): names only, so a crew
+member can choose one at clock-in, also offline. Emails and phones are never part of job or
+assignment data; they come only from the ``clients/`` endpoints (``clients.manage``).
 """
 
 from __future__ import annotations
@@ -47,6 +48,19 @@ def client_summary(client: Client | None) -> dict | None:
         "name": client.name,
         "uses_client_managers": client.uses_client_managers,
     }
+
+
+def client_managers_data(client: Client | None) -> list[dict]:
+    """A job's active Client Managers as ``{id, name}``, for jobs of a client that uses them.
+
+    Reads ``client.active_client_managers`` when the queryset prefetched it
+    (``selectors.jobs.with_client_managers``), so a page costs no extra query per row."""
+    if client is None or not client.uses_client_managers:
+        return []
+    managers = getattr(client, "active_client_managers", None)
+    if managers is None:
+        managers = client.client_managers.filter(is_active=True).order_by("name")
+    return [{"id": manager.pk, "name": manager.name} for manager in managers]
 
 
 def _client_identity(client: Client | None) -> dict | None:
@@ -100,6 +114,7 @@ def job_data(job: Job, viewer: dict) -> dict:
         },
         "kind": job.kind,
         "client": client_summary(job.client),
+        "client_managers": client_managers_data(job.client),
         # A client job without a client yet (a legitimate state, ADR 012 K2).
         "client_pending": job.kind == JobKind.CLIENT and job.client_id is None,
         "site": job.site,
@@ -126,8 +141,9 @@ def assignment_data(assignment: JobAssignment) -> dict:
             "id": job.pk,
             "job_number": job.job_number,
             "name": job.name,
-            # D1: the client only; Client Manager names wait for Phase 4.
             "client": client_summary(job.client),
+            # K7 (Phase 4): the active Client Managers, names only.
+            "client_managers": client_managers_data(job.client),
         },
         "employee": {
             "id": employee.pk,

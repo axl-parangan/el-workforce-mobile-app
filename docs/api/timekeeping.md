@@ -75,6 +75,7 @@ The same fields are used by every punch endpoint and by each sync event.
 | `reason` | Group and sync events only. Optional, at most 500 characters, and stored as `entry_reason`. It is mainly for administrative entries. |
 | `finish_workday` | Clock-outs only, optional (see *Finishing the workday*). Self punch: `{"lunch": "paid"\|"unpaid"}`. Group punch: `{"employees": [{"employee_id": 4, "lunch": "paid"}, …]}` with exactly one choice per `employee_ids` entry. Never defaulted; anything else is a 400. |
 | `travel_minutes` | Clock-outs only, optional (see *Travel time*). How long the travel to the site took, in minutes: an integer from 0 to 480 in steps of 5; `0` means no travel, `null` or omitted means not answered. A group clock-out gives one value, copied to every employee's result. A non-null value on a clock-in is a 400. |
+| `client_manager_id` | Clock-ins only, optional ([ADR 012](../decisions/012-client-billing.md), Phase 4 revised). The Client Manager the time is for; **one per group punch**. `null` ("Not sure") and an omitted field (old queued events) both mean no choice. **It never rejects a punch:** a value that is not a positive integer is ignored, and an unknown, inactive or another client's manager, or a job whose client does not use Client Managers, leaves the validated choice empty while the raw id is kept (K1). A non-null value on a clock-out is a 400. Whoever performs the clock-in may choose (`attendance.choose_client_manager`, all four roles). A retry (same `event_id`) with a different raw id is an idempotency conflict. |
 
 A request is rejected with **400** only when it is structurally invalid:
 - a missing or malformed `event_id`
@@ -506,13 +507,17 @@ hours, payroll lines and the CSV export.
   calculation uses. Each is the latest approved correction of that kind,
   otherwise the punch.
 - `duration_seconds` is computed from the effective times.
-- `corrected` is true when any approved correction (of any kind) exists:
-  `times_corrected or lunch_corrected`. `times_corrected` is true when an
+- `corrected` is true when an approved correction that can change pay exists:
+  `times_corrected or lunch_corrected` (a Client Manager correction is pay-neutral and has its
+  own flag, `client_manager_corrected`). `times_corrected` is true when an
   approved `clock_in`, `clock_out` or `close_open_session` correction changed
   this session's times; `lunch_corrected` when an approved `lunch` correction
   is attached to this session. `has_pending_correction` is true when one is
-  waiting for a decision, and `lunch_correction_pending` when a lunch
-  correction of this session's **day** is.
+  waiting for a decision (pay kinds only), `lunch_correction_pending` when a lunch
+  correction of this session's **day** is, and `client_manager_correction_pending` for a
+  Client Manager one.
+- `client_manager` is the Client Manager the time is for, `{id, name}` or `null`: the latest
+  approved `client_manager` correction, else the choice on the clock-in batch.
 - `corrections` lists the session's corrections, newest first.
 - A corrected final clock-out also moves the workday's `finished_at`. Clock-ins
   are refused from the effective finish time onwards.
@@ -626,6 +631,29 @@ an approved correction), else null:
 The finishing clock-out's own result (`workday` in the event result) and the
 status's `finished_workday.work_date` stay as recorded; `finished_workday.lunch`
 shows the effective lunch.
+
+### Client Manager corrections (`kind=client_manager`)
+
+Changes which Client Manager a session's time is for ([ADR 012](../decisions/012-client-billing.md)).
+**Pay-neutral:** not refused for payroll locks, never holds a day back, never makes a draft stale.
+
+- Request: `POST timekeeping/sessions/{id}/corrections/`
+  `{"kind": "client_manager", "requested_client_manager_id": 7, "reason": "..."}`, with no time,
+  lunch or travel. Direct: `POST staff/attendance/{id}/corrections/` with the same body.
+- It picks a manager, it cannot clear one. The job's client must use Client Managers
+  (`correction_kind_invalid`), the manager must be an **active** one of that client
+  (**400** `correction_client_manager_invalid`), and differ from the effective one
+  (`correction_no_change`). One pending per session (`correction_already_pending`,
+  `details.blocked_by: "client_manager_correction"`); it does not block, nor is blocked by, a time or
+  lunch correction.
+- Payload: `requested_client_manager` and `original_client_manager` as `{id, name}` (null = none);
+  `requested_time`, `requested_lunch` null; `original_time` is the clock-in.
+- **Crew-wide (Managers and Admins, direct only):** add `"apply_to_batch": true` to correct every
+  session the same clock-in batch created, all or nothing → **201** `{"count": 5, "results": [...]}`,
+  one approved correction per session. If any would be refused: **409** `correction_batch_blocked`,
+  `details {"session_count", "blocked": [{"session_id", "employee": {"id", "name"}, "code"}]}`, and
+  nothing is written. `apply_to_batch` with another kind is **400** `validation_error`.
+- An active job sign-off will refuse it (409 `job_signoff_active`, CP-8); until then there is none.
 
 ### Decisions
 

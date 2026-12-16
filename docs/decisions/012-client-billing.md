@@ -564,9 +564,9 @@ descending, then `id` descending). Operational detail is in
 
 Clock-in rules:
 
-- Only **Employees and Crew Leaders** choose a Client Manager. Manager and
-  Admin punches (self or group) ignore any choice, and billing attributes
-  that time later (A1).
+- ~~Only Employees and Crew Leaders choose a Client Manager; Manager and Admin
+  punches ignore any choice (A1).~~ **Revised (CP-10, see the amendment at the end):** whoever
+  performs the clock-in chooses, in all four roles.
 - A group punch has one choice for the whole group.
 - **An invalid, inactive or foreign Client Manager never rejects a punch.**
   The validated field stays null, the raw value is kept, and billing
@@ -838,7 +838,7 @@ These are added to `apps/accounts/authorization.py`:
 | `clients.view` | | ✓ | ✓ | ✓ |
 | `clients.manage` | | | ✓ | ✓ |
 | `jobs.set_client` (implemented, Phase 2): choose a client at creation; change it on client jobs they manage (never clearing it, never changing the kind); read client change history on managed jobs | | ✓ | ✓ | ✓ |
-| `attendance.choose_client_manager` | ✓ | ✓ | | |
+| `attendance.choose_client_manager` (**revised 2026-12-17: all four roles**) | ✓ | ✓ | ✓ | ✓ |
 | `billing.allocate_crew` (managed jobs) | | ✓ | | |
 | `billing.allocate_any` | | | ✓ | ✓ |
 | `invoicing.manage` (view, prepare, issue, correct) | | | ✓ | ✓ |
@@ -925,9 +925,9 @@ npm audit and device QA remain separate tasks.
 - Correcting attendance itself (T1, W-a) is still the separate, future
   correction workflow. Billing corrections never edit attendance.
 
-## Amendment: Phase 4 revised (CP-10, proposed 2026-12-17)
+## Amendment: Phase 4 revised (CP-10, accepted 2026-12-17)
 
-Status: **proposed, awaiting approval** (CP-10a). It replaces "Attendance additions
+Status: **accepted**. CP-10b (backend) is built; the mobile app is CP-10c. It replaces "Attendance additions
 (Phase 4)" **only** where stated; K1, K7 and the visibility table stand. Goal: every
 session records the Client Manager the time is for, so the job view, TIME LOG and
 invoicing group by Client Manager + Job. **Pay never depends on it.**
@@ -1007,11 +1007,38 @@ A guard test pins every module that reads a batch's or correction's Client Manag
 
 Server first (migration, then the new field; old apps send none), then the app.
 
-### Decisions for you
+### Decisions (approved) and the crew-wide correction
 
-1. **Require a choice?** Proposed: the app **requires an answer** when the job's client uses
-   managers and has an active one, but "Not sure" is an explicit option (stored null), as
-   "None" is for travel. Forcing a manager invites a wrong tap that nobody sees; a null is
-   listed by readiness and fixable by correction. Cost: more nulls to chase before invoicing.
-2. **Preselect a single active manager?** Proposed: **no**, as with lunch and travel: one tap
-   on the name or "Not sure". A default turns an unanswered question into a silent answer.
+- **D1.** The app **requires** the Client Manager question when the job's client uses
+  Client Managers and has at least one active one. "Not sure" is an explicit answer, sent as an
+  explicit `null` (so the app can tell it from an old queued event with no field) and stored as
+  null. On the server an explicit null and a missing field are the same: no choice, and they
+  replay each other. Nulls are listed by readiness, shown in the job view as a "No Client
+  Manager" group, and fixable by a correction.
+- **D2.** No preselection, even when a client has exactly one active Client Manager.
+- **D3.** TIME LOG sort: Client, Manager, Job#, Employee, Date, Start; rows with no Manager sort
+  after the named ones within a client.
+- **A1 (crew-wide correction).** A direct `client_manager` correction takes
+  `apply_to_batch: true` and then corrects **every session the same clock-in batch created**:
+  one approved correction (its own audit row) per session, in one transaction, under the
+  documented lock order (shared payroll lock, employee rows in id order, session rows in id
+  order). All or nothing: if any session would be refused (the actor's own, a pending Client
+  Manager correction, a client that does not use Client Managers, a manager not active for it,
+  or already that manager), nothing is written and `409 correction_batch_blocked` lists each
+  blocked session with its reason. Managers and Admins only; request, approve and reject stay per
+  session.
+
+### As built (CP-10b)
+
+- Migration `timekeeping/0009`; capability `attendance.choose_client_manager` for all four
+  roles (ADR 011); `effective_client_manager_id` in `selectors/attendance.py` is the only
+  reader of a batch's choice, pinned by `test_client_manager_readers.py`.
+- `has_pending_correction` now means a pending correction that can change **pay**;
+  `client_manager_correction_pending` is the other. `is_corrected` is times or lunch;
+  `client_manager_corrected` is the new flag. "Needs review" counts pay-kind pending
+  corrections only; Client Manager requests are in the Corrections list.
+- New codes: `correction_client_manager_invalid` (400), `correction_batch_blocked` (409). The
+  CP-8 `job_signoff_active` (409) will come from `refuse_if_signed_off`, a no-op seam today.
+- The job and assignment payloads carry `client_managers: [{id, name}]` beside `client`
+  (active managers of a client that uses them); email and phone appear only in the `clients/`
+  endpoints.

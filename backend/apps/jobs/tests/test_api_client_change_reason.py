@@ -196,7 +196,7 @@ def test_assignment_items_do_not_carry_the_flag(client_for, manager, worker, job
     for item in [*items, *crew["results"]]:
         assert FIELD not in item
         assert FIELD not in item["job"]
-        assert set(item["job"]) == {"id", "job_number", "name", "client"}
+        assert set(item["job"]) == {"id", "job_number", "name", "client", "client_managers"}
 
 
 # --- Query efficiency ----------------------------------------------------------------------
