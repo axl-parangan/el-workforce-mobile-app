@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from common.admin import ReadOnlyModelAdmin
 
-from .models import PayrollLine, PayrollRun, PayrollRunEvent
+from .models import JobPeriodSignOff, PayrollLine, PayrollRun, PayrollRunEvent
 
 # Payroll is created, approved and paid through payroll services (ADR 005).
 # The admin is for inspection only.
@@ -53,3 +53,9 @@ class PayrollLineAdmin(ReadOnlyModelAdmin):
 class PayrollRunEventAdmin(ReadOnlyModelAdmin):
     list_display = ("run", "action", "user", "at")
     list_filter = ("action",)
+
+
+@admin.register(JobPeriodSignOff)
+class JobPeriodSignOffAdmin(ReadOnlyModelAdmin):
+    list_display = ("job", "client_manager", "period_start", "status", "signed_by", "signed_at")
+    list_filter = ("status",)

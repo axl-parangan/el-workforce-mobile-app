@@ -246,6 +246,15 @@ is in [jobs.md](../api/jobs.md); the rules are in ADR 012.
 | Phase 2 A1 (field authorisation) | Restricted fields are refused with 403 before validation, even for `null` or invalid values; the service repeats the check. Accepted consequence: `lead_hand_id: null` from an Employee or Crew Leader is 403. | Implemented |
 | Phase 2b-3 confirmations | A Crew Leader clearing a client gets 403 `client_clear_forbidden`; `client_id: null` on an already-pending job is a 200 no-op; reasons are stored stripped with no length limit | Implemented |
 
+### Raised by job sign-off (CP-8, ADR 014; open, not blocking)
+
+| # | Question | Current behaviour |
+| --- | --- | --- |
+| SO-a | What invoicing does with **no-Client-Manager** groups | Signable with `warning: no_client_manager`; invoicing decides |
+| SO-b | A group that goes stale **after** its run is approved or paid | The sign-off stays stale (revoking and re-signing are locked while the run is approved or paid); reopen the run to re-sign. A paid run cannot be reopened, so its stale sign-offs stay as history until the invoicing phase decides |
+| SO-c | Should Managers be able to sign off | No (S3): Admins only. Approval itself stays with `payroll.manage` |
+| SO-d | Turning the gate on | `JOB_SIGNOFF_REQUIRED_FROM` is unset, so it is **off** until set to a pay-period start |
+
 ### Raised by client billing (open, not blocking)
 
 | # | Question | Current behaviour |
@@ -253,7 +262,7 @@ is in [jobs.md](../api/jobs.md); the rules are in ADR 012.
 | CB-a | Client portal or client user accounts | Not planned (ADR 010, Q3) |
 | CB-b | Invoice delivery: PDF, CSV, email | Deferred; invoices are viewed in the app |
 | CB-c | Travel billing rules | Travel is recorded and paid (CB8); how billing uses it is decided when billing resumes |
-| CB-d | Correcting the clock-in Client Manager choice in attendance | **Implemented (CP-10b, ADR 012 Phase 4 revised):** a `client_manager` correction through the ADR 013 workflow, pay-neutral, allowed on paid sessions, refused while a CP-8 sign-off is active (seam only until CP-8); Managers and Admins can correct a whole crew at once (`apply_to_batch`). *(Was: not possible.)* |
+| CB-d | Correcting the clock-in Client Manager choice in attendance | **Implemented (CP-10b, ADR 012 Phase 4 revised):** a `client_manager` correction through the ADR 013 workflow, pay-neutral, allowed on paid sessions, never refused because of a job sign-off, which goes stale instead (ADR 014, S6); Managers and Admins can correct a whole crew at once (`apply_to_batch`). *(Was: not possible.)* |
 | CB-e | A Crew Leader screen for browsing clients | Crew Leaders hold `clients.view`, but in Phase 1 it is API-only (names, no contact details). The mobile Clients screens are Manager and Admin only. |
 | CB-f | **Existing jobs still need manual classification.** Every job that existed before `jobs.0002` is client-pending. | **Still open.** No job is classified automatically. Managers and Admins classify jobs with `PUT jobs/{id}/client/` (API only until Phase 2e); every change is audited. The report helps but decides nothing. |
 | CB-g | **Reconciliation report** that lists client-pending jobs and suggests internal candidates | **Implemented (Phase 2d)**: see the [runbook](job-reconciliation.md). Read-only, no `--apply`. **Limits:** the rules come from the workbook and may need tuning on the real job list (run `--scope all` on a copy first); ADMIN/office, Training and Demo are always ambiguous until the business rules are set; only `job_number` and `name` are matched; command-line only, no app screen. |

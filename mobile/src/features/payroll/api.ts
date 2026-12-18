@@ -1,7 +1,7 @@
 import { apiDownloadText, apiRequest } from '@/api/client';
 import { withQuery } from '@/api/pagination';
 
-import { periodsSchema, previewSchema, runDetailSchema } from './schemas';
+import { periodsSchema, previewSchema, runDetailSchema, signoffSchema } from './schemas';
 
 // Payroll is online only (Managers and Admins, payroll.manage). Nothing is queued.
 
@@ -53,4 +53,29 @@ export function exportPath(id: number, kind: ExportKind): string {
 /** The run as CSV text (UTF-8, byte-order mark removed) and its file name. */
 export function exportRunCsv(id: number, kind: ExportKind) {
   return apiDownloadText(exportPath(id, kind));
+}
+
+/** Admins only (`payroll.sign_off_jobs`). `clientManagerId` null is the "No Client Manager" group. */
+export function signOffGroup(input: {
+  jobId: number;
+  clientManagerId: number | null;
+  periodStart: string;
+}) {
+  return apiRequest('/payroll/signoffs/', {
+    method: 'POST',
+    body: {
+      job_id: input.jobId,
+      client_manager_id: input.clientManagerId,
+      period_start: input.periodStart,
+    },
+    schema: signoffSchema,
+  });
+}
+
+export function revokeSignOff(id: number, reason: string) {
+  return apiRequest(`/payroll/signoffs/${id}/revoke/`, {
+    method: 'POST',
+    body: { reason },
+    schema: signoffSchema,
+  });
 }

@@ -11,7 +11,8 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.payroll.models import PayrollRun, PayrollRunEvent
+from apps.payroll.models import JobPeriodSignOff, PayrollRun, PayrollRunEvent
+from apps.payroll.selectors.signoffs import WARNING_NO_CLIENT_MANAGER, GroupState, brief
 from apps.payroll.services.runs import approvable_from
 from common.pay_periods import PayPeriod, period_for
 
@@ -109,4 +110,55 @@ def event_data(event: PayrollRunEvent) -> dict:
         "at": _encode(event.at),
         "reason": event.reason,
         "summary_totals": event.summary_totals,
+    }
+
+
+class SignOffSerializer(serializers.Serializer):
+    """Sign off a job group: ``client_manager_id`` is required and may be null (no manager)."""
+
+    job_id = serializers.IntegerField()
+    client_manager_id = serializers.IntegerField(allow_null=True)
+    period_start = serializers.DateField()
+
+    def validate_period_start(self, value: date) -> PayPeriod:
+        return PeriodStartSerializer().validate_period_start(value)
+
+
+class RevokeSerializer(serializers.Serializer):
+    # Blank is checked by the service (400 with details on ``reason``).
+    reason = serializers.CharField(allow_blank=True, trim_whitespace=True, max_length=2000)
+
+
+def signoff_data(signoff: JobPeriodSignOff) -> dict:
+    """A sign-off: who, when, its hours (never money) and, if revoked, who and why."""
+    job = signoff.job
+    manager = signoff.client_manager
+    return _encode(
+        {
+            "id": signoff.pk,
+            "status": signoff.status,
+            "job": {"id": job.pk, "job_number": job.job_number},
+            "client_manager": None if manager is None else {"id": manager.pk, "name": manager.name},
+            "period_start": signoff.period_start,
+            "period_end": signoff.period_end,
+            "signed_by": person(signoff.signed_by),
+            "signed_at": signoff.signed_at,
+            "totals": signoff.totals,
+            "includes_own_sessions": signoff.includes_own_sessions,
+            "warning": (
+                WARNING_NO_CLIENT_MANAGER
+                if manager is None and job.client_id and job.client.uses_client_managers
+                else None
+            ),
+            "revoked_by": person(signoff.revoked_by),
+            "revoked_at": signoff.revoked_at,
+            "revoke_reason": signoff.revoke_reason,
+        }
+    )
+
+
+def group_state_data(state: GroupState) -> dict:
+    return {
+        **brief(state),
+        "signoff": None if state.signoff is None else signoff_data(state.signoff),
     }

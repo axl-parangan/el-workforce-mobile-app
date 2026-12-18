@@ -1,4 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 
 import {
   Banner,
@@ -13,12 +14,13 @@ import {
 import { formatDateTime } from '@/lib/company-time';
 
 import { PayrollGate } from '../components/payroll-gate';
-import { PayrollSummary } from '../components/payroll-summary';
+import { PayrollSummary, type GroupFocus } from '../components/payroll-summary';
+import { SignOffGateCard } from '../components/signoff-gate';
 import { ExportButtons, RunActions } from '../components/run-actions';
 import { RunHistory } from '../components/run-history';
 import { describePayrollError, periodLabel } from '../format';
 import { useRun } from '../hooks';
-import { RUN_STATUS_LABELS, type RunDetail } from '../schemas';
+import { RUN_STATUS_LABELS, type RunDetail, type SignOffGroup } from '../schemas';
 
 export function PayrollRunScreen() {
   return (
@@ -45,6 +47,10 @@ function Run() {
 }
 
 function RunBody({ run }: { run: RunDetail }) {
+  const [refused, setRefused] = useState<SignOffGroup[] | null>(null);
+  const [focus, setFocus] = useState<GroupFocus | null>(null);
+  // The groups of a just-refused approval are fresher than the run's own data.
+  const blocking = run.status === 'draft' ? (refused ?? run.signoff_gate?.blocking ?? []) : [];
   return (
     <>
       <Card testID="payroll-run-header">
@@ -69,8 +75,18 @@ function RunBody({ run }: { run: RunDetail }) {
       {run.status === 'cancelled' ? (
         <Banner tone="info">This run was cancelled and pays nothing.</Banner>
       ) : null}
-      <RunActions run={run} />
-      <PayrollSummary summary={run} />
+      <RunActions run={run} onBlocked={setRefused} />
+      <SignOffGateCard
+        groups={run.signoff_gate?.applies || refused ? blocking : []}
+        onGo={(group) =>
+          setFocus({
+            jobId: group.job_id,
+            managerId: group.client_manager?.id ?? null,
+            nonce: Date.now(),
+          })
+        }
+      />
+      <PayrollSummary summary={run} focus={focus} />
       <SectionHeader>Export</SectionHeader>
       <ExportButtons run={run} />
       <RunHistory events={run.events} />

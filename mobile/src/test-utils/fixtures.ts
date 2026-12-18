@@ -34,7 +34,7 @@ const MANAGER = [
   'jobs.edit_any',
   'jobs.view_any',
 ];
-const ADMIN = [...MANAGER, 'accounts.manage_managers'];
+const ADMIN = [...MANAGER, 'accounts.manage_managers', 'payroll.sign_off_jobs'];
 
 const ROLE_CAPABILITIES = { worker: EMPLOYEE, leadhand: LEADHAND, manager: MANAGER, admin: ADMIN };
 

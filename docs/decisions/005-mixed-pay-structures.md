@@ -226,6 +226,15 @@ Job# → Employee → Start/Finish/Travel) and feeding invoicing later.
 - Summaries list each employee-day's sessions, and the `timelog` CSV has one row
   per session in the spreadsheet's layout ([API](../api/payroll.md)).
 
+### Job sign-off gate (CP-8, ADR 014)
+
+Approval is refused with `job_signoff_required` (409) unless every job group (job, effective
+Client Manager) that has lines in the run has a **current** sign-off by an Admin. It applies only
+to runs whose `period_start >= JOB_SIGNOFF_REQUIRED_FROM` (unset: off). It is checked **after**
+the period-ended and stale-draft checks, inside the same exclusive payroll lock. A sign-off is
+about hours only, so an hourly rate change never makes it stale. See
+[ADR 014](014-job-signoff.md).
+
 ## Deferred (requires schema additions when needed)
 
 - **Rate history** (effective-dated) and **compensation types** (daily,

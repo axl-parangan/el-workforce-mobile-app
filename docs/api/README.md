@@ -85,7 +85,8 @@ Domain endpoints:
 - **Clients**: clients and Client Managers (Managers and Admins manage;
   Crew Leaders browse names). See [clients.md](clients.md).
 - **Payroll**: pay periods, a preview, and payroll runs (create, regenerate,
-  approve, mark paid, cancel) for Managers and Admins (`payroll.manage`).
+  approve, mark paid, cancel) for Managers and Admins (`payroll.manage`), and job sign-off
+  (Admins sign off and revoke: `payroll.sign_off_jobs`; Managers see the status).
   See [payroll.md](payroll.md).
 - Team notes endpoints are not implemented yet.
 

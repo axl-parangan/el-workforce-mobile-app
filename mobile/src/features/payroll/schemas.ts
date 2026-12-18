@@ -58,6 +58,54 @@ export const employeeSummarySchema = z.object({
 });
 export type EmployeeSummary = z.infer<typeof employeeSummarySchema>;
 
+/** A job group's sign-off state (ADR 014): hours only, never money. */
+export const signoffStateSchema = z.enum(['missing', 'current', 'stale']);
+export type SignOffState = z.infer<typeof signoffStateSchema>;
+
+/** A job group as the sign-off endpoints and `job_signoff_required` list it. */
+export const signoffGroupSchema = z.object({
+  job_id: int,
+  job_number: z.string(),
+  client_name: z.string(),
+  client_manager: person,
+  state: signoffStateSchema,
+  reasons: z.array(z.string()).optional().catch([]).default([]),
+  warning: z.string().nullable().optional().catch(null),
+  session_count: int,
+  totals: z.object({ payable_seconds: int }).passthrough(),
+  signoff_id: int.nullable().optional().catch(null),
+});
+export type SignOffGroup = z.infer<typeof signoffGroupSchema>;
+
+export const signoffGateSchema = z.object({
+  applies: z.boolean(),
+  required_from: z.string().nullable().optional().catch(null),
+  blocking: z.array(signoffGroupSchema).optional().catch([]).default([]),
+});
+export type SignOffGate = z.infer<typeof signoffGateSchema>;
+
+/** A sign-off as returned by POST signoffs/ and revoke. */
+export const signoffSchema = z.object({
+  id: int,
+  status: z.enum(['active', 'revoked']),
+  includes_own_sessions: z.boolean().optional().catch(false).default(false),
+  warning: z.string().nullable().optional().catch(null),
+});
+export type SignOff = z.infer<typeof signoffSchema>;
+
+export const SIGNOFF_STATE_LABELS: Record<SignOffState, string> = {
+  current: 'Signed off',
+  stale: 'Changed since sign-off',
+  missing: 'Not signed off',
+};
+
+export const SIGNOFF_REASON_LABELS: Record<string, string> = {
+  sessions_added: 'a session was added',
+  sessions_removed: 'a session was removed',
+  hours_changed: 'hours changed',
+  group_empty: 'no hours any more',
+};
+
 /** The job view: one group per (job, client manager). The manager is null until captured. */
 export const jobGroupSchema = z.object({
   job_id: int,
@@ -67,6 +115,10 @@ export const jobGroupSchema = z.object({
   client_manager: person.optional().default(null),
   /** Whether the client uses Client Managers: a null manager then reads "No Client Manager". */
   client_uses_client_managers: z.boolean().optional().catch(false),
+  /** Job sign-off (ADR 014). Missing from older servers: no badge, no actions. */
+  signoff_state: signoffStateSchema.optional().catch(undefined),
+  signoff_id: int.nullable().optional().catch(null),
+  signoff_warning: z.string().nullable().optional().catch(null),
   ...totals,
   employees: z.array(
     z.object({
@@ -116,6 +168,8 @@ const summary = {
   warnings: z.array(warningEntrySchema),
   /** Drafts and previews only; absent for approved and paid runs. */
   excluded: z.array(exclusionSchema).optional(),
+  /** Whether approval needs sign-offs for this period, and which groups hold it. */
+  signoff_gate: signoffGateSchema.optional().catch(undefined),
 };
 
 export const previewSchema = z.object(summary);

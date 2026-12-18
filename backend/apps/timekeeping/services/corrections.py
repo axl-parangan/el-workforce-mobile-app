@@ -478,14 +478,6 @@ def _request_lunch(
 # --- Client Manager corrections (ADR 012, Phase 4 revised) --------------------------------
 
 
-def refuse_if_signed_off(session: WorkSession) -> None:
-    """Refuse a Client Manager change while an active job sign-off covers the session.
-
-    CP-8 (Admin job sign-off) will raise ``job_signoff_active`` (409) here. Until it exists
-    there is nothing to check, so this does nothing. Payroll locks are deliberately **not**
-    checked: a Client Manager change never changes pay, so it is allowed on paid sessions."""
-
-
 def _clean_kind_fields(
     kind: str,
     *,
@@ -679,7 +671,6 @@ def _direct_client_manager_for_batch(
                         "You cannot correct your own attendance.",
                         code="cannot_correct_own_session",
                     )
-                refuse_if_signed_off(session)
                 _prepare_client_manager(session, manager_id, check_pending=True)
                 changing.append(session)
             except ApplicationError as error:
@@ -746,7 +737,6 @@ def request_correction(
             # Someone else's session: indistinguishable from one that does not exist.
             raise CorrectionNotFoundError("No such work session.")
         if kind == CorrectionKind.CLIENT_MANAGER:
-            refuse_if_signed_off(session)
             _prepare_client_manager(session, requested_client_manager_id, check_pending=True)
             return _create_client_manager(
                 session,
@@ -807,9 +797,9 @@ def approve_correction(
         _refuse_own(actor, session)
         _require_pending(correction)
         if correction.kind == CorrectionKind.CLIENT_MANAGER:
-            # Pay-neutral: no payroll-lock check. Re-checked now: still allowed (no active
-            # sign-off), the manager still valid, and not already the effective one.
-            refuse_if_signed_off(session)
+            # Pay-neutral: no payroll-lock check, and never refused because of a job sign-off
+            # (it only goes stale). Re-checked now: the manager still valid, and not already
+            # the effective one.
             _prepare_client_manager(
                 session, correction.requested_client_manager_id, check_pending=False
             )
@@ -904,7 +894,6 @@ def direct_correction(
         session = _lock(session_id)
         _refuse_own(actor, session)
         if kind == CorrectionKind.CLIENT_MANAGER:
-            refuse_if_signed_off(session)
             _prepare_client_manager(session, requested_client_manager_id, check_pending=True)
             return _create_client_manager(
                 session,

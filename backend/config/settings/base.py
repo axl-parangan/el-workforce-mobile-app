@@ -179,6 +179,15 @@ try:
 except ValueError as error:
     raise ImproperlyConfigured("PAYROLL_START_DATE must be a date, YYYY-MM-DD.") from error
 
+# The first pay period (its start date) whose payroll approval requires every job group to be
+# signed off by an Admin (ADR 014). Unset (the default): the gate is off. Must be the first day
+# of a pay period (system check ``payroll.E002``).
+_signoff_from = env("JOB_SIGNOFF_REQUIRED_FROM", default="").strip()
+try:
+    JOB_SIGNOFF_REQUIRED_FROM = date.fromisoformat(_signoff_from) if _signoff_from else None
+except ValueError as error:
+    raise ImproperlyConfigured("JOB_SIGNOFF_REQUIRED_FROM must be a date, YYYY-MM-DD.") from error
+
 # ---------------------------------------------------------------------------
 # Static files
 # ---------------------------------------------------------------------------

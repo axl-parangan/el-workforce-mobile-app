@@ -20,6 +20,7 @@ import { useRolePath } from '@/features/auth/capabilities';
 import { formatTime } from '@/lib/company-time';
 
 import { hoursFromSeconds, money, paidHours } from '../format';
+import { SignOffControls } from './signoff-controls';
 import {
   WARNING_LABELS,
   type DaySession,
@@ -31,13 +32,33 @@ import {
 
 type View_ = 'employee' | 'job';
 
+/** One job group: its job and Client Manager (null: "No Client Manager"). */
+export type GroupFocus = { jobId: number; managerId: number | null; nonce: number };
+
 /**
  * Totals, per-employee rows that expand to jobs and days, review warnings and
  * (drafts and previews only) the employee-days held back.
  */
-export function PayrollSummary({ summary }: { summary: PayrollPreview }) {
+export function PayrollSummary({
+  summary,
+  focus = null,
+}: {
+  summary: PayrollPreview;
+  /** A job group to show in the By job view, opened (the shortcut from the approval gate). */
+  focus?: GroupFocus | null;
+}) {
   const { totals } = summary;
-  const [view, setView] = useState<View_>('employee');
+  // A focus (the shortcut from the approval gate) opens the By job view; the user's own choice
+  // wins again once they pick a view after it.
+  const focusNonce = focus?.nonce ?? -1;
+  const [choice, setChoice] = useState<{ view: View_; nonce: number }>({
+    view: 'employee',
+    nonce: -1,
+  });
+  const view: View_ = choice.nonce === focusNonce ? choice.view : focus ? 'job' : choice.view;
+  const setView = (next: View_) => setChoice({ view: next, nonce: focusNonce });
+  const status = (summary as { status?: string }).status;
+  const locked = status === 'approved' || status === 'paid';
   return (
     <>
       <Card testID="payroll-totals">
@@ -82,7 +103,12 @@ export function PayrollSummary({ summary }: { summary: PayrollPreview }) {
           </ListCard>
         </>
       ) : (
-        <JobView jobs={summary.jobs} />
+        <JobView
+          jobs={summary.jobs}
+          periodStart={summary.period_start}
+          locked={locked}
+          focus={focus}
+        />
       )}
 
       {summary.warnings.length ? (
@@ -235,7 +261,17 @@ function SessionLine({ session }: { session: DaySession }) {
 }
 
 /** Client → job rows (hours and pay), which expand to employees and then days. */
-function JobView({ jobs }: { jobs: JobGroup[] }) {
+function JobView({
+  jobs,
+  periodStart,
+  locked,
+  focus,
+}: {
+  jobs: JobGroup[];
+  periodStart: string;
+  locked: boolean;
+  focus: GroupFocus | null;
+}) {
   if (jobs.length === 0) {
     return (
       <Body muted testID="payroll-no-jobs">
@@ -283,7 +319,13 @@ function JobView({ jobs }: { jobs: JobGroup[] }) {
                     ) : null}
                     <ListCard>
                       {rows.map((job) => (
-                        <JobRow key={`${job.job_id}-${managerId ?? 'none'}`} job={job} />
+                        <JobRow
+                          key={`${job.job_id}-${managerId ?? 'none'}`}
+                          job={job}
+                          periodStart={periodStart}
+                          locked={locked}
+                          focus={focus}
+                        />
                       ))}
                     </ListCard>
                   </View>
@@ -292,7 +334,13 @@ function JobView({ jobs }: { jobs: JobGroup[] }) {
             ) : (
               <ListCard>
                 {ofClient.map((job) => (
-                  <JobRow key={`${job.job_id}-none`} job={job} />
+                  <JobRow
+                    key={`${job.job_id}-none`}
+                    job={job}
+                    periodStart={periodStart}
+                    locked={locked}
+                    focus={focus}
+                  />
                 ))}
               </ListCard>
             )}
@@ -303,8 +351,25 @@ function JobView({ jobs }: { jobs: JobGroup[] }) {
   );
 }
 
-function JobRow({ job }: { job: JobGroup }) {
-  const [open, setOpen] = useState(false);
+function JobRow({
+  job,
+  periodStart,
+  locked,
+  focus,
+}: {
+  job: JobGroup;
+  periodStart: string;
+  locked: boolean;
+  focus: GroupFocus | null;
+}) {
+  const [manual, setManual] = useState<{ open: boolean; nonce: number } | null>(null);
+  const focused =
+    focus !== null &&
+    focus.jobId === job.job_id &&
+    focus.managerId === (job.client_manager?.id ?? null);
+  const nonce = focus?.nonce ?? -1;
+  const open = manual && manual.nonce === nonce ? manual.open : focused;
+  const setOpen = (update: (value: boolean) => boolean) => setManual({ open: update(open), nonce });
   return (
     <>
       <ListRow
@@ -314,6 +379,7 @@ function JobRow({ job }: { job: JobGroup }) {
         right={<Text style={styles.amount}>{money(job.final_amount)}</Text>}
         onPress={() => setOpen((value) => !value)}
       />
+      <SignOffControls job={job} periodStart={periodStart} locked={locked} />
       {open ? (
         <View style={styles.detail} testID={`job-${job.job_id}-detail`}>
           {job.employees.map((employee) => (

@@ -17,7 +17,9 @@ Approval (F1, F2, approved 2026-12-09) is refused:
   after its last day): ``payroll_period_not_ended``;
 - when the draft no longer matches what regenerating it would produce (a line
   added or removed, or any seconds, hours, rate or gross changed):
-  ``payroll_run_stale``. Regenerate, review, then approve.
+  ``payroll_run_stale``. Regenerate, review, then approve;
+- when a job group of the run is not signed off (or its sign-off is stale), for periods from
+  ``JOB_SIGNOFF_REQUIRED_FROM`` on (ADR 014): ``job_signoff_required``. Checked last.
 
 The acting ``user`` is recorded where the model has a field for it
 (``created_by``, ``approved_by``). Permission checks belong to the API layer
@@ -44,6 +46,7 @@ from apps.payroll.models import (
     PayrollRunStatus,
 )
 from apps.payroll.selectors.runs import calculate_period, stored_comparable
+from apps.payroll.services.signoffs import require_signed_off
 from apps.payroll.start_date import require_payable_period
 from common.exceptions import ApplicationError
 from common.pay_periods import PayPeriod
@@ -214,6 +217,7 @@ def approve(run: PayrollRun, user: User) -> PayrollRun:
                 "Regenerate it, review it, then approve.",
                 details=stale,
             )
+        require_signed_off(run)
         run.status = PayrollRunStatus.APPROVED
         run.approved_by = user
         run.approved_at = timezone.now()
