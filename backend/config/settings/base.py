@@ -55,6 +55,7 @@ LOCAL_APPS = [
     "apps.jobs",
     "apps.timekeeping",
     "apps.payroll",
+    "apps.billing",
     "apps.team_notes",
 ]
 

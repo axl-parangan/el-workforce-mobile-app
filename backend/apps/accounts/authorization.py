@@ -87,6 +87,12 @@ class Capability(StrEnum):
     # Managers see the sign-off status through payroll.manage.
     PAYROLL_SIGN_OFF_JOBS = "payroll.sign_off_jobs"
 
+    # --- Invoicing (ADR 015) -------------------------------------------------------------------
+    # See invoices and their billing view (hours only, no money).
+    INVOICING_VIEW = "invoicing.view"
+    # Build, refresh, issue and credit invoices (Admins only).
+    INVOICING_MANAGE = "invoicing.manage"
+
 
 _EMPLOYEE = frozenset(
     {
@@ -126,10 +132,15 @@ _MANAGER = _EMPLOYEE | {
     Capability.CLIENTS_MANAGE,
     Capability.JOBS_SET_CLIENT,
     Capability.PAYROLL_MANAGE,
+    Capability.INVOICING_VIEW,
 }
 
 # Admin: everything a Manager can do, plus managing Managers.
-_ADMIN = _MANAGER | {Capability.ACCOUNTS_MANAGE_MANAGERS, Capability.PAYROLL_SIGN_OFF_JOBS}
+_ADMIN = _MANAGER | {
+    Capability.ACCOUNTS_MANAGE_MANAGERS,
+    Capability.PAYROLL_SIGN_OFF_JOBS,
+    Capability.INVOICING_MANAGE,
+}
 
 ROLE_CAPABILITIES: dict[str, frozenset[Capability]] = {
     Role.WORKER: _EMPLOYEE,

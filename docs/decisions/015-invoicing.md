@@ -49,7 +49,9 @@ hours that cover every session**. Invoicing bills those hours. It never recalcul
   - I1 and "one open draft": partial unique on (`client`, `client_manager`, `period_start`) where
     `kind='invoice'` and `status IN ('draft','issued')`, `nulls_distinct=False`. A credited invoice leaves
     the index, so a new one can follow it.
-  - A credit note has `credits`; an invoice doesn't. One credit note per invoice (unique `credits`).
+  - A credit note has `credits`; an invoice doesn't. One credit note per invoice (unique `credits`). A credit
+    note is never itself credited. It is created as a draft inside the credit transaction (so its lines can
+    be added) and issued before that transaction commits; it is never visible as a draft.
   - `number`, `issued_at` and `issued_by` are set exactly when status isn't `draft`.
   - A null manager is allowed only for a client that doesn't use Client Managers (service, at build and issue).
   - Seconds identity `payable = elapsed − lunch + travel` on lines, as on `PayrollLine`.

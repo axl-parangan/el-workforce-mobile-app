@@ -1,3 +1,5 @@
+import { makeUser } from '@/test-utils/fixtures';
+
 import { Capability, can, rolePath } from './capabilities';
 import { currentUserSchema, type CurrentUser } from './schemas';
 
@@ -30,6 +32,24 @@ describe('can', () => {
 
   it('never infers capabilities from the role name', () => {
     expect(can(user({ role: 'admin', capabilities: [] }), Capability.jobsViewAny)).toBe(false);
+  });
+});
+
+describe('invoicing capabilities (ADR 015)', () => {
+  it('names the server capabilities', () => {
+    expect(Capability.invoicingView).toBe('invoicing.view');
+    expect(Capability.invoicingManage).toBe('invoicing.manage');
+  });
+
+  it('are held as the server grants them: Managers view, Admins also manage', () => {
+    const held = (role: Parameters<typeof makeUser>[0]) => ({
+      view: can(makeUser(role), Capability.invoicingView),
+      manage: can(makeUser(role), Capability.invoicingManage),
+    });
+    expect(held('worker')).toEqual({ view: false, manage: false });
+    expect(held('leadhand')).toEqual({ view: false, manage: false });
+    expect(held('manager')).toEqual({ view: true, manage: false });
+    expect(held('admin')).toEqual({ view: true, manage: true });
   });
 });
 
