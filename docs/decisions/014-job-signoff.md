@@ -56,8 +56,12 @@ not go ahead until they have. Invoices will later bill signed-off hours.
 - **S9. Revoke and re-sign.**
   - Revoking needs a reason and is refused while the period's run is approved or paid
     (`signoff_locked`, 409); it is allowed again after a reopen.
-  - The same lock stops a stale group being **re-signed** (which revokes the old sign-off) while
-    the run is approved or paid; a group with no sign-off yet can still be signed.
+  - **Amended 2026-12-20 (ADR 015, A1):** while the run is approved or paid, signing **may replace
+    a stale active sign-off** (the automatic "re-signed" revoke plus a new sign-off), because a
+    sign-off is hours-only and changes nothing in the run, and a Client Manager correction after
+    approval must be fixable without a payroll reopen. A group with no sign-off can be signed,
+    and a current one returns as before. Only the **manual** revoke stays refused
+    (`signoff_locked`) until a reopen.
   - A group with no lines cannot be signed (`signoff_group_empty`, 400).
   - A sign-off that includes the signer's own sessions is allowed and says so
     (`includes_own_sessions: true`, kept in the record).
@@ -88,8 +92,7 @@ and a sign-off never interleaves with an approval.
 
 - Approval is the Admin's checkpoint, and approval itself stays with `payroll.manage` (a Manager
   can approve once the Admin has signed everything).
-- A correction after approval makes the sign-off stale but changes nothing in the run; to
-  re-sign, reopen the run (a paid run can never be reopened, so its stale sign-offs stay as
-  history until invoicing decides).
+- A correction after approval makes the sign-off stale but changes nothing in the run; an Admin
+  re-signs the group (S9, amended), with no reopen. Only a manual revoke needs a reopen.
 - Open for invoicing: what to do with no-manager groups, and with groups that became stale
   after approval.

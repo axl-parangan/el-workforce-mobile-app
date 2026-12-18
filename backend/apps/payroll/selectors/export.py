@@ -343,12 +343,59 @@ def summary_rows(lines: list[ExportLine], *, period: PayPeriod, status: str) -> 
     return rows
 
 
-def _hours_2dp(seconds: int) -> Decimal:
+def hours_2dp(seconds: int) -> Decimal:
     return (Decimal(seconds) / Decimal(3600)).quantize(_HOURS_2DP, ROUND_HALF_UP)
 
 
 def _hhmm(instant: datetime | None) -> str:
     return to_company_time(instant).strftime("%H:%M") if instant else ""
+
+
+def corrected_text(corrected: bool) -> str:
+    """The TIME LOG's "Corrected" cell, shared with the invoice CSV."""
+    return "true" if corrected else "false"
+
+
+def timelog_row(
+    *,
+    work_date: date,
+    client_name: str,
+    manager_name: str,
+    job_number: str,
+    employee_name: str,
+    start: datetime | None,
+    finish: datetime | None,
+    elapsed_seconds: int,
+    lunch_deduction_seconds: int,
+    travel_seconds: int,
+    notes: str,
+    corrected: str,
+    session_id: int,
+) -> list:
+    """One TIME LOG row (see ``TIMELOG_COLUMNS``), from seconds. The single place the layout and
+    the 2-decimal hours are built, shared with the invoice CSV (ADR 015) so they never drift.
+
+    Work Hours = elapsed - lunch; Total Hours = Work Hours + Travel; each rounded once."""
+    work = elapsed_seconds - lunch_deduction_seconds
+    return [
+        work_date.isoformat(),
+        _DAYS[work_date.weekday()],
+        _MONTHS[work_date.month - 1],
+        work_date.year,
+        client_name,
+        manager_name,
+        job_number,
+        employee_name,
+        _hhmm(start),
+        _hhmm(finish),
+        hours_2dp(travel_seconds),
+        hours_2dp(work),
+        hours_2dp(work + travel_seconds),
+        notes,
+        hours_2dp(lunch_deduction_seconds),
+        corrected,
+        session_id,
+    ]
 
 
 def timelog_rows(lines: list[ExportLine]) -> list[list]:
@@ -374,25 +421,21 @@ def timelog_rows(lines: list[ExportLine]) -> list[list]:
         ),
     )
     return [
-        [
-            line.work_date.isoformat(),
-            _DAYS[line.work_date.weekday()],
-            _MONTHS[line.work_date.month - 1],
-            line.work_date.year,
-            line.client_name,
-            line.client_manager_name,
-            line.job_number,
-            line.employee_name,
-            _hhmm(line.clock_in),
-            _hhmm(line.clock_out),
-            _hours_2dp(line.travel_seconds),
-            _hours_2dp(line.elapsed_seconds - line.lunch_deduction_seconds),
-            _hours_2dp(line.elapsed_seconds - line.lunch_deduction_seconds + line.travel_seconds),
-            "",
-            _hours_2dp(line.lunch_deduction_seconds),
-            "true" if line.corrected else "false",
-            line.session_id,
-        ]
+        timelog_row(
+            work_date=line.work_date,
+            client_name=line.client_name,
+            manager_name=line.client_manager_name,
+            job_number=line.job_number,
+            employee_name=line.employee_name,
+            start=line.clock_in,
+            finish=line.clock_out,
+            elapsed_seconds=line.elapsed_seconds,
+            lunch_deduction_seconds=line.lunch_deduction_seconds,
+            travel_seconds=line.travel_seconds,
+            notes="",
+            corrected=corrected_text(line.corrected),
+            session_id=line.session_id,
+        )
         for line in ordered
     ]
 

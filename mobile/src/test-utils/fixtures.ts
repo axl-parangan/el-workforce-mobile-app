@@ -29,12 +29,13 @@ const MANAGER = [
   'attendance.view_any',
   'clients.manage',
   'payroll.manage',
+  'invoicing.view',
   'clients.view',
   'employees.view_any',
   'jobs.edit_any',
   'jobs.view_any',
 ];
-const ADMIN = [...MANAGER, 'accounts.manage_managers', 'payroll.sign_off_jobs'];
+const ADMIN = [...MANAGER, 'accounts.manage_managers', 'payroll.sign_off_jobs', 'invoicing.manage'];
 
 const ROLE_CAPABILITIES = { worker: EMPLOYEE, leadhand: LEADHAND, manager: MANAGER, admin: ADMIN };
 

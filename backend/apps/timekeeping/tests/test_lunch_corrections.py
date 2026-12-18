@@ -599,7 +599,8 @@ def test_migration_0008_keeps_existing_corrections_and_adds_the_lunch_checks():
         return migration_executor
 
     leaves = executor().loader.graph.leaf_nodes()
-    before = [leaf for leaf in leaves if leaf[0] != "timekeeping"] + [
+    # Billing sits on top of the latest timekeeping migration, so it is unapplied on the way back.
+    before = [leaf for leaf in leaves if leaf[0] not in ("timekeeping", "billing")] + [
         ("timekeeping", "0007_correction_travel_on_clock_out")
     ]
     ex = executor()

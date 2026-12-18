@@ -41,7 +41,7 @@ export function SignOffControls({
 }: {
   job: JobGroup;
   periodStart: string;
-  /** The period's run is approved or paid: re-signing and revoking are refused until a reopen. */
+  /** The period's run is approved or paid: revoking is refused until a reopen. */
   locked: boolean;
 }) {
   const state = job.signoff_state;
@@ -124,7 +124,7 @@ export function SignOffControls({
             <Button
               label={state === 'stale' ? 'Sign off again' : 'Sign off'}
               testID={`signoff-sign-${job.job_id}-${managerId ?? 'none'}`}
-              disabled={offline || (state === 'stale' && locked)}
+              disabled={offline}
               busy={sign.isPending}
               onPress={() => void confirmSign()}
             />
@@ -138,9 +138,10 @@ export function SignOffControls({
               onPress={() => setRevoking(true)}
             />
           ) : null}
-          {locked && state !== 'missing' ? (
+          {locked && job.signoff_id ? (
             <Body muted testID="signoff-locked">
-              The run is approved or paid. Reopen it to change this sign-off.
+              The run is approved or paid. Reopen it to revoke this sign-off (signing it again is
+              still allowed).
             </Body>
           ) : null}
           {revoking ? (

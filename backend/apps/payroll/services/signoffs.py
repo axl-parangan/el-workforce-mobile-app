@@ -83,8 +83,8 @@ def _locked(run: PayrollRun | None) -> bool:
 
 def _locked_error(run: PayrollRun) -> SignOffLockedError:
     return SignOffLockedError(
-        f"The payroll run for this period is {run.status}, so its sign-offs cannot be revoked "
-        "or replaced. Reopen the run first.",
+        f"The payroll run for this period is {run.status}, so a sign-off cannot be revoked. "
+        "Reopen the run first.",
         details={"run_id": run.pk, "run_status": run.status},
     )
 
@@ -96,7 +96,7 @@ def sign_off(
 
     Refused when the group has no lines in the period's lines (``signoff_group_empty``). Signing
     a group whose sign-off is already current changes nothing and returns it. A stale one is
-    revoked ("re-signed") and replaced, unless the period's run is approved or paid.
+    revoked ("re-signed") and replaced, also while the period's run is approved or paid.
     """
     require_payable_period(period)
     key = (job.pk, client_manager.pk if client_manager else None)
@@ -124,8 +124,9 @@ def sign_off(
         if existing is not None:
             if existing.snapshot == snapshot:
                 return existing
-            if _locked(run):
-                raise _locked_error(run)
+            # Replacing a stale sign-off is allowed on an approved or paid run (ADR 014 S9,
+            # amended): it is hours-only and changes nothing in the run. Only the manual
+            # ``revoke`` is locked.
             _revoke(existing, user, RE_SIGNED)
         employee_id = getattr(getattr(user, "employee", None), "pk", None)
         return JobPeriodSignOff.objects.create(

@@ -30,6 +30,8 @@ export const Capability = {
   clientsManage: 'clients.manage',
   payrollManage: 'payroll.manage',
   payrollSignOffJobs: 'payroll.sign_off_jobs',
+  invoicingView: 'invoicing.view',
+  invoicingManage: 'invoicing.manage',
 } as const;
 export type CapabilityName = (typeof Capability)[keyof typeof Capability];
 

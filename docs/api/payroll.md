@@ -33,7 +33,7 @@ standard envelope ([README](README.md)).
 | GET | `periods/` | `payroll.manage` | 200 | 400, 401, 403 |
 | GET | `preview/?period_start=` | `payroll.manage` | 200 | 400 (also `payroll_period_before_start`), 401, 403 |
 | GET | `signoffs/?period_start=` | `payroll.manage` | 200 | 400, 401, 403 |
-| POST | `signoffs/` | `payroll.sign_off_jobs` (Admins) | 201 | 400 (also `signoff_group_empty`, `payroll_period_before_start`), 401, 403, 409 `signoff_locked` |
+| POST | `signoffs/` | `payroll.sign_off_jobs` (Admins) | 201 | 400 (also `signoff_group_empty`, `payroll_period_before_start`), 401, 403 |
 | POST | `signoffs/{id}/revoke/` | `payroll.sign_off_jobs` (Admins) | 200 | 400 (blank `reason`), 401, 403, 404, 409 `signoff_locked`, `signoff_not_active` |
 | GET | `runs/` | `payroll.manage` | 200 | 401, 403, 404 (page past the end) |
 | POST | `runs/` | `payroll.manage` | 201 | 400 (also `payroll_period_before_start`), 401, 403, 409 `payroll_run_exists` |
@@ -172,11 +172,11 @@ required and may be `null` (the no-manager group). **201** with the sign-off:
 "signed_by", "signed_at", "totals", "includes_own_sessions", "warning", "revoked_by",
 "revoked_at", "revoke_reason"}`. `includes_own_sessions` is true when the group holds the signer's
 own sessions (allowed, and recorded). Signing a group that is already current returns it
-unchanged; signing a stale one revokes the old sign-off (reason `re-signed`) and creates a new one.
+unchanged; signing a stale one revokes the old sign-off (reason `re-signed`) and creates a new one, also while the run is approved or paid.
 Errors: **400** `signoff_group_empty` (no lines in the period for that group),
 `validation_error` (unknown ids, a period that is not a pay-period start, a missing
-`client_manager_id`), `payroll_period_before_start`; **409** `signoff_locked` (re-signing a stale
-group while the period's run is approved or paid).
+`client_manager_id`), `payroll_period_before_start`. Replacing a stale sign-off is allowed while the period's run is
+approved or paid (ADR 015, A1); only revoking is locked.
 
 `POST signoffs/{id}/revoke/` (`payroll.sign_off_jobs`), body `{"reason": "..."}` (required):
 **200** with the revoked sign-off. **409** `signoff_locked` while the period's run is approved or

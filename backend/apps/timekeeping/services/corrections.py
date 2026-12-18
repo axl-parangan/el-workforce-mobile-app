@@ -63,6 +63,7 @@ from apps.timekeeping.services.review import (
     refuse_if_in_locked_payroll,
 )
 from apps.workforce.models import Employee
+from common import session_locks
 from common.exceptions import ApplicationError
 from common.timezones import work_date_for
 
@@ -564,6 +565,9 @@ def _prepare_client_manager(
         raise CorrectionError(
             "That is already the Client Manager for this session.", code="correction_no_change"
         )
+    # An issued invoice locks the session and its target manager (ADR 015, I8). Every Client
+    # Manager path (request, approve, direct, crew-wide) reaches here; it fails closed.
+    session_locks.refuse_if_locked([session.pk], manager.pk)
     return manager
 
 

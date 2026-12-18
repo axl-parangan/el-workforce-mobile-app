@@ -241,3 +241,4 @@ production-ready:
 - [ADR 012: Clients, Client Managers, billing allocation and invoicing](docs/decisions/012-client-billing.md)
 - [ADR 013: Attendance corrections](docs/decisions/013-attendance-corrections.md)
 - [ADR 014: Job sign-off](docs/decisions/014-job-signoff.md)
+- [ADR 015: Invoicing](docs/decisions/015-invoicing.md) (backend complete; mobile screens next)

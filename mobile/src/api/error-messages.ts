@@ -48,6 +48,12 @@ const CODE_MESSAGES: Record<string, string> = {
     'That Client Manager is not active for this job’s client any more. Choose another.',
   correction_batch_blocked:
     'Nothing was changed: some sessions of this clock-in cannot be corrected.',
+  correction_invoice_locked:
+    'This session is on an issued invoice, so its Client Manager can’t be changed. An Admin must credit the invoice first.',
+  invoice_not_issued: 'Only an issued invoice can be credited. Refresh to see its current state.',
+  invoice_already_credited:
+    'This invoice has already been credited. Refresh to see its credit note.',
+  job_has_issued_invoice: 'This job is on an issued invoice, so its client can’t be changed.',
   correction_travel_not_allowed:
     'Travel time is only given for a clock-out time or when closing an open session.',
   session_overlaps_session:
@@ -61,7 +67,7 @@ const CODE_MESSAGES: Record<string, string> = {
   job_signoff_required:
     'Some job groups are not signed off, or changed since sign-off. An Admin must sign them off before this run can be approved.',
   signoff_locked:
-    'This period’s payroll run is approved or paid, so its sign-offs cannot be changed. Reopen the run first.',
+    'This period’s payroll run is approved or paid, so a sign-off cannot be revoked. Reopen the run first.',
   signoff_group_empty:
     'There are no hours for this job and Client Manager in this pay period, so there is nothing to sign off. Refresh and check again.',
   signoff_not_active: 'This sign-off was already revoked. Refresh to see its current state.',
@@ -73,6 +79,7 @@ const BLOCKED_REASONS: Record<string, string> = {
   correction_already_pending: 'a Client Manager change is already waiting',
   correction_kind_invalid: 'its client does not use Client Managers',
   correction_client_manager_invalid: 'that Client Manager is not active for its client',
+  correction_invoice_locked: 'it is on an issued invoice, or the move is onto one',
 };
 
 /** "Nothing was changed. Blocked: Ana (your own session); Bo (…)." from the 409's details. */
@@ -91,6 +98,19 @@ function describeBatchBlocked(details: unknown): string {
   return entries.length
     ? `Nothing was changed. Blocked: ${entries.join('; ')}.`
     : CODE_MESSAGES.correction_batch_blocked!;
+}
+
+/**
+ * The result of crediting with "reissue": the credit stands even when the new draft was refused.
+ * ``refusal`` is the server's ``{code, message}``; its message is shown as it is, with a plain
+ * fallback for codes the app knows.
+ */
+export function describeReissueRefusal(
+  refusal: { code: string; message?: string } | null | undefined,
+): string | null {
+  if (!refusal) return null;
+  const why = refusal.message || messageForCode(refusal.code, 'The new draft could not be built.');
+  return `The invoice was credited, but a new draft could not be made: ${why}`;
 }
 
 export function messageForCode(code: string, fallback?: string): string {

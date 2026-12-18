@@ -67,12 +67,15 @@ EXPECTED = {
         C.JOBS_SET_CLIENT,
         # 2026-12-09 (payroll MVP): payroll runs, lines and amounts.
         C.PAYROLL_MANAGE,
+        # 2026-12-20 (ADR 015): see invoices (hours only).
+        C.INVOICING_VIEW,
     },
 }
 # 2026-12-19 (ADR 014): only Admins sign off jobs for payroll.
 EXPECTED[Role.ADMIN] = EXPECTED[Role.MANAGER] | {
     C.ACCOUNTS_MANAGE_MANAGERS,
     C.PAYROLL_SIGN_OFF_JOBS,
+    C.INVOICING_MANAGE,  # 2026-12-20 (ADR 015): build, issue and credit invoices
 }
 
 
@@ -98,6 +101,8 @@ def test_leadhand_is_not_a_junior_manager():
         C.CLIENTS_MANAGE,
         C.PAYROLL_MANAGE,
         C.PAYROLL_SIGN_OFF_JOBS,
+        C.INVOICING_VIEW,
+        C.INVOICING_MANAGE,
     ):
         assert company_wide not in leadhand
     # jobs.view_any is shared with LeadHands (2026-11-21); it only widens what they see.
@@ -125,6 +130,8 @@ def test_employees_get_job_creation_and_nothing_else_new():
         C.JOBS_SET_CLIENT,
         C.PAYROLL_MANAGE,
         C.PAYROLL_SIGN_OFF_JOBS,
+        C.INVOICING_VIEW,
+        C.INVOICING_MANAGE,
     ):
         assert forbidden not in worker
 
@@ -203,3 +210,13 @@ def test_requires_needs_a_capability():
 def test_has_capability(make_user):
     assert has_capability(make_user(role=Role.MANAGER), C.ATTENDANCE_REVIEW)
     assert not has_capability(make_user(role=Role.LEADHAND), C.ATTENDANCE_REVIEW)
+
+
+def test_invoicing_is_viewed_by_managers_and_run_by_admins_only():
+    assert {r for r, caps in ROLE_CAPABILITIES.items() if C.INVOICING_VIEW in caps} == {
+        Role.MANAGER,
+        Role.ADMIN,
+    }
+    assert {r for r, caps in ROLE_CAPABILITIES.items() if C.INVOICING_MANAGE in caps} == {
+        Role.ADMIN
+    }

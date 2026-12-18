@@ -19,7 +19,8 @@ def executor() -> MigrationExecutor:
 
 def everything_but_payroll_0002():
     leaves = executor().loader.graph.leaf_nodes()
-    return [leaf for leaf in leaves if leaf[0] != "payroll"] + [BEFORE_PAYROLL]
+    # Billing sits on top of payroll's latest migration, so it is unapplied on the way back.
+    return [leaf for leaf in leaves if leaf[0] not in ("payroll", "billing")] + [BEFORE_PAYROLL]
 
 
 def migrate(targets):

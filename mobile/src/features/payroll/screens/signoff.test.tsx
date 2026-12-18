@@ -287,14 +287,14 @@ describe('Admins and Managers', () => {
     expect(screen.getByTestId('signoff-revoke-9-9')).toBeDisabled();
   });
 
-  it('disables revoking and re-signing while the run is approved, and says why', async () => {
+  it('disables revoking, but not signing again, while the run is approved, and says why', async () => {
     mockRun = makeRun({ status: 'approved', excluded: undefined });
     await render(<PayrollRunScreen />);
     await openJobView();
 
     expect(screen.getByTestId('signoff-revoke-9-9')).toBeDisabled();
-    expect(screen.getByTestId('signoff-sign-9-10')).toBeDisabled();
-    expect(screen.getByTestId('signoff-sign-9-none')).toBeEnabled(); // no sign-off to replace
+    expect(screen.getByTestId('signoff-sign-9-10')).toBeEnabled(); // replacing a stale one
+    expect(screen.getByTestId('signoff-sign-9-none')).toBeEnabled();
     expect(screen.getAllByTestId('signoff-locked').length).toBeGreaterThan(0);
   });
 

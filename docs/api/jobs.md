@@ -409,13 +409,13 @@ ADR 012). Consequences:
 | 400 `client_required` | Internal to client without a client |
 | 400 `client_inactive` | The newly selected client is inactive |
 | 400 `client_change_reason_required` | The job has any work session and the reason is empty |
+| 409 `job_has_issued_invoice` | An issued, uncredited invoice has lines of the job (`details.invoice_numbers`) |
 | 405 | `GET`, `POST`, `PATCH` and `DELETE` (`OPTIONS` is allowed) |
 
-**Not yet implemented:** billing checks. When billing allocations exist
-(Phase 5), a change will be refused with 409 once an invoice has locked any of
-the job's allocations, and unlocked allocations will be flagged for
-attribution. Until then no allocations exist, and nothing in this endpoint
-reads or changes attendance.
+**Invoices lock it (ADR 015, I8).** A change that actually changes the job's client or kind is
+refused with **409** `job_has_issued_invoice` (`details.invoice_numbers`) while an issued invoice that
+isn't credited has lines of the job; nothing is saved and no audit row is written. A no-op is never
+refused. Nothing in this endpoint reads or changes attendance.
 
 ### Client change history
 
