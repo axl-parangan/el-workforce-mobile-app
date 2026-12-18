@@ -83,6 +83,9 @@ class Capability(StrEnum):
     # Preview, create, regenerate, approve, mark paid and cancel payroll runs; read
     # their lines, rates and amounts.
     PAYROLL_MANAGE = "payroll.manage"
+    # Sign off and revoke a job group's hours for a pay period (ADR 014). Admins only;
+    # Managers see the sign-off status through payroll.manage.
+    PAYROLL_SIGN_OFF_JOBS = "payroll.sign_off_jobs"
 
 
 _EMPLOYEE = frozenset(
@@ -126,7 +129,7 @@ _MANAGER = _EMPLOYEE | {
 }
 
 # Admin: everything a Manager can do, plus managing Managers.
-_ADMIN = _MANAGER | {Capability.ACCOUNTS_MANAGE_MANAGERS}
+_ADMIN = _MANAGER | {Capability.ACCOUNTS_MANAGE_MANAGERS, Capability.PAYROLL_SIGN_OFF_JOBS}
 
 ROLE_CAPABILITIES: dict[str, frozenset[Capability]] = {
     Role.WORKER: _EMPLOYEE,

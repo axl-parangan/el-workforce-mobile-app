@@ -9,15 +9,31 @@ from django.db.models import Count, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.authorization import Capability
-from apps.payroll.models import PayrollRun, PayrollRunEvent, PayrollRunStatus
+from apps.clients.models import ClientManager
+from apps.jobs.models import Job
+from apps.payroll.models import (
+    JobPeriodSignOff,
+    PayrollRun,
+    PayrollRunEvent,
+    PayrollRunStatus,
+)
 from apps.payroll.selectors.export import run_csv
 from apps.payroll.selectors.runs import preview_period, run_summary
+from apps.payroll.selectors.signoffs import (
+    gate_applies,
+    gate_start,
+    group_states,
+    period_run,
+    with_signoff_states,
+)
 from apps.payroll.services import runs as services
+from apps.payroll.services import signoffs as signoff_services
 from apps.payroll.start_date import is_before_start
 from common.csv_safety import BOM
 from common.pagination import StandardPagination
@@ -28,6 +44,7 @@ from common.timezones import work_date_for
 from . import serializers as s
 
 CanManagePayroll = requires(Capability.PAYROLL_MANAGE)
+CanSignOffJobs = requires(Capability.PAYROLL_SIGN_OFF_JOBS)
 
 #: How many periods ``GET periods/`` lists around the requested one.
 PERIODS_BEFORE = 3
@@ -50,7 +67,11 @@ def _detail(run: PayrollRun, status_code=status.HTTP_200_OK) -> Response:
     return Response(
         {
             **s.run_data(run),
-            **s.summary_data(run_summary(run)),
+            **s.summary_data(
+                with_signoff_states(
+                    run_summary(run), PayPeriod(run.period_start, run.period_end), run
+                )
+            ),
             "events": [s.event_data(event) for event in events],  # newest first
         },
         status=status_code,
@@ -103,7 +124,9 @@ class PreviewView(APIView):
 
     def get(self, request: Request) -> Response:
         period = _validated(s.PeriodStartSerializer, request.query_params)["period_start"]
-        return Response(s.summary_data(preview_period(period)))
+        return Response(
+            s.summary_data(with_signoff_states(preview_period(period), period, period_run(period)))
+        )
 
 
 class RunListCreateView(APIView):
@@ -193,3 +216,62 @@ class ExportView(APIView):
         )
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
+
+
+def _signoff_queryset():
+    return JobPeriodSignOff.objects.select_related(
+        "job__client", "client_manager", "signed_by__employee", "revoked_by__employee"
+    )
+
+
+class SignOffListCreateView(APIView):
+    """Job sign-off (ADR 014). ``GET ?period_start=`` lists the period's job groups with their
+    sign-off state, and the period's sign-off history (``payroll.manage``). ``POST`` signs a group
+    off (``payroll.sign_off_jobs``, Admins)."""
+
+    def get_permissions(self):
+        permission = CanSignOffJobs if self.request.method == "POST" else CanManagePayroll
+        return [permission()]
+
+    def get(self, request: Request) -> Response:
+        period = _validated(s.PeriodStartSerializer, request.query_params)["period_start"]
+        run = period_run(period)
+        history = _signoff_queryset().filter(period_start=period.start)
+        return Response(
+            {
+                "period_start": period.start.isoformat(),
+                "period_end": period.end.isoformat(),
+                "gate": {
+                    "applies": gate_applies(period.start),
+                    "required_from": gate_start().isoformat() if gate_start() else None,
+                },
+                "run": None if run is None else {"id": run.pk, "status": run.status},
+                "results": [s.group_state_data(g) for g in group_states(period, run=run)],
+                "history": [s.signoff_data(so) for so in history],
+            }
+        )
+
+    def post(self, request: Request) -> Response:
+        data = _validated(s.SignOffSerializer, request.data)
+        job = Job.objects.filter(pk=data["job_id"]).first()
+        if job is None:
+            raise ValidationError({"job_id": ["No such job."]})
+        manager = None
+        if data["client_manager_id"] is not None:
+            manager = ClientManager.objects.filter(pk=data["client_manager_id"]).first()
+            if manager is None:
+                raise ValidationError({"client_manager_id": ["No such Client Manager."]})
+        signoff = signoff_services.sign_off(job, manager, data["period_start"], request.user)
+        return Response(
+            s.signoff_data(_signoff_queryset().get(pk=signoff.pk)), status=status.HTTP_201_CREATED
+        )
+
+
+class SignOffRevokeView(APIView):
+    permission_classes = (CanSignOffJobs,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        signoff = get_object_or_404(JobPeriodSignOff, pk=pk)
+        reason = _validated(s.RevokeSerializer, request.data)["reason"]
+        signoff_services.revoke(signoff, request.user, reason)
+        return Response(s.signoff_data(_signoff_queryset().get(pk=signoff.pk)))

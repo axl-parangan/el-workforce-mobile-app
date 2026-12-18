@@ -938,9 +938,10 @@ invoicing group by Client Manager + Job. **Pay never depends on it.**
   Managers and Admins, self and group punches (admin entries too). This replaces A1/CB6.
   `attendance.choose_client_manager` goes to all four roles (ADR 011 updated at build).
 - **R-B (confirmed, four refinements).** A new correction kind `client_manager`, same
-  workflow, roles and "never your own". Not refused for payroll locks; refused while an
-  active CP-8 job sign-off covers the session (a `refuse_if_signed_off` seam, a no-op until
-  CP-8). Replaces CB-d. Refinements: (1) it is **pay-neutral**, so a pending one never holds a
+  workflow, roles and "never your own". Not refused for payroll locks, and **never refused
+  because of a job sign-off**: a sign-off goes stale; it never blocks a correction (ADR 014, S6;
+  the `refuse_if_signed_off` seam was deleted). Issued invoices will lock in the invoicing phase.
+  Replaces CB-d. Refinements: (1) it is **pay-neutral**, so a pending one never holds a
   day back or counts in `has_pending_correction` for payroll, and must not block a pay
   correction: the one-pending-per-session index is split in two (pay kinds; `client_manager`);
   (2) `corrected` stays "times or lunch" (the CSV column), with a separate
@@ -1039,8 +1040,8 @@ Server first (migration, then the new field; old apps send none), then the app.
   `client_manager_correction_pending` is the other. `is_corrected` is times or lunch;
   `client_manager_corrected` is the new flag. "Needs review" counts pay-kind pending
   corrections only; Client Manager requests are in the Corrections list.
-- New codes: `correction_client_manager_invalid` (400), `correction_batch_blocked` (409). The
-  CP-8 `job_signoff_active` (409) will come from `refuse_if_signed_off`, a no-op seam today.
+- New codes: `correction_client_manager_invalid` (400), `correction_batch_blocked` (409). A job
+  sign-off never refuses a correction (ADR 014, S6): there is no `job_signoff_active` error.
 - The job and assignment payloads carry `client_managers: [{id, name}]` beside `client`
   (active managers of a client that uses them); email and phone appear only in the `clients/`
   endpoints.

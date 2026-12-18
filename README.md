@@ -209,6 +209,11 @@ production-ready:
   start. Attendance before it is never paid by payroll
   ([ADR 005](docs/decisions/005-mixed-pay-structures.md)). Before go-live run
   `python manage.py payroll_readiness --period-start <date>` (read-only).
+- Set `JOB_SIGNOFF_REQUIRED_FROM` to a pay-period start (same rules) to require an
+  Admin's **job sign-off** of every job group before payroll approval for periods from
+  that date on ([ADR 014](docs/decisions/014-job-signoff.md)). Empty or unset (the
+  default): the gate is off and sign-off is optional. Readiness lists unsigned groups,
+  and fails (exit 1) on them only for periods the gate applies to.
 - Set `DJANGO_SETTINGS_MODULE=config.settings.production` (or `staging`),
   `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and the `POSTGRES_*`
   variables. TLS is expected to terminate at a proxy that sends
@@ -235,3 +240,4 @@ production-ready:
 - [ADR 011: Roles and centralised authorization](docs/decisions/011-roles-and-authorization.md)
 - [ADR 012: Clients, Client Managers, billing allocation and invoicing](docs/decisions/012-client-billing.md)
 - [ADR 013: Attendance corrections](docs/decisions/013-attendance-corrections.md)
+- [ADR 014: Job sign-off](docs/decisions/014-job-signoff.md)

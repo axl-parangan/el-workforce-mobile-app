@@ -278,33 +278,6 @@ def test_approval_re_checks_no_change(world, kim):
     assert code_of(lambda: approve(world, first)).code == "correction_no_change"
 
 
-def test_the_sign_off_seam_is_consulted_on_request_approve_and_direct(world, kim, monkeypatch):
-    session = work(world)
-    pending = ask(world, session, kim)
-
-    def refuse(_session):
-        raise svc.CorrectionConflictError("A job sign-off covers this.", code="job_signoff_active")
-
-    monkeypatch.setattr(svc, "refuse_if_signed_off", refuse)
-
-    assert code_of(lambda: approve(world, pending)).code == "job_signoff_active"
-    assert code_of(lambda: ask(world, work(world, who="lead"), kim, who="lead")).code == (
-        "job_signoff_active"
-    )
-    error = code_of(
-        lambda: svc.direct_correction(
-            actor=world["people"]["admin"].user,
-            session_id=session.pk,
-            kind="client_manager",
-            requested_client_manager_id=kim.pk,
-            reason=REASON,
-        )
-    )
-    assert error.code == "job_signoff_active"
-    pending.refresh_from_db()
-    assert pending.status == CorrectionStatus.PENDING
-
-
 # --- Pay-neutral ----------------------------------------------------------------------------------
 
 

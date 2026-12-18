@@ -660,7 +660,7 @@ Changes which Client Manager a session's time is for ([ADR 012](../decisions/012
   blocked entry has a `code`: `cannot_correct_own_session`, `correction_already_pending`,
   `correction_kind_invalid`, `correction_client_manager_invalid`), and nothing is written.
   `apply_to_batch` with another kind is **400** `validation_error`.
-- An active job sign-off will refuse it (409 `job_signoff_active`, CP-8); until then there is none.
+- A job sign-off never refuses it: the sign-off goes stale instead ([ADR 014](../decisions/014-job-signoff.md)).
 
 ### Decisions
 

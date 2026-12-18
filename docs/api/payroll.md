@@ -32,11 +32,14 @@ standard envelope ([README](README.md)).
 | --- | --- | --- | --- | --- |
 | GET | `periods/` | `payroll.manage` | 200 | 400, 401, 403 |
 | GET | `preview/?period_start=` | `payroll.manage` | 200 | 400 (also `payroll_period_before_start`), 401, 403 |
+| GET | `signoffs/?period_start=` | `payroll.manage` | 200 | 400, 401, 403 |
+| POST | `signoffs/` | `payroll.sign_off_jobs` (Admins) | 201 | 400 (also `signoff_group_empty`, `payroll_period_before_start`), 401, 403, 409 `signoff_locked` |
+| POST | `signoffs/{id}/revoke/` | `payroll.sign_off_jobs` (Admins) | 200 | 400 (blank `reason`), 401, 403, 404, 409 `signoff_locked`, `signoff_not_active` |
 | GET | `runs/` | `payroll.manage` | 200 | 401, 403, 404 (page past the end) |
 | POST | `runs/` | `payroll.manage` | 201 | 400 (also `payroll_period_before_start`), 401, 403, 409 `payroll_run_exists` |
 | GET | `runs/{id}/` | `payroll.manage` | 200 | 401, 403, 404 |
 | POST | `runs/{id}/regenerate/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft` |
-| POST | `runs/{id}/approve/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft`, `payroll_period_not_ended`, `payroll_run_stale` |
+| POST | `runs/{id}/approve/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft`, `payroll_period_not_ended`, `payroll_run_stale`, `job_signoff_required` |
 | POST | `runs/{id}/mark-paid/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_approved` |
 | POST | `runs/{id}/cancel/` | `payroll.manage` | 200 | 401, 403, 404, 409 `payroll_run_not_draft` |
 | POST | `runs/{id}/reopen/` | `payroll.manage` | 200 | 400 (blank or missing `reason`), 401, 403, 404, 409 `payroll_run_not_approved` |
@@ -103,7 +106,10 @@ run that is **not yet paid** can be **reopened** to draft, with a reason.
     its last day (`approvable_from` in every run payload);
   - when the draft is **stale**: a line would be added or removed, or any
     seconds, hours, rate or gross would differ if it were regenerated now.
-    Regenerate, check it, then approve. The approver may be the creator.
+    Regenerate, check it, then approve. The approver may be the creator;
+  - when the run's period starts on or after `JOB_SIGNOFF_REQUIRED_FROM` and a job group
+    of the run is not signed off, or its sign-off is stale: `job_signoff_required`
+    ([Job sign-off](#job-sign-off)). Checked last, after the two checks above.
 - **Approved and paid runs and their lines are read-only.** Their sessions can
   no longer be reviewed (`session_in_locked_payroll` from
   `POST staff/attendance/{id}/review/`). Corrections after approval are a
@@ -120,6 +126,69 @@ run that is **not yet paid** can be **reopened** to draft, with a reason.
 Staff session payloads show where each session stands:
 `payroll_status` = `unpaid`, `draft`, `approved` or `paid`, with no amounts
 (see [timekeeping.md](timekeeping.md#staff-attendance-and-review)).
+
+## Job sign-off
+
+An Admin signs off each **job group** (job, effective Client Manager; a null Client Manager is its
+own group) for a pay period ([ADR 014](../decisions/014-job-signoff.md)). The group's hours are
+its payroll lines: per session the work date and the elapsed, lunch, travel and payable seconds.
+**Hours only: no rate and no money anywhere in a sign-off.** "The period's lines" are the draft's
+would-be lines, an approved or paid run's stored lines, or a preview when there is no run.
+
+A sign-off is `current` while those lines equal its snapshot and `stale` otherwise (a session
+added or removed, any seconds changed); a group with none is `missing`. A rate change never makes
+it stale, and a sign-off **never blocks** a correction or review: it goes stale instead.
+
+`GET signoffs/?period_start=YYYY-MM-DD` (`payroll.manage`):
+
+```json
+{"period_start": "2026-11-22", "period_end": "2026-12-05",
+ "gate": {"applies": true, "required_from": "2026-11-22"},
+ "run": {"id": 7, "status": "draft"},
+ "results": [
+  {"job_id": 721, "job_number": "J-100", "client_id": 31, "client_name": "Acme Construction",
+   "client_uses_client_managers": true, "client_manager": {"id": 9, "name": "Jane Smith"},
+   "state": "stale", "reasons": ["sessions_removed"], "warning": null,
+   "session_count": 1, "signoff_id": 12,
+   "totals": {"session_count": 1, "elapsed_seconds": 14400, "lunch_deduction_seconds": 0,
+              "travel_seconds": 0, "payable_seconds": 14400},
+   "signoff": {"id": 12, "status": "active", "signed_by": {"id": 3, "name": "Ada Admin"},
+               "signed_at": "2026-12-09T10:00:00-05:00", "includes_own_sessions": false,
+               "totals": {"...": "as signed"}, "warning": null, "...": "see below"}}],
+ "history": ["every sign-off of the period, newest first, revoked ones included"]}
+```
+
+- `state`: `missing`, `current` or `stale`. `reasons` (stale only): `sessions_added`,
+  `sessions_removed`, `hours_changed`, `group_empty` (an active sign-off whose group has no lines
+  any more; `session_count` is 0 and it never blocks payroll).
+- `warning`: `no_client_manager` for a null-manager group of a client that uses Client Managers.
+  It can still be signed off (S8).
+- `totals` is the group's hours now; `signoff.totals` is what was signed.
+
+`POST signoffs/` (`payroll.sign_off_jobs`, Admins), body
+`{"job_id": 721, "client_manager_id": 9, "period_start": "2026-11-22"}`. `client_manager_id` is
+required and may be `null` (the no-manager group). **201** with the sign-off:
+`{"id", "status", "job": {"id", "job_number"}, "client_manager", "period_start", "period_end",
+"signed_by", "signed_at", "totals", "includes_own_sessions", "warning", "revoked_by",
+"revoked_at", "revoke_reason"}`. `includes_own_sessions` is true when the group holds the signer's
+own sessions (allowed, and recorded). Signing a group that is already current returns it
+unchanged; signing a stale one revokes the old sign-off (reason `re-signed`) and creates a new one.
+Errors: **400** `signoff_group_empty` (no lines in the period for that group),
+`validation_error` (unknown ids, a period that is not a pay-period start, a missing
+`client_manager_id`), `payroll_period_before_start`; **409** `signoff_locked` (re-signing a stale
+group while the period's run is approved or paid).
+
+`POST signoffs/{id}/revoke/` (`payroll.sign_off_jobs`), body `{"reason": "..."}` (required):
+**200** with the revoked sign-off. **409** `signoff_locked` while the period's run is approved or
+paid (allowed again after a reopen), `signoff_not_active` when it was already revoked.
+
+`job_signoff_required` (**409**, from approve): `details.groups` lists each blocking group as in
+`results` above (`state`, `reasons`, `totals`, `session_count`, `warning`, `client_manager`, ...).
+
+Preview and run detail add to each entry of `jobs`: `signoff_state` (`missing`, `current`,
+`stale`), `signoff_id` and `signoff_warning`; and to the payload `signoff_gate`:
+`{"applies": true, "required_from": "2026-11-22", "blocking": [...]}` where `blocking` lists the
+groups that would hold approval (empty for an approved or paid run, which has passed the gate).
 
 ## `GET periods/`
 
@@ -447,6 +516,9 @@ and lists:
 - open sessions, with how long each has been open;
 - pending corrections, and days held back by an unreviewed refused clock-out
   (`clock_out_rejected`);
+- job groups **not signed off, or changed since sign-off**: blocking (`NOT READY`) **only** when
+  the job sign-off gate applies to the period (`JOB_SIGNOFF_REQUIRED_FROM`), otherwise information
+  only;
 - sessions on Client Manager clients with **no Client Manager** (information only, never blocking:
   pay does not depend on it, but invoicing groups by it, and a correction can fix it);
 - days with review warnings (`travel_over_3h`, `payable_over_14h`,
@@ -461,7 +533,7 @@ lines as already paid. A draft's held-back days are recalculated with its lines
 counted as unpaid; for an approved or paid run they are the days not on any
 line.
 
-It ends with `READY` (none of the first three lists has anything) or
+It ends with `READY` (none of the blocking lists has anything) or
 `NOT READY`. Warnings and figures never block.
 
 **Exit status:** 0 when `READY`, **1** when `NOT READY` (the report is still

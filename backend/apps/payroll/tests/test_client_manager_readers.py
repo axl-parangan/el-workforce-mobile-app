@@ -203,7 +203,8 @@ def test_readiness_lists_sessions_with_no_client_manager_but_never_blocks(mixed)
     heading = "Sessions on Client Manager clients with no Client Manager (information only): 1"
     assert heading in text
     assert "  Acme Construction · J-ACME · Ada Admin · 2026-11-24" in text
-    assert "Jane Smith" not in text.split(heading)[1].split("\n\n")[0]
+    section = text.split(heading)[1].split("\nJob groups not signed off")[0]
+    assert "Jane Smith" not in section
     assert text.rstrip().endswith("\nREADY")  # information only
     assert status == 0
 

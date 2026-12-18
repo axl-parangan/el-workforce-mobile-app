@@ -9,7 +9,9 @@ rolled back, and it takes no locks.
 
 Ends with ``READY`` (nothing blocking) or ``NOT READY``: employees with sessions
 but no hourly rate, open sessions, pending corrections, or days held back by a
-refused clock-out. Review warnings and the figures never block.
+refused clock-out, and (only for periods the job sign-off gate applies to,
+``JOB_SIGNOFF_REQUIRED_FROM``) job groups that are not signed off or changed since sign-off.
+Review warnings and the figures never block.
 
 Exit status: 0 when READY, 1 when NOT READY (the report is still written to
 stdout), so a release script can stop on it. A bad ``--period-start`` is a
@@ -32,6 +34,8 @@ from apps.payroll.selectors.runs import (
     preview_period,
     run_summary,
 )
+from apps.payroll.selectors.signoffs import blocking as unsigned_groups
+from apps.payroll.selectors.signoffs import gate_applies, group_states
 from apps.payroll.services.calculations import (
     INCOMPLETE_CLOCK_OUT_REJECTED,
     WARNING_LUNCH_NOT_FULLY_DEDUCTED,
@@ -218,6 +222,26 @@ class Command(BaseCommand):
                 f"  {job.client.name} · {job.job_number} · {session.assignment.employee.name} · "
                 f"{session.work_date}"
             )
+
+        # Job sign-off (ADR 014): blocking only when the approval gate applies to the period
+        # (JOB_SIGNOFF_REQUIRED_FROM); otherwise information only.
+        gate = gate_applies(period.start)
+        unsigned = unsigned_groups(group_states(period, run=run))
+        lines += self._section(
+            "Job groups not signed off, or changed since sign-off"
+            + (" (blocks approval)" if gate else " (information only: the sign-off gate is off)"),
+            unsigned,
+        )
+        for state in unsigned:
+            group = state.group
+            manager = group.client_manager_name or "No Client Manager"
+            hours = state.totals["payable_seconds"] / 3600
+            lines.append(
+                f"  {group.client_name or 'No client'} · {group.job_number} · {manager} · "
+                f"{'changed since sign-off' if state.state == 'stale' else 'not signed off'} · "
+                f"{state.session_count} sessions · {hours:.2f} h"
+            )
+        blocking = blocking or (gate and bool(unsigned))
 
         lines += self._section("Payable hours and gross pay, as a run would compute them")
         for employee in summary["employees"]:

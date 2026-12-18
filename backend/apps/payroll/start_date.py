@@ -44,17 +44,24 @@ def require_payable_period(period: PayPeriod) -> None:
         )
 
 
-def start_date_problem(start) -> str | None:
-    """Why ``start`` is not a valid PAYROLL_START_DATE, or None."""
+def start_date_problem(start, setting: str = "PAYROLL_START_DATE") -> str | None:
+    """Why ``start`` is not a valid pay-period start date for ``setting``, or None."""
     if not isinstance(start, date):
-        return "PAYROLL_START_DATE must be a date."
+        return f"{setting} must be a date."
     first = period_for(start).start
     if first != start:
         return (
-            f"PAYROLL_START_DATE {start} does not start a pay period. Periods are 14 days "
+            f"{setting} {start} does not start a pay period. Periods are 14 days "
             f"from Sunday 2026-11-22; the period containing it starts on {first}."
         )
     return None
+
+
+def signoff_gate_problem(start) -> str | None:
+    """Why ``start`` is not a valid JOB_SIGNOFF_REQUIRED_FROM (None is valid: the gate is off)."""
+    if start is None:
+        return None
+    return start_date_problem(start, "JOB_SIGNOFF_REQUIRED_FROM")
 
 
 @register()
@@ -67,5 +74,20 @@ def check_payroll_start_date(app_configs, **kwargs):
             problem,
             hint="Set PAYROLL_START_DATE to the first day of a pay period, YYYY-MM-DD.",
             id="payroll.E001",
+        )
+    ]
+
+
+@register()
+def check_job_signoff_required_from(app_configs, **kwargs):
+    problem = signoff_gate_problem(getattr(settings, "JOB_SIGNOFF_REQUIRED_FROM", None))
+    if problem is None:
+        return []
+    return [
+        Error(
+            problem,
+            hint="Set JOB_SIGNOFF_REQUIRED_FROM to the first day of a pay period, YYYY-MM-DD, "
+            "or leave it empty to turn the job sign-off gate off.",
+            id="payroll.E002",
         )
     ]

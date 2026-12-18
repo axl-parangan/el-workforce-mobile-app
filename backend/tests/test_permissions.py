@@ -69,7 +69,11 @@ EXPECTED = {
         C.PAYROLL_MANAGE,
     },
 }
-EXPECTED[Role.ADMIN] = EXPECTED[Role.MANAGER] | {C.ACCOUNTS_MANAGE_MANAGERS}
+# 2026-12-19 (ADR 014): only Admins sign off jobs for payroll.
+EXPECTED[Role.ADMIN] = EXPECTED[Role.MANAGER] | {
+    C.ACCOUNTS_MANAGE_MANAGERS,
+    C.PAYROLL_SIGN_OFF_JOBS,
+}
 
 
 @pytest.mark.parametrize("role", Role.values)
@@ -93,6 +97,7 @@ def test_leadhand_is_not_a_junior_manager():
         C.EMPLOYEES_VIEW_ANY,
         C.CLIENTS_MANAGE,
         C.PAYROLL_MANAGE,
+        C.PAYROLL_SIGN_OFF_JOBS,
     ):
         assert company_wide not in leadhand
     # jobs.view_any is shared with LeadHands (2026-11-21); it only widens what they see.
@@ -119,6 +124,7 @@ def test_employees_get_job_creation_and_nothing_else_new():
         # Employees create client-pending jobs only (ADR 012).
         C.JOBS_SET_CLIENT,
         C.PAYROLL_MANAGE,
+        C.PAYROLL_SIGN_OFF_JOBS,
     ):
         assert forbidden not in worker
 

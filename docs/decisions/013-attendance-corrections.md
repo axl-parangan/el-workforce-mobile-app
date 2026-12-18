@@ -358,8 +358,8 @@ own" rule; differences:
 - Needs `Client.uses_client_managers` and an **active** manager of the job's client
   (`correction_client_manager_invalid`, `correction_kind_invalid`), differing from the effective
   one (`correction_no_change`); all re-checked at approval, where a refusal leaves it pending.
-- `refuse_if_signed_off(session)` is called on request, approve and direct; it does nothing until
-  CP-8 (`job_signoff_active`).
+- A job sign-off never blocks a correction: it goes stale and an Admin re-signs (ADR 014, S6).
+  Issued invoices will lock in the invoicing phase.
 - **Direct, crew-wide:** `apply_to_batch` (see ADR 012). Checks: `timekeeping_correction_kind_fields_match`
   (each kind has exactly its own fields; replaces `lunch_fields_match_kind`),
   `…_one_pending_per_session` (pay kinds) and `…_one_pending_client_manager_per_session`.
