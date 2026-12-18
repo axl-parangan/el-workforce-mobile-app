@@ -555,16 +555,22 @@ def test_the_response_matches_the_job_detail_payload(client_for, manager, client
     assert response.json()["client_change_requires_reason"] is False
 
 
-def test_no_client_manager_data_in_the_response(client_for, manager, client_job, acme, beta):
+def test_no_client_manager_contact_data_in_the_response(
+    client_for, manager, client_job, acme, beta
+):
     for client in (acme, beta):
         ClientManager.objects.create(
             client=client, name="Jane Contact", email="jane@example.com", phone="555-0100"
         )
 
-    text = json.dumps(put(client_for(manager.user), client_job, client_id=beta.pk).json())
+    beta.uses_client_managers = True
+    beta.save()
+    body = put(client_for(manager.user), client_job, client_id=beta.pk).json()
+    text = json.dumps(body)
 
-    for leaked in ("Jane Contact", "jane@example.com", "555-0100", '"client_managers"', '"email"'):
+    for leaked in ("jane@example.com", "555-0100", '"email"', '"phone"'):
         assert leaked not in text
+    assert [set(m) for m in body["client_managers"]] == [{"id", "name"}]  # names only (K7)
 
 
 def test_changing_the_client_leaves_attendance_and_assignments_untouched(

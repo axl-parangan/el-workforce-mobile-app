@@ -17,6 +17,7 @@ export default function AttendanceLayout() {
       <Stack.Screen name="corrections/[id]" options={{ title: 'Correction' }} />
       <Stack.Screen name="correct" options={{ title: 'Correct this session' }} />
       <Stack.Screen name="lunch" options={{ title: 'Change lunch' }} />
+      <Stack.Screen name="client-manager" options={{ title: 'Change Client Manager' }} />
     </Stack>
   );
 }

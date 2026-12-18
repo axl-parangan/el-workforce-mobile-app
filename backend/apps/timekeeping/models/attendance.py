@@ -40,6 +40,19 @@ class AttendanceBatch(models.Model):
     # Optional explanation, mainly for administrative entries (source=admin_entry).
     entry_reason = models.TextField(blank=True, default="")
 
+    # Clock-ins only (ADR 012, Phase 4 revised): the Client Manager the time is for. The
+    # validated choice (null unless the job's client uses Client Managers and the manager is
+    # an active one of that client) and the raw id the device sent, kept for the replay
+    # comparison and audit (K1). Never a reason to reject a punch.
+    client_manager = models.ForeignKey(
+        "clients.ClientManager",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="attendance_batches",
+    )
+    client_manager_requested_id = models.PositiveBigIntegerField(null=True, blank=True)
+
     # Sanitised by assess_punch_location: invalid values are stored as NULL.
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
@@ -57,6 +70,11 @@ class AttendanceBatch(models.Model):
         ordering = ("-captured_at",)
         verbose_name_plural = "attendance batches"
         constraints = [
+            models.CheckConstraint(
+                condition=Q(action_type=PunchType.CLOCK_IN)
+                | Q(client_manager__isnull=True, client_manager_requested_id__isnull=True),
+                name="timekeeping_batch_client_manager_clock_in_only",
+            ),
             models.CheckConstraint(
                 condition=Q(latitude__isnull=True, longitude__isnull=True)
                 | Q(latitude__isnull=False, longitude__isnull=False),

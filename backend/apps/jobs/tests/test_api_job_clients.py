@@ -310,14 +310,20 @@ def test_assignment_items_carry_the_client_only(
         "job_number": client_job.job_number,
         "name": client_job.name,
         "client": expected,
+        "client_managers": [],  # none created for this client
     }
 
 
-def test_no_client_manager_data_reaches_job_or_assignment_payloads(
-    client_for, admin, worker, client_job, acme, make_assignment
+def test_only_active_client_manager_names_reach_job_and_assignment_payloads(
+    client_for, admin, worker, leadhand, client_job, acme, make_assignment
 ):
-    ClientManager.objects.create(
+    """K7: names as ``{id, name}`` for the active managers of a client that uses them; email and
+    phone never; inactive managers never."""
+    jane = ClientManager.objects.create(
         client=acme, name="Jane Contact", email="jane@acme.example", phone="555-0100"
+    )
+    ClientManager.objects.create(
+        client=acme, name="Old Contact", email="old@acme.example", is_active=False
     )
     make_assignment(employee=worker, job=client_job)
     responses = [
@@ -326,18 +332,29 @@ def test_no_client_manager_data_reaches_job_or_assignment_payloads(
         client_for(admin.user).get(url("jobs:assignments", pk=client_job.pk)),
         client_for(worker.user).get(url("jobs:detail", pk=client_job.pk)),
         client_for(worker.user).get(url("assignments:mine")),
+        client_for(leadhand.user).get(url("jobs:list")),
     ]
     for response in responses:
         assert response.status_code == 200
         text = json.dumps(response.json())
-        for leaked in (
-            "Jane Contact",
-            "jane@acme.example",
-            "555-0100",
-            '"client_managers"',
-            '"email"',
-        ):
+        for leaked in ("jane@acme.example", "old@acme.example", "555-0100", '"email"', '"phone"'):
             assert leaked not in text
+        assert "Old Contact" not in text
+        assert f'[{{"id": {jane.pk}, "name": "Jane Contact"}}]' in text
+
+    mine = client_for(worker.user).get(url("assignments:mine")).json()["results"]
+    assert mine[0]["job"]["client_managers"] == [{"id": jane.pk, "name": "Jane Contact"}]
+
+
+def test_a_client_that_does_not_use_client_managers_shows_none(
+    client_for, worker, client_job, acme, make_assignment
+):
+    ClientManager.objects.create(client=acme, name="Jane Contact")
+    acme.uses_client_managers = False
+    acme.save()
+    make_assignment(employee=worker, job=client_job)
+    body = client_for(worker.user).get(url("jobs:detail", pk=client_job.pk)).json()
+    assert body["client_managers"] == []
 
 
 # --- Filters -------------------------------------------------------------------------------

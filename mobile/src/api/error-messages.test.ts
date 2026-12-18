@@ -37,3 +37,26 @@ it('explains the reversed-rejection refusal and the updated correction messages'
     /clock-out/,
   );
 });
+
+it('explains the Client Manager correction refusals', () => {
+  expect(describeError(new ApiError(400, 'correction_client_manager_invalid', 'x'))).toMatch(
+    /not active for this job’s client any more/,
+  );
+  expect(
+    describeError(
+      new ApiError(409, 'correction_already_pending', 'x', {
+        blocked_by: 'client_manager_correction',
+      }),
+    ),
+  ).toMatch(/Client Manager change for this session is already waiting/);
+  expect(describeError(new ApiError(400, 'correction_no_change', 'x'))).toMatch(/Client Manager/);
+});
+
+it('lists the sessions that blocked a crew-wide correction', () => {
+  const error = new ApiError(409, 'correction_batch_blocked', 'x', {
+    blocked: [
+      { session_id: 1, employee: { id: 1, name: 'Ana' }, code: 'cannot_correct_own_session' },
+    ],
+  });
+  expect(describeError(error)).toBe('Nothing was changed. Blocked: Ana (your own session).');
+});

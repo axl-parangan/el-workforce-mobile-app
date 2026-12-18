@@ -29,6 +29,7 @@ from rest_framework import status
 
 from apps.accounts.authorization import Capability, has_any_capability, has_capability
 from apps.accounts.models import User
+from apps.clients.models import ClientManager
 from apps.jobs.models import Job
 from apps.jobs.selectors.scope import can_record_attendance_for_others
 from apps.timekeeping.models import (
@@ -99,6 +100,14 @@ class AttendanceEvent:
     # Clock-outs only: travel to the site in minutes (None = not answered). One
     # value per event; a group clock-out copies it to every employee's item.
     travel_minutes: int | None = None
+    # Clock-ins only (ADR 012, Phase 4 revised): the Client Manager id the device chose
+    # (raw: None = no choice, "Not sure" or an old event). One per event, also for a group.
+    client_manager_id: int | None = None
+
+    @property
+    def requested_client_manager_id(self) -> int | None:
+        """The raw id that counts for this event: only a clock-in carries one."""
+        return self.client_manager_id if self.action_type == PunchType.CLOCK_IN else None
 
     @property
     def is_group(self) -> bool:
@@ -241,6 +250,10 @@ def _replay(batch: AttendanceBatch, *, actor: User, event: AttendanceEvent) -> A
         and {item.employee_id for item in batch.items.all()} == expected_employees
         and _same_workday_finish(batch, event)
         and all(item.travel_minutes == event.travel_minutes for item in batch.items.all())
+        # K1: the raw id is compared, not the validated one, so a retry that asks for a
+        # different manager conflicts even when neither was valid. ``None`` = no choice,
+        # whether the field was missing (old events) or an explicit null ("Not sure").
+        and batch.client_manager_requested_id == event.requested_client_manager_id
     )
     if not same_event:
         raise IdempotencyConflictError(
@@ -304,6 +317,8 @@ def _create_batch(
         captured_at=event.captured_at,
         received_at=received_at,
         entry_reason=event.reason,
+        client_manager=_validated_client_manager(actor, event),
+        client_manager_requested_id=event.requested_client_manager_id,
         latitude=coordinates.latitude if coordinates else None,
         longitude=coordinates.longitude if coordinates else None,
         accuracy_meters=assessment.accuracy_meters,
@@ -311,6 +326,21 @@ def _create_batch(
         location_status=assessment.status,
         location_flags=list(assessment.flags),
     )
+
+
+def _validated_client_manager(actor: User, event: AttendanceEvent) -> ClientManager | None:
+    """The chosen Client Manager, if it is a valid choice; otherwise None. Never raises.
+
+    Valid: the performer may choose, the job's client uses Client Managers, and the id is an
+    **active** manager of **that** client. An invalid, inactive, foreign or missing choice never
+    rejects a punch: attendance matters more, and a correction can fix the manager later."""
+    raw = event.requested_client_manager_id
+    client = event.job.client
+    if raw is None or client is None or not client.uses_client_managers:
+        return None
+    if not has_capability(actor, Capability.ATTENDANCE_CHOOSE_CLIENT_MANAGER):
+        return None
+    return ClientManager.objects.filter(pk=raw, client_id=client.pk, is_active=True).first()
 
 
 def _batch_exception_flags(batch: AttendanceBatch, assessment: LocationAssessment) -> list[str]:

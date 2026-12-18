@@ -313,6 +313,7 @@ class SessionCorrectionCreateView(APIView):
             reason=data["reason"],
             travel_minutes=data["travel_minutes"],
             requested_lunch=data["requested_lunch"],
+            requested_client_manager_id=data["requested_client_manager_id"],
         )
         return _correction_response(correction.pk, status.HTTP_201_CREATED)
 
@@ -386,7 +387,7 @@ class StaffCorrectionDetailView(APIView):
             raise Http404
         late = (
             []
-            if correction.kind == CorrectionKind.LUNCH
+            if correction.kind in (CorrectionKind.LUNCH, CorrectionKind.CLIENT_MANAGER)
             else correction_selectors.late_refused_clock_outs(correction)
         )
         return Response(s.correction_detail_data(correction, late))
@@ -429,5 +430,19 @@ class StaffDirectCorrectionView(APIView):
             reason=data["reason"],
             travel_minutes=data["travel_minutes"],
             requested_lunch=data["requested_lunch"],
+            requested_client_manager_id=data["requested_client_manager_id"],
+            apply_to_batch=data["apply_to_batch"],
         )
+        if isinstance(correction, correction_services.BatchCorrection):
+            # apply_to_batch: one correction per changed session, and the ones left alone.
+            results = [
+                s.correction_list_data(
+                    correction_selectors.corrections_for_display().get(pk=item.pk)
+                )
+                for item in correction.corrections
+            ]
+            return Response(
+                {"count": len(results), "results": results, "skipped": correction.skipped},
+                status=status.HTTP_201_CREATED,
+            )
         return _correction_response(correction.pk, status.HTTP_201_CREATED)

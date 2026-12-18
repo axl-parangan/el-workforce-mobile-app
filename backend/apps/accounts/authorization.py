@@ -30,6 +30,9 @@ class Capability(StrEnum):
     ATTENDANCE_VIEW_OWN = "attendance.view_own"
     # Future correction workflow: an employee asks a Manager/Admin to fix a punch.
     ATTENDANCE_REQUEST_CORRECTION = "attendance.request_correction"
+    # Choose the Client Manager a clock-in is for (ADR 012, Phase 4 revised): whoever
+    # performs the clock-in chooses, self or group. Pay never depends on it.
+    ATTENDANCE_CHOOSE_CLIENT_MANAGER = "attendance.choose_client_manager"
     JOBS_VIEW_ASSIGNED = "jobs.view_assigned"
     # Create a job. An Employee creator is neither designated nor assigned; a
     # LeadHand creator leads it (Q1). Fields are limited by apps/jobs/services/jobs.py.
@@ -87,6 +90,7 @@ _EMPLOYEE = frozenset(
         Capability.ATTENDANCE_RECORD_SELF,
         Capability.ATTENDANCE_VIEW_OWN,
         Capability.ATTENDANCE_REQUEST_CORRECTION,
+        Capability.ATTENDANCE_CHOOSE_CLIENT_MANAGER,
         Capability.JOBS_VIEW_ASSIGNED,
         Capability.JOBS_CREATE,
     }

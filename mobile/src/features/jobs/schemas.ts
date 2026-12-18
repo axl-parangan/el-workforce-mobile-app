@@ -14,6 +14,24 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
 
 const personSchema = z.object({ id: z.number().int(), name: z.string() }).nullable();
 
+/** The job's client, as the API sends it (names only, never contact details). */
+export const jobClientSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  uses_client_managers: z.boolean(),
+});
+
+/** An active Client Manager of a job's client: `{id, name}` only (ADR 012, K7). */
+export const clientManagerOptionSchema = z.object({ id: z.number().int(), name: z.string() });
+export type ClientManagerOption = z.infer<typeof clientManagerOptionSchema>;
+
+// Both are missing from older servers and from cache entries written by older app versions: that
+// means "no Client Manager question", never an error.
+const clientFields = {
+  client: jobClientSchema.nullable().optional().catch(undefined),
+  client_managers: z.array(clientManagerOptionSchema).optional().catch(undefined),
+};
+
 export const jobSchema = z.object({
   id: z.number().int(),
   job_number: z.string(),
@@ -34,6 +52,7 @@ export const jobSchema = z.object({
     is_lead_hand: z.boolean(),
     my_assignment_id: z.number().int().nullable(),
   }),
+  ...clientFields,
   created_by: personSchema,
   updated_by: personSchema,
   created_at: z.string(),
@@ -46,7 +65,12 @@ export type AssignmentStatus = z.infer<typeof assignmentStatusSchema>;
 
 export const assignmentSchema = z.object({
   id: z.number().int(),
-  job: z.object({ id: z.number().int(), job_number: z.string(), name: z.string() }),
+  job: z.object({
+    id: z.number().int(),
+    job_number: z.string(),
+    name: z.string(),
+    ...clientFields,
+  }),
   employee: z.object({
     id: z.number().int(),
     name: z.string(),

@@ -18,8 +18,11 @@ import {
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useJob } from '@/features/jobs/hooks';
+import { clientManagersToAsk } from '@/features/jobs/client-managers';
 import { jobPermissions } from '@/features/jobs/permissions';
+import type { ClientManagerOption } from '@/features/jobs/schemas';
 import { submitPunch } from '@/features/timekeeping/api';
+import { ClientManagerQuestion } from '@/features/timekeeping/components/client-manager-question';
 import { SyncStatus } from '@/features/timekeeping/components/sync-status';
 import { TravelQuestion } from '@/features/timekeeping/components/travel-question';
 import { newPunch, timekeepingKeys, useCrew, usePunch } from '@/features/timekeeping/hooks';
@@ -68,13 +71,25 @@ export function CrewScreen() {
           </Banner>
         </Screen>
       ) : (
-        <CrewClock jobId={jobId} onlineOnly={allowed.crewPunchesOnlineOnly} />
+        <CrewClock
+          jobId={jobId}
+          onlineOnly={allowed.crewPunchesOnlineOnly}
+          managers={clientManagersToAsk(job.data?.data)}
+        />
       )}
     </>
   );
 }
 
-function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }) {
+function CrewClock({
+  jobId,
+  onlineOnly,
+  managers,
+}: {
+  jobId: number;
+  onlineOnly: boolean;
+  managers: ClientManagerOption[];
+}) {
   const queryClient = useQueryClient();
   const crew = useCrew(jobId);
   const punch = usePunch();
@@ -88,6 +103,8 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
   // Travel is asked at every clock-out, once for the group, before any lunch question.
   const [travelFor, setTravelFor] = useState<'clock_out' | 'finish' | null>(null);
   const [travel, setTravel] = useState<number | null>(null);
+  // The Client Manager question: asked once for the whole group, before the clock-in.
+  const [askingManager, setAskingManager] = useState(false);
 
   const members = crew.data?.data.crew ?? [];
   const picked = members.filter((m) => selected.has(m.employee.id));
@@ -152,6 +169,7 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
     action: PunchPayload['action_type'],
     travelMinutes?: number,
     lunches?: Map<number, Lunch>,
+    clientManagerId?: number | null,
   ) {
     const capturedAt = nowIso();
     setBusy('Getting your location…');
@@ -164,6 +182,10 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
         captured_at: capturedAt,
         location,
         employee_ids: ids,
+        // `null` is an explicit "Not sure"; undefined (no question) sends nothing.
+        ...(action === 'clock_in' && clientManagerId !== undefined
+          ? { client_manager_id: clientManagerId }
+          : {}),
         ...(action === 'clock_out' && travelMinutes !== undefined
           ? { travel_minutes: travelMinutes }
           : {}),
@@ -268,8 +290,24 @@ function CrewClock({ jobId, onlineOnly }: { jobId: number; onlineOnly: boolean }
             testID="crew-clock-in"
             disabled={picked.length === 0}
             busy={Boolean(busy)}
-            onPress={() => void record('clock_in')}
+            onPress={() => (managers.length > 0 ? setAskingManager(true) : void record('clock_in'))}
           />
+          {askingManager ? (
+            <ClientManagerQuestion
+              managers={managers}
+              prompt={`Which Client Manager is this for? One answer for the ${countOf(
+                picked.length,
+                'person',
+                'people',
+              )} selected.`}
+              busy={Boolean(busy)}
+              onAnswer={(id) => {
+                setAskingManager(false);
+                void record('clock_in', undefined, undefined, id);
+              }}
+              onCancel={() => setAskingManager(false)}
+            />
+          ) : null}
           <Button
             label={`Clock out of this job (${picked.length})`}
             variant="secondary"

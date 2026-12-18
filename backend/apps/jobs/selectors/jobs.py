@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from django.db.models import Q, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 
 from apps.accounts.models import User
+from apps.clients.models import ClientManager
 from apps.jobs.models import AssignmentStatus, Job, JobAssignment, JobClientChange, JobKind
 
 from .scope import assignments_visible_to, jobs_visible_to, managed_jobs, may_change_client
@@ -45,9 +46,22 @@ def job_list(
     return for_display(queryset.distinct()).order_by("job_number")
 
 
+def with_client_managers(queryset: QuerySet, path: str = "client") -> QuerySet:
+    """Prefetch the client's active Client Managers at ``path`` as ``active_client_managers``."""
+    return queryset.prefetch_related(
+        Prefetch(
+            f"{path}__client_managers",
+            queryset=ClientManager.objects.filter(is_active=True).order_by("name"),
+            to_attr="active_client_managers",
+        )
+    )
+
+
 def for_display(queryset: QuerySet[Job]) -> QuerySet[Job]:
-    return queryset.select_related(
-        "lead_hand", "client", "created_by__employee", "updated_by__employee"
+    return with_client_managers(
+        queryset.select_related(
+            "lead_hand", "client", "created_by__employee", "updated_by__employee"
+        )
     )
 
 
@@ -130,6 +144,7 @@ def assignment_list(
         queryset = queryset.filter(employee_id=employee_id)
     if status:
         queryset = queryset.filter(status=status)
-    return queryset.select_related(
-        "job", "job__client", "employee", "assigned_by__employee"
+    return with_client_managers(
+        queryset.select_related("job", "job__client", "employee", "assigned_by__employee"),
+        "job__client",
     ).order_by("-assigned_at", "-pk")

@@ -63,3 +63,43 @@ describe('travel_minutes in the outbox payload', () => {
     expect(toSyncEvent({ ...payload, travel_minutes: null })).not.toHaveProperty('travel_minutes');
   });
 });
+
+describe('the Client Manager choice on a clock-in (ADR 012, Phase 4 revised)', () => {
+  const clockIn = (extra: Partial<PunchPayload>): PunchPayload => ({
+    ...punch('clock_in', '2026-03-10T08:00:00-04:00'),
+    ...extra,
+  });
+
+  it('sends the chosen id', () => {
+    expect(toSyncEvent(clockIn({ client_manager_id: 9 })).client_manager_id).toBe(9);
+  });
+
+  it('sends "Not sure" as an explicit null, so it differs from an old event with no field', () => {
+    const event = toSyncEvent(clockIn({ client_manager_id: null }));
+    expect('client_manager_id' in event).toBe(true);
+    expect(event.client_manager_id).toBeNull();
+  });
+
+  it('sends nothing when no question was asked or the event is an old queued one', () => {
+    expect('client_manager_id' in toSyncEvent(clockIn({}))).toBe(false);
+    expect('client_manager_id' in toSyncEvent(punch('clock_in', '2026-03-10T08:00:00-04:00'))).toBe(
+      false,
+    );
+  });
+
+  it('never sends it with a clock-out', () => {
+    const out: PunchPayload = {
+      ...punch('clock_out', '2026-03-10T12:00:00-04:00'),
+      client_manager_id: 9,
+    };
+    expect('client_manager_id' in toSyncEvent(out)).toBe(false);
+  });
+
+  it('keeps the id, the null and the absence through the queue’s parsing', () => {
+    const parse = (payload: unknown) =>
+      punchPayloadSchema.parse(JSON.parse(JSON.stringify(payload)));
+    expect(parse(clockIn({ client_manager_id: 9 })).client_manager_id).toBe(9);
+    expect(parse(clockIn({ client_manager_id: null })).client_manager_id).toBeNull();
+    expect(parse(clockIn({})).client_manager_id).toBeUndefined();
+  });
+});

@@ -109,3 +109,23 @@ it('asks the server for sessions that block payroll with needs_review=true', asy
     expect.anything(),
   );
 });
+
+it('counts pending Client Manager requests in the Corrections button, not in Needs review', async () => {
+  const pending = {
+    id: 31,
+    kind: 'client_manager',
+    status: 'pending',
+    session: { id: 1, employee: { id: 5, name: 'Ana Crew' }, job: { job_number: 'J-1' } },
+  };
+  mockRequest.mockImplementation(async (path: string) => {
+    if (String(path).includes('/corrections/')) {
+      return { count: 2, next: null, previous: null, results: [pending, { ...pending, id: 32 }] };
+    }
+    return { count: 0, next: null, previous: null, results: [] }; // nothing "needs review"
+  });
+  await render(<StaffAttendanceScreen />);
+
+  expect(await screen.findByText('Corrections (2 waiting)')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Needs review'));
+  expect(await screen.findByText('Nothing needs review.')).toBeTruthy();
+});

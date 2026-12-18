@@ -85,6 +85,16 @@ export const sessionSchema = z.object({
   lunch_corrected: z.boolean().optional().catch(false),
   // A lunch correction of this session's day is waiting for a decision.
   lunch_correction_pending: z.boolean().optional().catch(false),
+  // The Client Manager the time is for (names only), and the pay-neutral correction flags.
+  client_manager: z
+    .object({ id: z.number().int(), name: z.string() })
+    .nullable()
+    .optional()
+    .catch(null),
+  client_manager_corrected: z.boolean().optional().catch(false),
+  client_manager_correction_pending: z.boolean().optional().catch(false),
+  // How many sessions this session's clock-in created: more than 1 for a group clock-in.
+  clock_in_batch_sessions: z.number().int().nullable().optional().catch(null),
   has_pending_correction: z.boolean().optional().catch(false),
   corrections: z.array(correctionSchema).optional().catch([]),
   duration_seconds: z.number().int().nullable(),

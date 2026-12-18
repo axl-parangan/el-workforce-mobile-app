@@ -19,6 +19,10 @@ class CorrectionKind(models.TextChoices):
     #: The paid/unpaid lunch of the employee-day (ADR 013, lunch addendum). Attached to one
     #: session of the day; changes pay only, never the session's times.
     LUNCH = "lunch", "Lunch"
+    #: The Client Manager the session's time is for (ADR 012, Phase 4 revised). Attached to the
+    #: session itself. Pay-neutral: it never holds a payroll day back and is never refused
+    #: because of a payroll lock.
+    CLIENT_MANAGER = "client_manager", "Client Manager"
 
 
 class CorrectionStatus(models.TextChoices):
@@ -34,6 +38,9 @@ TIME_KINDS = (
     CorrectionKind.CLOCK_OUT,
     CorrectionKind.CLOSE_OPEN_SESSION,
 )
+
+#: Corrections that can change what a session is paid (everything except ``client_manager``).
+PAY_KINDS = (*TIME_KINDS, CorrectionKind.LUNCH)
 
 #: Corrections that set the effective clock-out (and release a clock_out_rejected hold).
 CLOCK_OUT_KINDS = (CorrectionKind.CLOCK_OUT, CorrectionKind.CLOSE_OPEN_SESSION)
@@ -72,6 +79,23 @@ class AttendanceCorrection(models.Model):
     # ``lunch`` only: the lunch asked for, and the effective one when it was asked
     # (null = the day had no choice).
     # Null (not "") means "not a lunch correction" / "the day had no choice": the checks rely on it.
+    # ``client_manager`` only: the manager asked for, and the effective one when it was asked
+    # (null = none was chosen). ``requested_time`` is null for this kind; ``original_time`` is
+    # the session's clock-in (how late the request came).
+    requested_client_manager = models.ForeignKey(
+        "clients.ClientManager",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    original_client_manager = models.ForeignKey(
+        "clients.ClientManager",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     requested_lunch = models.CharField(  # noqa: DJ001
         max_length=8, choices=LunchType.choices, null=True, blank=True
     )
@@ -146,16 +170,27 @@ class AttendanceCorrection(models.Model):
                     kind=CorrectionKind.LUNCH,
                     requested_lunch__isnull=False,
                     requested_time__isnull=True,
+                    requested_client_manager__isnull=True,
+                    original_client_manager__isnull=True,
+                )
+                | Q(
+                    kind=CorrectionKind.CLIENT_MANAGER,
+                    requested_client_manager__isnull=False,
+                    requested_time__isnull=True,
+                    requested_lunch__isnull=True,
+                    original_lunch__isnull=True,
                 )
                 | (
-                    ~Q(kind=CorrectionKind.LUNCH)
+                    ~Q(kind__in=[CorrectionKind.LUNCH, CorrectionKind.CLIENT_MANAGER])
                     & Q(
+                        requested_time__isnull=False,
                         requested_lunch__isnull=True,
                         original_lunch__isnull=True,
-                        requested_time__isnull=False,
+                        requested_client_manager__isnull=True,
+                        original_client_manager__isnull=True,
                     )
                 ),
-                name="timekeeping_correction_lunch_fields_match_kind",
+                name="timekeeping_correction_kind_fields_match",
             ),
             models.CheckConstraint(
                 condition=(
@@ -164,10 +199,18 @@ class AttendanceCorrection(models.Model):
                 & (Q(original_lunch__isnull=True) | Q(original_lunch__in=LunchType.values)),
                 name="timekeeping_correction_lunch_values_valid",
             ),
+            # Two pending indexes: a billing-only Client Manager correction must never block
+            # (or be blocked by) a correction that changes pay.
             models.UniqueConstraint(
                 fields=("session",),
-                condition=Q(status=CorrectionStatus.PENDING),
+                condition=Q(status=CorrectionStatus.PENDING)
+                & ~Q(kind=CorrectionKind.CLIENT_MANAGER),
                 name="timekeeping_correction_one_pending_per_session",
+            ),
+            models.UniqueConstraint(
+                fields=("session",),
+                condition=Q(status=CorrectionStatus.PENDING, kind=CorrectionKind.CLIENT_MANAGER),
+                name="timekeeping_correction_one_pending_client_manager_per_session",
             ),
             models.CheckConstraint(
                 condition=Q(

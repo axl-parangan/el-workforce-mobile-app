@@ -141,3 +141,25 @@ it('shows the day’s lunch to the reviewer', async () => {
     /No lunch recorded \(the day was not finished\)/,
   );
 });
+
+it('offers a direct Client Manager change on someone else’s session, even in a locked payroll run', async () => {
+  mockSession = staffSession({ payroll_status: 'paid' });
+  await render(<StaffSessionScreen />);
+  expect(screen.getByTestId('direct-client-manager')).toBeEnabled(); // pay-neutral
+  await fireEvent.press(screen.getByTestId('direct-client-manager'));
+  expect(mockPush).toHaveBeenCalledWith('/manager/attendance/client-manager?sessionId=9');
+});
+
+it('hides the Client Manager change on your own session', async () => {
+  mockUser = makeUser('manager', { employee: { id: 555, name: 'Me' } });
+  mockSession = staffSession();
+  await render(<StaffSessionScreen />);
+  expect(screen.queryByTestId('direct-client-manager')).toBeNull();
+});
+
+it('hides the Client Manager change from Crew Leaders', async () => {
+  mockUser = makeUser('leadhand');
+  mockSession = staffSession();
+  await render(<StaffSessionScreen />);
+  expect(screen.queryByTestId('direct-client-manager')).toBeNull();
+});

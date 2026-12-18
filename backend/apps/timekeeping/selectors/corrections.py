@@ -21,6 +21,8 @@ def corrections_for_display(
     return queryset.select_related(
         "requested_by__employee",
         "decided_by__employee",
+        "requested_client_manager",
+        "original_client_manager",
         "session__assignment__employee",
         "session__assignment__job",
     ).annotate(session_clock_in_at=effective_clock_in("session"))

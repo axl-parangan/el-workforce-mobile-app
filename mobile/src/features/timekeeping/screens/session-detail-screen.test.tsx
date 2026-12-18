@@ -21,6 +21,18 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '9' }),
   useRouter: () => ({ push: mockPush }),
 }));
+let mockManagers: { id: number; name: string }[] = [{ id: 9, name: 'Jane Smith' }];
+jest.mock('@/features/jobs/hooks', () => ({
+  useJob: () => ({
+    data: {
+      data: {
+        client: { id: 3, name: 'Acme', uses_client_managers: true },
+        client_managers: mockManagers,
+      },
+    },
+    isPending: false,
+  }),
+}));
 jest.mock('../hooks', () => ({
   useMySession: () => ({
     data: { data: mockSession, fetchedAt: new Date().toISOString(), fromCache: false },
@@ -55,6 +67,7 @@ beforeEach(() => {
   mockUser = makeUser('worker');
   mockOnline = true;
   mockSession = session();
+  mockManagers = [{ id: 9, name: 'Jane Smith' }];
 });
 
 it('offers "Change lunch" for the day, and opens the form for this session', async () => {
@@ -82,4 +95,31 @@ it('disables it offline, with the explanation', async () => {
   await render(<SessionDetailScreen />);
   expect(screen.getByTestId('change-lunch')).toBeDisabled();
   expect(screen.getByTestId('corrections-offline')).toBeTruthy();
+});
+
+describe('"Change Client Manager"', () => {
+  it('is offered on a closed session of a Client Manager job, and opens the form', async () => {
+    await render(<SessionDetailScreen />);
+    await fireEvent.press(screen.getByTestId('change-client-manager'));
+    expect(mockPush).toHaveBeenCalledWith('/worker/history/client-manager?sessionId=9');
+  });
+
+  it('is not offered when the job has no active Client Managers, or the session is open', async () => {
+    mockManagers = [];
+    await render(<SessionDetailScreen />);
+    expect(screen.queryByTestId('change-client-manager')).toBeNull();
+  });
+
+  it('is replaced by the pending note while a request waits', async () => {
+    mockSession = session({ client_manager_correction_pending: true });
+    await render(<SessionDetailScreen />);
+    expect(screen.queryByTestId('change-client-manager')).toBeNull();
+    expect(screen.getByTestId('client-manager-pending')).toBeTruthy();
+  });
+
+  it('is disabled offline', async () => {
+    mockOnline = false;
+    await render(<SessionDetailScreen />);
+    expect(screen.getByTestId('change-client-manager')).toBeDisabled();
+  });
 });

@@ -454,3 +454,157 @@ describe('a session that looks forgotten', () => {
     expect(screen.queryByTestId('stuck-request-correction')).toBeNull();
   });
 });
+
+// --- The Client Manager question (ADR 012, Phase 4 revised) -----------------------------------
+
+const ACME = { id: 3, name: 'Acme Construction', uses_client_managers: true };
+const JANE = { id: 9, name: 'Jane Smith' };
+const WILL = { id: 10, name: 'Will Moodie' };
+
+function withManagers(jobId: number, managers = [JANE, WILL], client = ACME) {
+  const base = makeAssignment(jobId);
+  return { ...base, job: { ...base.job, client, client_managers: managers } };
+}
+
+describe('the Client Manager question at clock-in', () => {
+  it('asks before clocking in when the client uses Client Managers, and sends the choice', async () => {
+    mockAssignments = [withManagers(1), makeAssignment(2)];
+    await render(<TimeScreen />);
+
+    await fireEvent.press(screen.getByTestId('clock-in-1'));
+
+    expect(await screen.findByTestId('client-manager-question')).toBeTruthy();
+    expect(screen.getByText('Which Client Manager is this for? (J-1 · Job 1)')).toBeTruthy();
+    expect(screen.getByText('Jane Smith')).toBeTruthy();
+    expect(screen.getByText('Will Moodie')).toBeTruthy();
+    expect(screen.getByText('Not sure')).toBeTruthy();
+    expect(mockPunch).not.toHaveBeenCalled(); // an answer is required first (D1)
+
+    await fireEvent.press(screen.getByTestId('client-manager-10'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect(payload).toMatchObject({ action_type: 'clock_in', job_id: 1, client_manager_id: 10 });
+  });
+
+  it('sends "Not sure" as an explicit null', async () => {
+    mockAssignments = [withManagers(1), makeAssignment(2)];
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('clock-in-1'));
+    await fireEvent.press(await screen.findByTestId('client-manager-not-sure'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect('client_manager_id' in payload!).toBe(true);
+    expect(payload!.client_manager_id).toBeNull();
+  });
+
+  it('preselects nothing, even with a single Client Manager', async () => {
+    mockAssignments = [withManagers(1, [JANE]), makeAssignment(2)];
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('clock-in-1'));
+
+    expect(await screen.findByTestId('client-manager-9')).toBeTruthy();
+    expect(screen.getByTestId('client-manager-not-sure')).toBeTruthy();
+    expect(mockPunch).not.toHaveBeenCalled(); // the single name still has to be chosen
+  });
+
+  it('records nothing when the question is cancelled', async () => {
+    mockAssignments = [withManagers(1), makeAssignment(2)];
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('clock-in-1'));
+    await fireEvent.press(await screen.findByTestId('client-manager-cancel'));
+
+    expect(mockPunch).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('client-manager-question')).toBeNull();
+  });
+
+  it.each([
+    [
+      'a client that does not use Client Managers',
+      withManagers(1, [JANE], { ...ACME, uses_client_managers: false }),
+    ],
+    ['a client with no active Client Manager', withManagers(1, [])],
+    ['a job without a client', { ...makeAssignment(1) }],
+  ])('asks nothing and sends nothing for %s', async (_name, assignment) => {
+    mockAssignments = [assignment, makeAssignment(2)];
+    await render(<TimeScreen />);
+
+    await fireEvent.press(screen.getByTestId('clock-in-1'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('client-manager-question')).toBeNull();
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect('client_manager_id' in payload!).toBe(false);
+  });
+
+  it('works from the cache when the phone is offline, and still sends a possibly stale choice', async () => {
+    // The names come only from the cached assignment list; the punch is queued by usePunch.
+    mockPunch.mockImplementation(async (payloads) =>
+      payloads.map((payload) => ({ kind: 'queued', payload, reason: 'offline' })),
+    );
+    mockAssignments = [withManagers(1, [JANE]), makeAssignment(2)];
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('clock-in-1'));
+    await fireEvent.press(await screen.findByTestId('client-manager-9'));
+
+    expect(await screen.findByTestId('punch-notice')).toHaveTextContent(/Saved on this phone/);
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect(payload!.client_manager_id).toBe(9); // sent even if Jane was deactivated meanwhile
+  });
+
+  it('asks for the new job’s Client Manager on the clock-in half of "Switch here" only', async () => {
+    mockAssignments = [makeAssignment(1), withManagers(2)];
+    mockView = {
+      open: { jobId: 1, since: '2026-03-10T08:00:00-04:00', sessionId: 5 },
+      provisional: false,
+      finished: null,
+    };
+    await render(<TimeScreen />);
+
+    await fireEvent.press(screen.getByTestId('switch-2'));
+    await answerTravel('travel-30');
+    expect(await screen.findByTestId('client-manager-question')).toBeTruthy();
+    expect(screen.getByText('Which Client Manager is this for? (J-2 · Job 2)')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('client-manager-9'));
+
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+    const [[out, inn]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect(out).toMatchObject({ action_type: 'clock_out', job_id: 1 });
+    expect('client_manager_id' in out!).toBe(false);
+    expect(inn).toMatchObject({ action_type: 'clock_in', job_id: 2, client_manager_id: 9 });
+  });
+
+  it('does not switch when the question is cancelled', async () => {
+    mockAssignments = [makeAssignment(1), withManagers(2)];
+    mockView = {
+      open: { jobId: 1, since: '2026-03-10T08:00:00-04:00', sessionId: 5 },
+      provisional: false,
+      finished: null,
+    };
+    await render(<TimeScreen />);
+    await fireEvent.press(screen.getByTestId('switch-2'));
+    await answerTravel('travel-30');
+    await fireEvent.press(await screen.findByTestId('client-manager-cancel'));
+    expect(mockPunch).not.toHaveBeenCalled();
+  });
+
+  it('never asks at clock-out, whether finishing the workday or leaving one job', async () => {
+    mockAssignments = [withManagers(1), makeAssignment(2)];
+    mockView = {
+      open: { jobId: 1, since: '2026-03-10T08:00:00-04:00', sessionId: 5 },
+      provisional: false,
+      finished: null,
+    };
+    await render(<TimeScreen />);
+
+    await fireEvent.press(screen.getByTestId('finish-workday'));
+    await answerTravel('travel-0');
+    await waitFor(() => expect(mockPunch).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByTestId('client-manager-question')).toBeNull();
+    const [[payload]] = mockPunch.mock.calls[0] as [PunchPayload[]];
+    expect(payload).toMatchObject({ action_type: 'clock_out' });
+    expect('client_manager_id' in payload!).toBe(false);
+  });
+});

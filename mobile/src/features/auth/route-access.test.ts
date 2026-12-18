@@ -26,6 +26,7 @@ it('gives Employees their dashboard, time, jobs (and job creation), history and 
   expect(routes('worker')).toEqual([
     'account.tsx',
     'history/[id].tsx',
+    'history/client-manager.tsx',
     'history/correct.tsx',
     'history/index.tsx',
     'history/lunch.tsx',
@@ -61,6 +62,7 @@ it('gives LeadHands crew screens and Team, but not LeadHand designation, reports
 });
 
 const CORRECTION_ROUTES = [
+  'attendance/client-manager.tsx',
   'attendance/correct.tsx',
   'attendance/lunch.tsx',
   'attendance/corrections/[id].tsx',
@@ -121,6 +123,9 @@ it.each(['worker', 'leadhand'] as const)(
   (group) => {
     expect(routes(group)).toContain('history/correct.tsx');
     expect(routes(group)).toContain('history/lunch.tsx');
-    expect(routes(group).filter((route) => /^attendance\/(correct|lunch)/.test(route))).toEqual([]);
+    expect(routes(group)).toContain('history/client-manager.tsx');
+    expect(
+      routes(group).filter((route) => /^attendance\/(correct|lunch|client-manager)/.test(route)),
+    ).toEqual([]);
   },
 );

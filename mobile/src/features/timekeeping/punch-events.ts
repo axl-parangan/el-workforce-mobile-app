@@ -51,6 +51,12 @@ export const punchPayloadSchema = z.object({
    * group. Absent in punches queued by older app versions (not answered: paid as 0).
    */
   travel_minutes: z.number().int().nullable().optional(),
+  /**
+   * Clock-ins only: the Client Manager the time is for. A number is the choice; an explicit
+   * `null` is "Not sure". Absent when no question was asked and in punches queued by older app
+   * versions: nothing is sent (ADR 012, Phase 4 revised).
+   */
+  client_manager_id: z.number().int().nullable().optional(),
 });
 export type PunchPayload = z.infer<typeof punchPayloadSchema>;
 
@@ -71,6 +77,10 @@ export function toSyncEvent(payload: PunchPayload) {
     ...(payload.finish_workday ? { finish_workday: payload.finish_workday } : {}),
     ...(typeof payload.travel_minutes === 'number'
       ? { travel_minutes: payload.travel_minutes }
+      : {}),
+    // An explicit null ("Not sure") is sent as null; undefined (not asked) sends nothing.
+    ...(payload.action_type === 'clock_in' && payload.client_manager_id !== undefined
+      ? { client_manager_id: payload.client_manager_id }
       : {}),
   };
 }
