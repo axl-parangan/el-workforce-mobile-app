@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
-import { Banner, Body, Button } from '@/components/ui';
+import { Banner, Button } from '@/components/ui';
 import { useRolePath } from '@/features/auth/capabilities';
 import { useNetworkStatus } from '@/hooks/use-network-status';
 import { confirmAction } from '@/lib/confirm';
@@ -60,11 +60,6 @@ export function DraftActions({ invoice }: { invoice: InvoiceDetail }) {
         <Banner tone="danger" testID="invoice-error">
           {describeInvoicingError(error)}
         </Banner>
-      ) : null}
-      {offline ? (
-        <Body muted testID="invoicing-offline">
-          Invoicing needs an internet connection.
-        </Body>
       ) : null}
       <Button
         label="Refresh draft"

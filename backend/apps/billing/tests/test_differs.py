@@ -25,6 +25,7 @@ from apps.payroll.services import signoffs as so
 from apps.timekeeping.services import corrections as svc
 from apps.timekeeping.services.review import review_session
 from apps.workflows.job_client import change_job_client
+from common.exceptions import ApplicationError
 from common.pay_periods import period_for
 
 pytestmark = pytest.mark.django_db
@@ -152,6 +153,43 @@ def test_group_added_when_a_job_moves_into_the_client_after_issue(
 
     assert Job.objects.get(pk=invoiced["a4"].pk).client_id == invoiced["acme"].pk
     assert set(reasons_of(invoiced["invoice"])) == {"payroll_reopened", "group_added"}
+
+
+def test_a_job_moving_into_the_client_while_the_run_is_approved_cannot_add_a_group(
+    invoiced, admin_user, manager_user
+):
+    """``group_added`` without a payroll reopen is unreachable, and this shows why.
+
+    The job client workflow *allows* the move on an approved run (the job has no lines on the
+    invoice). But the moved job's sessions have no Client Manager, so they sit in the client's
+    "no Client Manager" group, which is not Jane's. Putting a session into Jane's group would take a
+    Client Manager correction, and the invoice lock (target manager already invoiced for this
+    period) refuses it. So the invoice keeps matching the current hours until the run is reopened.
+    """
+    result = change_job_client(
+        actor=admin_user,
+        job_id=invoiced["a4"].pk,
+        kind="client",
+        client_id=invoiced["acme"].pk,
+        reason="It belongs to Acme.",
+    )
+    assert result.change is not None  # the workflow allows it: the run is still approved
+    assert Job.objects.get(pk=invoiced["a4"].pk).client_id == invoiced["acme"].pk
+    assert reasons_of(invoiced["invoice"]) == []  # it joined the null-manager group, not Jane's
+
+    with pytest.raises(ApplicationError) as refused:
+        svc.direct_correction(
+            actor=manager_user,
+            session_id=invoiced["sessions"]["gus"].pk,
+            kind="client_manager",
+            requested_client_manager_id=invoiced["jane"].pk,
+            reason=REASON,
+        )
+
+    assert refused.value.code == "correction_invoice_locked"
+    assert refused.value.details["reason"] == "target_manager_invoiced"
+    assert reasons_of(invoiced["invoice"]) == []
+    assert runs.PayrollRun.objects.get(pk=invoiced["run"].pk).status == "approved"
 
 
 def test_none_of_it_shows_on_a_credited_invoice(invoiced, admin_user):
