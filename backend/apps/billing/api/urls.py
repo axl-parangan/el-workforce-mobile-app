@@ -29,6 +29,7 @@ urlpatterns = [
     path("invoices/<int:pk>/", views.InvoiceDetailView.as_view(), name="invoice-detail"),
     path("invoices/<int:pk>/refresh/", views.InvoiceRefreshView.as_view(), name="invoice-refresh"),
     path("invoices/<int:pk>/issue/", views.InvoiceIssueView.as_view(), name="invoice-issue"),
+    path("invoices/<int:pk>/credit/", views.InvoiceCreditView.as_view(), name="invoice-credit"),
     path("invoices/<int:pk>/export/", views.InvoiceExportView.as_view(), name="invoice-export"),
     path("drafts/", views.DraftCreateView.as_view(), name="drafts"),
 ]

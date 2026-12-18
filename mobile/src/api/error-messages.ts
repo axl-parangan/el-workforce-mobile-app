@@ -50,6 +50,9 @@ const CODE_MESSAGES: Record<string, string> = {
     'Nothing was changed: some sessions of this clock-in cannot be corrected.',
   correction_invoice_locked:
     'This session is on an issued invoice, so its Client Manager can’t be changed. An Admin must credit the invoice first.',
+  invoice_not_issued: 'Only an issued invoice can be credited. Refresh to see its current state.',
+  invoice_already_credited:
+    'This invoice has already been credited. Refresh to see its credit note.',
   job_has_issued_invoice: 'This job is on an issued invoice, so its client can’t be changed.',
   correction_travel_not_allowed:
     'Travel time is only given for a clock-out time or when closing an open session.',
@@ -95,6 +98,19 @@ function describeBatchBlocked(details: unknown): string {
   return entries.length
     ? `Nothing was changed. Blocked: ${entries.join('; ')}.`
     : CODE_MESSAGES.correction_batch_blocked!;
+}
+
+/**
+ * The result of crediting with "reissue": the credit stands even when the new draft was refused.
+ * ``refusal`` is the server's ``{code, message}``; its message is shown as it is, with a plain
+ * fallback for codes the app knows.
+ */
+export function describeReissueRefusal(
+  refusal: { code: string; message?: string } | null | undefined,
+): string | null {
+  if (!refusal) return null;
+  const why = refusal.message || messageForCode(refusal.code, 'The new draft could not be built.');
+  return `The invoice was credited, but a new draft could not be made: ${why}`;
 }
 
 export function messageForCode(code: string, fallback?: string): string {

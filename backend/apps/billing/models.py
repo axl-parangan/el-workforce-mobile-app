@@ -234,6 +234,13 @@ class _DraftOnlyQuerySet(models.QuerySet):
 
 
 class _ClaimQuerySet(models.QuerySet):
+    def release_credited(self, invoice: Invoice) -> int:
+        """Delete the claims of a **credited** invoice: the one sanctioned removal (``credit``)."""
+        if _status_of(invoice.pk) != InvoiceStatus.CREDITED:
+            raise InvoiceLockedError("Claims are released only for a credited invoice.")
+        deleted, _ = models.QuerySet.delete(self.filter(invoice=invoice))
+        return deleted
+
     def update(self, **kwargs):
         raise InvoiceLockedError("Session claims cannot be changed.")
 

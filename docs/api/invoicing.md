@@ -1,12 +1,13 @@
-# Invoicing API (CP-11c, CP-11d)
+# Invoicing API (CP-11c to CP-11e)
 
 Base path `/api/v1/invoicing/`. Design: [ADR 015](../decisions/015-invoicing.md). This checkpoint has
 **drafts, the period billing view, the invoice detail, the CSV, and issuing** (numbering, session claims
-and the locks issuing imposes). Credit notes and reissue arrive in CP-11e.
+and the locks issuing imposes), **credit notes with reissue, and the "differs from current hours"
+flag**.
 
 - **Capabilities:** `invoicing.view` (Managers, Admins) for every `GET`; `invoicing.manage` (Admins)
-  for `POST drafts/`, `POST invoices/{id}/refresh/`, `POST invoices/{id}/issue/` and
-  `DELETE invoices/{id}/`. Employees and Crew
+  for `POST drafts/`, `POST invoices/{id}/refresh/`, `POST invoices/{id}/issue/`,
+  `POST invoices/{id}/credit/` and `DELETE invoices/{id}/`. Employees and Crew
   Leaders get **403** everywhere.
 - **Hours only.** Every figure is **seconds** plus hours to 2 decimals as strings, from the same
   rounding as the TIME LOG export. **No rate, amount, tax or money field exists.**
@@ -24,12 +25,13 @@ and the locks issuing imposes). Credit notes and reissue arrive in CP-11e.
 | --- | --- | --- | --- | --- |
 | GET | `periods/?around=` | view | 200 | 400 |
 | GET | `periods/{period_start}/` | view | 200 | 400 (misaligned date, `payroll_period_before_start`) |
-| GET | `invoices/?period_start=&client_id=&status=` | view | 200 (paginated) | 400 |
+| GET | `invoices/?period_start=&client_id=&status=&kind=` | view | 200 (paginated) | 400 |
 | GET | `invoices/{id}/` | view | 200 | 404 |
 | GET | `invoices/{id}/export/` | view | 200 (CSV) | 404 |
 | POST | `drafts/` | manage | 201 built, 200 refreshed | 400 (`validation_error`, `invoice_no_client_manager`, `invoice_manager_invalid`, `invoice_nothing_to_bill`, `payroll_period_before_start`), 409 `invoice_exists` |
 | POST | `invoices/{id}/refresh/` | manage | 200 | 404, 409 `invoice_not_draft`, and the 400s above |
 | POST | `invoices/{id}/issue/` | manage | 200 | 404, 409 (see below) |
+| POST | `invoices/{id}/credit/` | manage | 201 | 400 `validation_error` (blank `reason`), 404, 409 `invoice_not_issued`, `invoice_already_credited` |
 | DELETE | `invoices/{id}/` | manage | 204 | 404, 409 `invoice_not_draft` |
 
 ## `GET periods/`
@@ -130,3 +132,48 @@ TIME LOG "Corrected" flag when the draft is built; the CSV's `Corrected` column 
 - **Client Manager corrections** (ADR 013): **409** `correction_invoice_locked`, see
   [timekeeping.md](timekeeping.md).
 - **A job's client or kind**: **409** `job_has_issued_invoice`, see [jobs.md](jobs.md).
+
+## `POST invoices/{id}/credit/`
+
+Body `{"reason": "...", "reissue": false}` (`reason` required; `reissue` optional). Credits an **issued
+invoice in full**, whatever the payroll run's status. In one transaction (exclusive payroll lock, the
+invoice's Job rows, Client, Client Manager, Invoice, its claims, the `CRN` sequence) it creates the
+**credit note**: `kind: "credit_note"`, `credits` pointing at the original, the same client, manager,
+period and names, one line per original line (same session, job, sign-off, display fields and
+`corrected`) with **negative seconds**, totals negated, the reason stored, numbered `CRN-YYYY-NNNN`
+(its own gapless series, the issue date in Toronto) and issued. The original becomes `credited` and its
+session claims are released, which unlocks its sessions and jobs again. A credit note is immutable and
+can never be credited. **201**:
+
+```json
+{"credit_note": {"...invoice detail": "", "number": "CRN-2026-0001", "credits": {"id": 41, "number": "INV-2026-0001"}, "credit_reason": "..."},
+ "credited": {"...invoice detail": "", "status": "credited", "credited_by": {"id": 52, "number": "CRN-2026-0001", "reason": "..."}},
+ "draft": null, "refusal": null}
+```
+
+With `"reissue": true` the credit commits, then a new draft is built for the same (client, manager,
+period) in a savepoint: `draft` is that draft's detail. If the build is refused (for example
+`invoice_nothing_to_bill`, or `invoice_no_client_manager`), **the credit stands**, `draft` is null and
+`refusal` is `{"code", "message"}`. The new draft is issued later through the normal issue path, after
+any fix (a Client Manager correction, then sign the groups off again).
+
+The detail and list items of an original carry `credited_by`, and a credit note's carry `credits`.
+Credit note CSVs use the same columns with negative hours and the `CRN-...` number in the file name.
+
+## "Differs from current hours"
+
+Computed live, never stored, for **issued invoices that aren't credited** (never for a draft, a credit
+note or a credited invoice). Every invoice payload (detail, list item, and the invoice of a period row)
+has `differs` (bool) and `differs_reasons`:
+
+| Reason | Meaning |
+| --- | --- |
+| `signoff_revoked` | a source sign-off was revoked and nothing replaced it |
+| `signoff_replaced` | a source sign-off was re-signed |
+| `hours_changed` | a source group is now stale (its hours differ from the sign-off) |
+| `group_added` | a group of this client, manager and period exists that isn't on the invoice (including a job that moved into the client after issue) |
+| `group_removed` | a source group is no longer in the period's lines |
+| `payroll_reopened` | the run the invoice was issued against is no longer approved or paid |
+
+The fix is always **credit and reissue**. After a credit, the period view shows the manager's new draft
+or `invoice_state: "none"`.

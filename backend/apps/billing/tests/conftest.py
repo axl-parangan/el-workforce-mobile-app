@@ -58,3 +58,22 @@ def shop(world, kim, make_employee, make_assignment, make_job):
         "people": people,
         "sessions": sessions,
     }
+
+
+@pytest.fixture
+def ready(shop, admin_user, manager_user):
+    """Jane's two groups and Kim's one signed off, the run approved, both drafts built."""
+    from apps.billing.services import drafts
+    from apps.billing.tests.helpers import approve_run
+
+    for job, cm in ((shop["a1"], "jane"), (shop["a2"], "jane"), (shop["a1"], "kim")):
+        sign(job, shop[cm], admin_user)
+    run = approve_run(admin_user, manager_user)
+    return {
+        **shop,
+        "run": run,
+        "jane_draft": drafts.build_draft(shop["acme"], shop["jane"], PERIOD, admin_user).invoice,
+        "kim_draft": drafts.build_draft(shop["acme"], shop["kim"], PERIOD, admin_user).invoice,
+        "owner": shop["people"]["Ann One"].user,
+        "e1": shop["sessions"]["e1"],
+    }

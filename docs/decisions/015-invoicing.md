@@ -1,6 +1,6 @@
 # ADR 015: Invoicing
 
-- Status: **Accepted (2026-12-20)** with amendments A1 to A4 below. Designed in CP-11a (2026-12-19); built from CP-11b. Issue, numbering, claims and the locks: CP-11d (`billing/0002`, which also adds `InvoiceLine.corrected`).
+- Status: **Accepted (2026-12-20)** with amendments A1 to A4 below. Designed in CP-11a (2026-12-19); built from CP-11b. Issue, numbering, claims and the locks: CP-11d (`billing/0002`, which also adds `InvoiceLine.corrected`). Credit, reissue and "differs from current hours": CP-11e. **The backend is complete**; the mobile screens are CP-11f and CP-11g.
 - Supersedes ADR 012 Phases 5–6 (billing calculation, allocations, invoicing) and CB11 to CB15, CB17;
   amends CB4, CB5, CB16, CB18 (row by row in `open-questions.md`).
 - Builds on ADR 005 (payroll lines), ADR 011 (capabilities), ADR 012 (Clients and Client Managers),
@@ -80,7 +80,7 @@ sign-offs: one was replaced ("re-signed") or revoked, a group was signed since, 
 are blockers, never lines. Refresh rebuilds the draft from what is current; issue refuses a stale draft
 instead of guessing. Blockers are computed live, never stored.
 
-**Payroll reopen** stays allowed. An issued invoice keeps its copy. Any later difference appears as a stale or
+**Payroll reopen** stays allowed (built in CP-11e: the flag is `differs` with `differs_reasons`, computed live from the invoice's sources against the manager's current group states). An issued invoice keeps its copy. Any later difference appears as a stale or
 revoked sign-off, and the billing view marks that invoice **"Differs from current hours"** with reasons
 (`signoff_revoked`, `signoff_replaced`, `hours_changed`, `group_added`, `payroll_reopened`); the fix is
 credit and reissue. A paid run can't be reopened, so it only needs the former.

@@ -1,4 +1,4 @@
-import { describeError } from './error-messages';
+import { describeError, describeReissueRefusal } from './error-messages';
 import { ApiError } from './errors';
 
 const CODES = [
@@ -79,5 +79,29 @@ it('gives the reason of an invoice-locked session in a crew-wide correction', ()
   });
   expect(describeError(error)).toBe(
     'Nothing was changed. Blocked: Ana (it is on an issued invoice, or the move is onto one); Bo (a Client Manager change is already waiting).',
+  );
+});
+
+it('explains crediting refusals in plain language', () => {
+  expect(describeError(new ApiError(409, 'invoice_not_issued', 'x'))).toBe(
+    'Only an issued invoice can be credited. Refresh to see its current state.',
+  );
+  expect(describeError(new ApiError(409, 'invoice_already_credited', 'x'))).toBe(
+    'This invoice has already been credited. Refresh to see its credit note.',
+  );
+});
+
+it('says the credit stands when the reissue draft was refused, and shows the refusal message', () => {
+  expect(describeReissueRefusal(null)).toBeNull();
+  expect(
+    describeReissueRefusal({
+      code: 'invoice_nothing_to_bill',
+      message: 'This Client Manager has no hours in this pay period.',
+    }),
+  ).toBe(
+    'The invoice was credited, but a new draft could not be made: This Client Manager has no hours in this pay period.',
+  );
+  expect(describeReissueRefusal({ code: 'invoice_no_client_manager' })).toMatch(
+    /^The invoice was credited, but a new draft could not be made: /,
   );
 });

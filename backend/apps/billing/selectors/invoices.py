@@ -14,6 +14,7 @@ from collections import defaultdict
 from django.utils.text import slugify
 
 from apps.billing.models import Invoice, InvoiceKind, InvoiceLine, InvoiceSource, InvoiceStatus
+from apps.billing.selectors.differs import differs_reasons, is_candidate
 from apps.billing.selectors.drafts import seconds_totals, status_of
 from apps.payroll.selectors.export import TIMELOG_COLUMNS, corrected_text, timelog_row
 from apps.payroll.selectors.signoffs import active_signoffs, group_states, period_run
@@ -62,14 +63,16 @@ def invoice_detail(invoice: Invoice) -> dict:
         for job_id, rows in sorted(by_job.items(), key=lambda kv: (kv[1][0].job_number, kv[0]))
     ]
     status = None
-    if invoice.kind == InvoiceKind.INVOICE and invoice.status == InvoiceStatus.DRAFT:
-        status = status_of(
-            invoice,
-            [s.signoff for s in sources],
-            group_states(period, run=run),
-            active_signoffs(period),
-            run,
-        )
+    differs: list[str] = []
+    if is_candidate(invoice) or (
+        invoice.kind == InvoiceKind.INVOICE and invoice.status == InvoiceStatus.DRAFT
+    ):
+        states, active = group_states(period, run=run), active_signoffs(period)
+        signoffs = [s.signoff for s in sources]
+        if invoice.status == InvoiceStatus.DRAFT:
+            status = status_of(invoice, signoffs, states, active, run)
+        else:
+            differs = differs_reasons(invoice, signoffs, states, active)
     return {
         "invoice": invoice,
         "run": run,
@@ -77,6 +80,7 @@ def invoice_detail(invoice: Invoice) -> dict:
         "jobs": jobs,
         "totals": seconds_totals(lines),
         "status": status,
+        "differs": differs,
     }
 
 

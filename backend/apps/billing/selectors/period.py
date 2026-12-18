@@ -9,6 +9,7 @@ reads the right lines for each). Reads only; hours are never recalculated.
 from __future__ import annotations
 
 from apps.billing.models import Invoice, InvoiceKind, InvoiceSource, InvoiceStatus
+from apps.billing.selectors.differs import differs_reasons
 from apps.billing.selectors.drafts import (
     CURRENT_STATE,
     blockers_for,
@@ -50,8 +51,10 @@ def unbillable_reason(state: GroupState, job_kind: str) -> str | None:
     return None
 
 
-def _invoice_summary(invoice: Invoice, status) -> dict:
+def _invoice_summary(invoice: Invoice, status, differs: list[str]) -> dict:
     return {
+        "differs": bool(differs),
+        "differs_reasons": differs,
         "id": invoice.pk,
         "status": invoice.status,
         "number": invoice.number,
@@ -73,12 +76,10 @@ def period_billing(period: PayPeriod) -> dict:
     invoices = list(
         Invoice.objects.filter(period_start=period.start, kind=InvoiceKind.INVOICE)
         .exclude(status=InvoiceStatus.CREDITED)
-        .select_related("client", "client_manager")
+        .select_related("client", "client_manager", "payroll_run")
     )
     sources: dict[int, list] = {}
-    for source in InvoiceSource.objects.filter(
-        invoice__in=[i for i in invoices if i.status == InvoiceStatus.DRAFT]
-    ).select_related("signoff"):
+    for source in InvoiceSource.objects.filter(invoice__in=invoices).select_related("signoff"):
         sources.setdefault(source.invoice_id, []).append(source.signoff)
 
     unbillable, keys = [], {}
@@ -140,11 +141,14 @@ def period_billing(period: PayPeriod) -> dict:
             blockers_for(mine, run) if invoice is None else (status.blockers if status else [])
         )
         issued = invoice is not None and invoice.status == InvoiceStatus.ISSUED
+        differs = (
+            differs_reasons(invoice, sources.get(invoice.pk, []), states, active) if issued else []
+        )
         rows.append(
             {
                 **head,
                 "invoice_state": ("none" if invoice is None else "issued" if issued else "draft"),
-                "invoice": _invoice_summary(invoice, status) if invoice else None,
+                "invoice": _invoice_summary(invoice, status, differs) if invoice else None,
                 "groups": [brief(s) for s in mine],
                 "hours_in_period": sum_totals([s.totals for s in mine]),
                 "blockers": blockers,

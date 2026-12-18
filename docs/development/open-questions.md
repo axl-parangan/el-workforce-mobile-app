@@ -74,7 +74,7 @@ All confirmed as future work; nothing implemented yet.
 | Payroll visibility, employee self-payroll setting, pay-rate restrictions | Deferred (D15). Pay is hourly only. |
 | Report permissions | Deferred (D16) |
 | Travel hours | **Implemented 2026-12-09:** the travel duration is asked at every clock-out and paid at the normal rate (CB8, `docs/api/timekeeping.md` "Travel time"). The yes/no answer planned for ADR 012 Phase 4 is replaced. (D17) |
-| Invoicing | **Planned:** in-app, hours-only invoices (ADR 012, Phase 6). PDF, CSV and email delivery are still deferred. (D18) |
+| Invoicing | **Backend built (ADR 015, CP-11b to CP-11e):** hours-only invoices per (client, Client Manager, pay period) from the job sign-offs, drafts, issue with gapless numbers, credit notes and reissue, a CSV per invoice. PDF and email stay deferred; the mobile screens are CP-11f and CP-11g. (D18) |
 | Settings, permission-management and audit-log restrictions for Managers; a comprehensive audit log | Deferred (D19) |
 | Runtime-editable permissions | Deferred (D7) |
 | Manager team-note permissions | Deferred (D21) |
@@ -260,7 +260,7 @@ is in [jobs.md](../api/jobs.md); the rules are in ADR 012.
 | # | Question | Current behaviour |
 | --- | --- | --- |
 | CB-a | Client portal or client user accounts | Not planned (ADR 010, Q3) |
-| CB-b | Invoice delivery: PDF, CSV, email | **Partly resolved (ADR 015, I12):** viewed in the app plus a CSV per invoice (TIME LOG layout). PDF and email stay deferred. |
+| CB-b | Invoice delivery: PDF, CSV, email | **Partly resolved (ADR 015, I12):** viewed in the app plus a CSV per invoice (TIME LOG layout), also for credit notes (negative hours). PDF and email stay deferred. |
 | CB-c | Travel billing rules | **Resolved (ADR 015, I3):** travel is billed as part of the payable hours and shown separately (Work Hours, Travel, Total Hours). |
 | CB-d | Correcting the clock-in Client Manager choice in attendance | **Implemented (CP-10b, ADR 012 Phase 4 revised):** a `client_manager` correction through the ADR 013 workflow, pay-neutral, allowed on paid sessions, never refused because of a job sign-off, which goes stale instead (ADR 014, S6); Managers and Admins can correct a whole crew at once (`apply_to_batch`). *(Was: not possible.)* |
 | CB-e | A Crew Leader screen for browsing clients | Crew Leaders hold `clients.view`, but in Phase 1 it is API-only (names, no contact details). The mobile Clients screens are Manager and Admin only. |

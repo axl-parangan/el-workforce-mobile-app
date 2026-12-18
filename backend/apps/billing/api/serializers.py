@@ -11,7 +11,7 @@ from datetime import date
 
 from rest_framework import serializers
 
-from apps.billing.models import Invoice, InvoiceStatus
+from apps.billing.models import Invoice, InvoiceKind, InvoiceStatus
 from apps.billing.selectors.drafts import DraftStatus
 from apps.payroll.selectors.export import hours_2dp
 from common.pay_periods import PayPeriod, period_for
@@ -110,7 +110,14 @@ class DraftSerializer(serializers.Serializer):
         return aligned_period(value)
 
 
+class CreditSerializer(serializers.Serializer):
+    # Blank is checked by the service (400 with details on ``reason``).
+    reason = serializers.CharField(allow_blank=True, trim_whitespace=True, max_length=2000)
+    reissue = serializers.BooleanField(required=False, default=False)
+
+
 class InvoiceFilterSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=InvoiceKind.values, required=False)
     period_start = serializers.DateField(required=False)
     client_id = serializers.IntegerField(required=False)
     status = serializers.ChoiceField(choices=InvoiceStatus.values, required=False)
@@ -119,10 +126,29 @@ class InvoiceFilterSerializer(serializers.Serializer):
         return aligned_period(value).start
 
 
-def invoice_data(invoice: Invoice) -> dict:
-    """An invoice without lines (list rows and the head of the detail)."""
+def _credit_links(invoice: Invoice) -> dict:
+    """ "Credited by CRN-..." on an original, "credits INV-..." on a credit note."""
+    note = getattr(invoice, "credit_note", None)
+    original = invoice.credits if invoice.credits_id else None
+    return {
+        "credited_by": (
+            None
+            if note is None
+            else {"id": note.pk, "number": note.number, "reason": note.credit_reason}
+        ),
+        "credits": (None if original is None else {"id": original.pk, "number": original.number}),
+        "credit_reason": invoice.credit_reason,
+    }
+
+
+def invoice_data(invoice: Invoice, differs: list[str] | None = None) -> dict:
+    """An invoice without lines (list rows and the head of the detail). ``differs`` lists why an
+    issued, uncredited invoice no longer matches the current hours (computed live)."""
     manager = invoice.client_manager
     return {
+        **_credit_links(invoice),
+        "differs": bool(differs),
+        "differs_reasons": differs or [],
         "id": invoice.pk,
         "kind": invoice.kind,
         "status": invoice.status,
@@ -172,7 +198,7 @@ def detail_data(detail: dict) -> dict:
     invoice: Invoice = detail["invoice"]
     run = detail["run"]
     return {
-        **invoice_data(invoice),
+        **invoice_data(invoice, detail["differs"]),
         "payroll_run": None if run is None else {"id": run.pk, "status": run.status},
         "sources": [
             {

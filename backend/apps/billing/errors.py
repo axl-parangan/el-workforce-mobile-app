@@ -62,3 +62,13 @@ class JobHasIssuedInvoiceError(ApplicationError):
 
     status_code = status.HTTP_409_CONFLICT
     default_code = "job_has_issued_invoice"
+
+
+class InvoiceNotIssuedError(ApplicationError):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "invoice_not_issued"
+
+
+class InvoiceAlreadyCreditedError(ApplicationError):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "invoice_already_credited"

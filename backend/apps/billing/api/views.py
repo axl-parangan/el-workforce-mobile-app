@@ -19,9 +19,10 @@ from rest_framework.views import APIView
 
 from apps.accounts.authorization import Capability
 from apps.billing.models import Invoice
+from apps.billing.selectors.differs import differs_for
 from apps.billing.selectors.invoices import invoice_csv, invoice_detail
 from apps.billing.selectors.period import period_billing
-from apps.billing.services import drafts, issue
+from apps.billing.services import credit, drafts, issue
 from apps.clients.models import Client, ClientManager
 from apps.payroll.models import PayrollRun, PayrollRunStatus
 from apps.payroll.start_date import is_before_start
@@ -48,7 +49,13 @@ def _validated(serializer_class, data) -> dict:
 
 def _invoices():
     return Invoice.objects.select_related(
-        "client", "client_manager", "created_by__employee", "issued_by__employee"
+        "client",
+        "client_manager",
+        "created_by__employee",
+        "issued_by__employee",
+        "payroll_run",
+        "credits",
+        "credit_note",
     )
 
 
@@ -137,6 +144,8 @@ class InvoiceListView(APIView):
             queryset = queryset.filter(client_id=filters["client_id"])
         if "status" in filters:
             queryset = queryset.filter(status=filters["status"])
+        if "kind" in filters:
+            queryset = queryset.filter(kind=filters["kind"])
         queryset = queryset.order_by(
             "-period_start",
             Lower("client__name"),
@@ -145,7 +154,8 @@ class InvoiceListView(APIView):
         )
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
-        return paginator.get_paginated_response([s.invoice_data(i) for i in page])
+        differs = differs_for(list(page))
+        return paginator.get_paginated_response([s.invoice_data(i, differs[i.pk]) for i in page])
 
 
 class InvoiceDetailView(APIView):
@@ -199,6 +209,39 @@ class InvoiceIssueView(APIView):
     def post(self, request: Request, pk: int) -> Response:
         issued = issue.issue(get_object_or_404(_invoices(), pk=pk), request.user)
         return _detail(issued)
+
+
+class InvoiceCreditView(APIView):
+    """Credit an issued invoice in full (``reason`` required); ``reissue: true`` then builds a new
+    draft for the same key. The credit stands even if that build is refused (``draft`` is null and
+    ``refusal`` says why)."""
+
+    permission_classes = (CanManage,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        data = _validated(s.CreditSerializer, request.data)
+        original = get_object_or_404(_invoices(), pk=pk)
+        draft = refusal = None
+        if data["reissue"]:
+            result = credit.reissue(original, data["reason"], request.user)
+            note, draft, error = result.credit_note, result.draft, result.refusal
+            if error is not None:
+                refusal = {"code": error.code, "message": error.message}
+        else:
+            note = credit.credit(original, data["reason"], request.user)
+        return Response(
+            {
+                "credit_note": s.detail_data(invoice_detail(_invoices().get(pk=note.pk))),
+                "credited": s.detail_data(invoice_detail(_invoices().get(pk=original.pk))),
+                "draft": (
+                    None
+                    if draft is None
+                    else s.detail_data(invoice_detail(_invoices().get(pk=draft.pk)))
+                ),
+                "refusal": refusal,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class InvoiceExportView(APIView):
