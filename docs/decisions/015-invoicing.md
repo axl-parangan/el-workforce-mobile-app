@@ -73,7 +73,8 @@ hours that cover every session**. Invoicing bills those hours. It never recalcul
 | `credit(invoice, reason)` | Creates and numbers a credit note that mirrors the lines, marks the original `credited`, releases the claims. Allowed whatever the payroll run's status. | 400 `validation_error` (reason); 409 `invoice_not_issued`; 409 `invoice_already_credited` |
 | `reissue(invoice, reason)` | `credit`, then `build_draft` for the same key, in one transaction. The new draft is issued later, after any fix. | those of `credit` |
 
-**Draft staleness.** A draft is **stale** when its recorded sign-offs differ from the manager's *current*
+**Draft staleness (built in CP-11c).** The reasons are `signoff_replaced`, `signoff_revoked`, `group_changed` (a
+source sign-off is still active but its group's hours changed: it is stale), `group_removed` and `group_added`. A draft is **stale** when its recorded sign-offs differ from the manager's *current*
 sign-offs: one was replaced ("re-signed") or revoked, a group was signed since, or a group left the lines
 (a Client Manager or client change moved its sessions). Stale groups, and groups with no current sign-off,
 are blockers, never lines. Refresh rebuilds the draft from what is current; issue refuses a stale draft

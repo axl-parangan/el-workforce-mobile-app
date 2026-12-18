@@ -88,6 +88,8 @@ Domain endpoints:
   approve, mark paid, cancel) for Managers and Admins (`payroll.manage`), and job sign-off
   (Admins sign off and revoke: `payroll.sign_off_jobs`; Managers see the status).
   See [payroll.md](payroll.md).
+- **Invoicing**: the period billing view, invoice drafts (build, refresh, discard) and a CSV per
+  invoice, for Managers (view) and Admins (manage); hours only. See [invoicing.md](invoicing.md).
 - Team notes endpoints are not implemented yet.
 
 A database constraint violation that reaches the API returns **409**
