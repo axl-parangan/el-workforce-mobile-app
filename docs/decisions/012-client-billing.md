@@ -111,7 +111,7 @@ authorisation (A1)".
 | D7 | `client_change_requires_reason` is in every job payload; the app uses it as guidance and the server re-checks |
 | D8 | Creating a job writes no `JobClientChange` row |
 | D9 | The reconciliation command may **suggest** internal jobs from a keyword list but never writes or classifies. **Implemented (Phase 2d)**, see the [runbook](../development/job-reconciliation.md). |
-| R1 | Unified lock order: Job → Client → Client Manager → billing allocations → invoice drafts → `DocumentSequence` |
+| R1 | Unified lock order: Job → Client → Client Manager → billing allocations → invoice drafts → `DocumentSequence` *(amended by ADR 015: payroll lock first; no allocations; Employee → WorkSession → Invoice → claims → `DocumentSequence`)* |
 | R2 | `client_change_requires_reason` is always present: a boolean for viewers who may change the job's client, otherwise `null` |
 | R3 | A reason is also required for kind-only changes when the job has sessions |
 | P1 | Database checks restrict `Job.kind`, `old_kind` and `new_kind` to `client` or `internal` |
@@ -187,12 +187,12 @@ Planned, **not implemented**:
 
 ```text
 timekeeping -> + clients                      (Phase 4)
-billing     -> clients, jobs, timekeeping, workforce, accounts,
-               payroll.services.calculations only      (Phase 5)
+billing     -> see ADR 015 (reads payroll sign-offs and lines; supersedes
+               "payroll.services.calculations only")
 workflows   -> + billing                      (Phase 5: the workflow's billing steps)
 ```
 
-**Billing's dependency on Payroll is limited to one pure function.**
+**Billing's dependency on Payroll (superseded by ADR 015: billing reads payroll sign-offs and lines; the rules below are history).** It was limited to one pure function.
 
 - Billing imports `calculate_workday_hours` from
   `apps/payroll/services/calculations.py`. That function holds the lunch
@@ -622,6 +622,9 @@ formula itself was changed on 2026-12-09 (ADR 005): an unpaid lunch deducts
 
 ### Billing calculation (Phase 5)
 
+> **Superseded by [ADR 015](015-invoicing.md) (proposed 2026-12-19, CP-11a).** Invoicing bills the hours of the Admin job sign-offs (ADR 014), which are the payroll lines; there is no separate billing formula (`BillingWorkday`, `SessionBillable`). The text below is kept as history and is not to be built.
+
+
 Pay periods:
 
 - Sunday to Saturday, 14 days, anchored on 2026-11-22.
@@ -663,6 +666,9 @@ Models:
   protected because allocations refer to them.
 
 ### Billing allocations (Phase 5)
+
+> **Superseded by [ADR 015](015-invoicing.md) (proposed 2026-12-19, CP-11a).** There are no billing allocations: the Client Manager is chosen at clock-in (Phase 4 revised) and corrected through ADR 013, and the sign-off covers every session. The text below is kept as history.
+
 
 `BillingAllocation` fields:
 
@@ -724,6 +730,9 @@ distribution and duplicate data.
 | Locked allocations | Never touched. Extra time goes on a supplementary invoice; less time is flagged for a credit note. |
 
 ### Invoicing (Phase 6)
+
+> **Superseded by [ADR 015](015-invoicing.md) (proposed 2026-12-19, CP-11a).** One invoice per (client, Client Manager, pay period), built from sign-offs; credit note and reissue instead of supplementary invoices and replacements; a CSV per invoice. Numbering (`INV-YYYY-NNNN`, `CRN-YYYY-NNNN`, gapless) is kept. The text below is kept as history.
+
 
 Models:
 
@@ -839,9 +848,8 @@ These are added to `apps/accounts/authorization.py`:
 | `clients.manage` | | | ✓ | ✓ |
 | `jobs.set_client` (implemented, Phase 2): choose a client at creation; change it on client jobs they manage (never clearing it, never changing the kind); read client change history on managed jobs | | ✓ | ✓ | ✓ |
 | `attendance.choose_client_manager` (**revised 2026-12-17: all four roles**) | ✓ | ✓ | ✓ | ✓ |
-| `billing.allocate_crew` (managed jobs) | | ✓ | | |
-| `billing.allocate_any` | | | ✓ | ✓ |
-| `invoicing.manage` (view, prepare, issue, correct) | | | ✓ | ✓ |
+| `billing.allocate_crew`, `billing.allocate_any` | *Dropped (ADR 015): no allocations* | | | |
+| `invoicing.manage` (view, prepare, issue, correct) | *Replaced by ADR 015: `invoicing.view` (Managers, Admins) and `invoicing.manage` (Admins only)* | | | |
 
 Notes:
 
@@ -893,8 +901,8 @@ Notes:
 | 2e | Mobile screens for job client, kind, site, reassignment and history | Not started |
 | 3 | Flags informational; `flagged` filter; payroll selector fix | **Implemented 2026-12-09** (payroll MVP CP-1) |
 | 4 | Clock-in Client Manager and travel (server first, then mobile); Client Manager names in assignment payloads | Not started. Phases 1–3 deployed |
-| 5 | Billing calculation, allocations, reconciliation; workflow billing steps | Not started. Phase 4; migration design shown |
-| 6 | In-app invoicing | Not started. Phase 5 |
+| 5 | Billing calculation, allocations, reconciliation; workflow billing steps | **Superseded by ADR 015** (never built) |
+| 6 | In-app invoicing | **Superseded by ADR 015**: CP-11b onward, after approval |
 
 Every phase runs the full backend and mobile test and check suites. J1, J2,
 npm audit and device QA remain separate tasks.
@@ -918,8 +926,7 @@ npm audit and device QA remain separate tasks.
   old rows; there are no name snapshots.
 - From Phase 3, location problems no longer create review work. They stay
   visible as flags, and only explicit rejection excludes time.
-- Billing duplicates no payroll logic, but it relies on
-  `calculate_workday_hours` staying pure.
+- Billing duplicates no payroll logic. *(Amended by ADR 015: it reads the sign-offs, which are the payroll lines.)*
 - Invoices can't be sent from the app yet. PDF, CSV, email and client portal
   access (ADR 010's original direction) are future enhancements.
 - Correcting attendance itself (T1, W-a) is still the separate, future
