@@ -1,6 +1,6 @@
 # ADR 015: Invoicing
 
-- Status: **Proposed (2026-12-19), design only (CP-11a). Awaiting approval.** No code, no migration.
+- Status: **Accepted (2026-12-20)** with amendments A1 to A4 below. Designed in CP-11a (2026-12-19); built from CP-11b.
 - Supersedes ADR 012 Phases 5–6 (billing calculation, allocations, invoicing) and CB11 to CB15, CB17;
   amends CB4, CB5, CB16, CB18 (row by row in `open-questions.md`).
 - Builds on ADR 005 (payroll lines), ADR 011 (capabilities), ADR 012 (Clients and Client Managers),
@@ -96,7 +96,9 @@ credit and reissue. A paid run can't be reopened, so it only needs the former.
 - **How corrections see billing without importing it (I4):** `common` holds a small registry,
   `session_locks`: billing registers one checker in `BillingConfig.ready()`, and the timekeeping correction
   services call `refuse_if_locked(session_ids, target_manager)` in their existing transaction. It is
-  synchronous and raises; it is not a signal. A workflow wrapper around the correction API was rejected:
+  synchronous and raises; it is not a signal. **It fails closed (A2):** if `billing` is installed and no
+  checker is registered, startup fails (system check `billing.E001`, plus an assertion in
+  `BillingConfig.ready()`), and `refuse_if_locked` with no registered checker raises instead of passing. A workflow wrapper around the correction API was rejected:
   corrections have several entry points, and a wrapper can be bypassed.
 - **Lock order (amends CB5):** payroll lock (exclusive for issue and credit, shared for draft work and
   corrections) → Job (id order) → Client → Client Manager → Employee → WorkSession → Invoice (the draft or
@@ -131,6 +133,16 @@ ADR 012's `invoicing.manage` for Managers and drops `billing.allocate_*` (there 
 | `POST drafts/`, `POST invoices/{id}/refresh/`, `DELETE invoices/{id}/` (draft) | manage |
 | `POST invoices/{id}/issue/`, `POST invoices/{id}/credit/` (`reason`, optional `reissue`) | manage |
 
+**Rounding (A3).** Lines, sources and totals are kept in **seconds**. The display and the CSV show hours to
+2 decimals per line with the same function as the TIME LOG export. Job subtotals and invoice totals come
+from the summed seconds, rounded once. A displayed column can therefore differ from the sum of its displayed
+lines by up to 0.01 h per line, as the TIME LOG already notes.
+
+**Prior-period sessions (A4).** A session held back from its own period (an open session, a pending
+correction, no rate) is paid, and so invoiced, by a **later** period's run. It appears on that later period's
+invoice with its **original work date**. A line whose work date is before the invoice's period start is marked
+"Prior period" in the invoice detail and in the CSV `Notes` column.
+
 **CSV (I12).** The `TIMELOG_COLUMNS` of ADR 005, header in row 1, sorted Job#, Employee, Date, Start, built
 by one shared row function so the two never drift. The number, client, manager and period are in the file
 name (`INV-2026-0001_acme_jane-smith_2026-11-22.csv`; drafts start `DRAFT_`), not in extra rows.
@@ -146,7 +158,7 @@ blockers or "differs"). Admins get Build or Refresh, **Issue**, **Credit** (reas
 
 | CP | Scope | Migration |
 | --- | --- | --- |
-| 11b | `billing` app: models, constraints, immutability, capabilities, boundary test, `session_locks` registry (unused) | `billing/0001` (Invoice, InvoiceSource, InvoiceLine, DocumentSequence) |
+| 11b (+ the ADR 014 S9 amendment) | `billing` app: models, constraints, immutability, capabilities, boundary test, fail-closed `session_locks` registry wired into the Client Manager corrections (a checker that allows everything until 11d) | `billing/0001` (Invoice, InvoiceSource, InvoiceLine, DocumentSequence) |
 | 11c | `build_draft`, refresh, discard, blockers and draft state, period billing view and read API, CSV export | none |
 | 11d | `issue`, numbering, claims, the I8 locks (registered checker, workflow step) | `billing/0002` (InvoiceSessionClaim) |
 | 11e | `credit`, `reissue`, "differs" flags | none |
@@ -157,23 +169,18 @@ blockers or "differs"). Admins get Build or Refresh, **Issue**, **Credit** (reas
 merged: an issued invoice is immutable, so without credit a mistake has no fix. Until then, drafts and CSV
 only.
 
-## Doesn't fit (found while designing; need your decision)
+## Amendments accepted with this ADR, and the findings
 
-1. **ADR 014 S9 blocks the I10 fix after approval.** A Client Manager correction after payroll approval makes
-   the old and new groups stale, and re-signing a stale group is refused while the run is approved or paid
-   (`signoff_locked`). The fix "correct, then sign off again" would need a payroll reopen every time, and
-   invoicing needs an approved run. **Proposed amendment (not applied):** allow the *replacing* sign-off
-   ("re-signed") of a stale group while the run is approved or paid, because sign-off is hours-only and
-   changes nothing in the run; keep manual revoke locked. Without it, I10's fix path doesn't work.
-2. **I5's reason is slightly off.** After approval no time, lunch or travel change is possible, but a Client
-   Manager correction still can move a session, so a job group *can* appear or change. This is safe because
-   issue re-checks every group under the lock, and I8 refuses moves into or out of an issued invoice.
-3. **I6's two-periods case** can't reach issue (a session has one payroll line); the claims table is the
-   backstop.
-4. **`correction_invoice_locked` on the target manager** is an addition to I8, needed so an issued invoice
-   can't be made to differ by a move into it.
-5. **A credited invoice and a client change:** I assumed (as in I8's first bullet) that only an uncredited
-   invoice locks the job's client.
+- **A1.** ADR 014 S9 is amended (done in CP-11b): while the period's run is approved or paid, `sign_off` may
+  replace a stale active sign-off (the automatic "re-signed" revoke plus a new sign-off). A manual revoke stays
+  refused (`signoff_locked`) until a reopen. Without it I10's fix path ("correct, then sign off again") would
+  need a payroll reopen every time.
+- **A2, A3, A4:** above (fail-closed registry, rounding, prior-period lines).
+- **Confirmed findings.** After approval a Client Manager correction can still move a session, so a job group
+  can change; this is safe because issue re-checks every group under the lock and I8 refuses moves into or
+  out of an issued invoice. The two-periods case of I6 can't reach issue (a session has one payroll line); the
+  claims table is a backstop. The target-manager check in I8 is part of the design. A **credited** invoice no
+  longer locks the job's client or kind.
 
 ## Risks
 
@@ -181,5 +188,5 @@ only.
 - Hours-only invoices can't be priced inside the app yet; rates are additive later.
 - Credit-and-reissue of a locked period needs the run reopened if hours changed (paid runs can't be reopened):
   such a case has no in-app fix until payroll adjustments exist.
-- `session_locks` is a deliberate indirection; a missed registration would silently skip the lock, so the build
-  adds a test that the checker is registered and that every Client Manager correction path calls it.
+- `session_locks` is a deliberate indirection. A missing registration fails startup (A2); a missed *call site*
+  is covered by a test that every Client Manager correction path calls it.

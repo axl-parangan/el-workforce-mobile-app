@@ -251,7 +251,7 @@ is in [jobs.md](../api/jobs.md); the rules are in ADR 012.
 | # | Question | Current behaviour |
 | --- | --- | --- |
 | SO-a | What invoicing does with **no-Client-Manager** groups | Signable with `warning: no_client_manager`; invoicing decides |
-| SO-b | A group that goes stale **after** its run is approved or paid | The sign-off stays stale (revoking and re-signing are locked while the run is approved or paid); reopen the run to re-sign. A paid run cannot be reopened, so its stale sign-offs stay as history until the invoicing phase decides |
+| SO-b | A group that goes stale **after** its run is approved or paid | **Resolved (ADR 015 A1, 2026-12-20):** an Admin can re-sign (replace) a stale sign-off while the run is approved or paid; only a manual revoke stays locked until a reopen |
 | SO-c | Should Managers be able to sign off | No (S3): Admins only. Approval itself stays with `payroll.manage` |
 | SO-d | Turning the gate on | `JOB_SIGNOFF_REQUIRED_FROM` is unset, so it is **off** until set to a pay-period start |
 

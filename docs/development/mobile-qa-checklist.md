@@ -565,9 +565,10 @@ the gate to apply, the server's `JOB_SIGNOFF_REQUIRED_FROM` must be set to this 
   approved. The first sign-offs appear as revoked ("re-signed") in the server history.
 - [ ] **Revoke:** on a current group **Revoke** needs a reason (the button stays disabled while it
   is blank); the badge returns to **Not signed off**.
-- [ ] **Locked after approval:** on the approved run **Revoke** and **Sign off again** are
-  disabled with "The run is approved or paid. Reopen it to change this sign-off." After **Reopen**
-  they work again.
+- [ ] **After approval:** on the approved run **Revoke** is disabled with "The run is approved or
+  paid. Reopen it to revoke this sign-off (signing it again is still allowed)." After **Reopen** it
+  works. **Sign off again** on a stale group stays available: correct a session's Client Manager on
+  the approved run, then re-sign both groups; the run's hours and pay do not change.
 - [ ] **Offline:** with airplane mode on, **Sign off**, **Revoke** and **Approve** are disabled
   ("Payroll actions need an internet connection."); nothing is queued.
 - [ ] **Readiness:** `python manage.py payroll_readiness --period-start <date>` lists "Job groups

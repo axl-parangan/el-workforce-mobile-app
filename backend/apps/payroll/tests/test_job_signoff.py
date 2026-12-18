@@ -19,7 +19,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import Role
 from apps.clients.models import ClientManager
-from apps.payroll.models import JobPeriodSignOff, PayrollRun, SignOffStatus
+from apps.payroll.models import JobPeriodSignOff, PayrollLine, PayrollRun, SignOffStatus
 from apps.payroll.selectors.runs import run_summary
 from apps.payroll.selectors.signoffs import (
     CURRENT,
@@ -620,15 +620,82 @@ def test_revoking_is_allowed_again_after_the_run_is_reopened(mixed):
     assert signoff.status == SignOffStatus.REVOKED
 
 
-def test_a_stale_group_cannot_be_re_signed_while_the_run_is_approved(mixed):
-    sign(mixed, mixed["managers"]["jane"])
+def lines_of(run):
+    return sorted(
+        PayrollLine.objects.filter(payroll_run=run).values_list(
+            "session_id",
+            "payable_seconds",
+            "hours_paid",
+            "hourly_rate_applied",
+            "gross_pay",
+            "final_amount",
+        )
+    )
+
+
+@pytest.mark.parametrize("paid", [False, True])
+def test_after_approval_a_client_manager_move_is_fixed_by_re_signing_both_groups(mixed, paid):
+    jane, kim = mixed["managers"]["jane"], mixed["kim"]
+    old_jane, old_kim = sign(mixed, jane), sign(mixed, kim)
+    run = runs.create_draft(PERIOD, manager(mixed))
+    runs.approve(run, admin(mixed))
+    if paid:
+        runs.mark_paid(run, admin(mixed))
+    before = lines_of(run)
+    move_to_kim(mixed)  # pay-neutral: allowed on an approved or paid run
+    assert {state_of(mixed["jobs"]["acme"], cm).state for cm in (jane, kim)} == {STALE}
+
+    new_jane, new_kim = sign(mixed, jane), sign(mixed, kim)
+
+    assert {state_of(mixed["jobs"]["acme"], cm).state for cm in (jane, kim)} == {CURRENT}
+    old_jane.refresh_from_db()
+    old_kim.refresh_from_db()
+    assert (old_jane.status, old_jane.revoke_reason) == (SignOffStatus.REVOKED, "re-signed")
+    assert (old_kim.status, old_kim.revoke_reason) == (SignOffStatus.REVOKED, "re-signed")
+    assert new_jane.status == new_kim.status == SignOffStatus.ACTIVE
+    assert (new_jane.totals["session_count"], new_kim.totals["session_count"]) == (1, 2)
+    # The run, its lines and its money are untouched by re-signing.
+    assert lines_of(run) == before
+    assert PayrollRun.objects.get(pk=run.pk).status == ("paid" if paid else "approved")
+
+
+def test_a_group_with_no_sign_off_and_a_current_one_behave_as_before_on_an_approved_run(mixed):
+    jane = mixed["managers"]["jane"]
+    current = sign(mixed, jane)
+    run = runs.create_draft(PERIOD, manager(mixed))
+    runs.approve(run, admin(mixed))
+
+    assert sign(mixed, jane).pk == current.pk  # current: returned unchanged
+    assert sign(mixed, mixed["kim"]).status == SignOffStatus.ACTIVE  # none yet: signed
+
+
+def test_a_manual_revoke_stays_refused_on_an_approved_or_paid_run_until_a_reopen(mixed):
+    signoff = sign(mixed, mixed["managers"]["jane"])
+    run = runs.create_draft(PERIOD, manager(mixed))
+    runs.approve(run, admin(mixed))
+    assert code_of(lambda: so.revoke(signoff, admin(mixed), "Counted wrong.")).code == (
+        "signoff_locked"
+    )
+    runs.mark_paid(run, admin(mixed))
+    assert code_of(lambda: so.revoke(signoff, admin(mixed), "Counted wrong.")).code == (
+        "signoff_locked"
+    )
+
+    signoff.refresh_from_db()
+    assert signoff.status == SignOffStatus.ACTIVE
+
+
+def test_a_manual_revoke_is_allowed_after_a_reopen_even_when_the_group_is_stale(mixed):
+    signoff = sign(mixed, mixed["managers"]["jane"])
     run = runs.create_draft(PERIOD, manager(mixed))
     runs.approve(run, admin(mixed))
     move_to_kim(mixed)
-
-    assert code_of(lambda: sign(mixed, mixed["managers"]["jane"])).code == "signoff_locked"
     runs.reopen(run, admin(mixed), "Fixing a Client Manager.")
-    assert sign(mixed, mixed["managers"]["jane"]).status == SignOffStatus.ACTIVE
+
+    so.revoke(signoff, admin(mixed), "Counted wrong.")
+
+    signoff.refresh_from_db()
+    assert signoff.status == SignOffStatus.REVOKED
 
 
 def test_a_group_with_no_lines_cannot_be_signed_off(mixed, world):

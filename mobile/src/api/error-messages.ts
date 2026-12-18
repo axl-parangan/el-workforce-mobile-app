@@ -61,7 +61,7 @@ const CODE_MESSAGES: Record<string, string> = {
   job_signoff_required:
     'Some job groups are not signed off, or changed since sign-off. An Admin must sign them off before this run can be approved.',
   signoff_locked:
-    'This period’s payroll run is approved or paid, so its sign-offs cannot be changed. Reopen the run first.',
+    'This period’s payroll run is approved or paid, so a sign-off cannot be revoked. Reopen the run first.',
   signoff_group_empty:
     'There are no hours for this job and Client Manager in this pay period, so there is nothing to sign off. Refresh and check again.',
   signoff_not_active: 'This sign-off was already revoked. Refresh to see its current state.',
