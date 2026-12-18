@@ -100,7 +100,8 @@ def calculate_workday_hours(
 ) -> WorkdayHours:
     """Payable time for one workday (lunch rule approved 2026-12-09, replacing 2026-11-21).
 
-    ``lunch`` is the WorkdayClosure choice, or None when the day was never
+    ``lunch`` is the day's **effective** lunch (an approved lunch correction, else the
+    choice recorded when the day was finished), or None when the day was never
     explicitly finished (or no eligible session remains). The deduction
     applies once per workday, however many sessions or jobs it had:
 
@@ -197,7 +198,7 @@ class Workday:
 
     employee_id: int
     work_date: date
-    #: The lunch recorded by the day's WorkdayClosure, or None without one.
+    #: The day's effective lunch (a correction, else the recorded choice), or None.
     lunch: str | None
     eligible_session_ids: tuple[int, ...]
     rejected_session_ids: tuple[int, ...]
@@ -292,7 +293,7 @@ def calculate_workday_lines(
     ``sessions`` are **all** of the day's sessions (paid ones too, so the day
     is judged as a whole); ``paid`` lists those already on a payroll line, which
     get no new line. ``final_session_id`` is the session closed by the day's
-    finishing clock-out (``WorkdayClosure.final_item``), if any.
+    finishing clock-out, or else the session a lunch correction is attached to.
 
     Lunch: the day's deduction (minus what paid lines already carry) comes off
     the finishing session, up to its elapsed time; the rest comes off the day's

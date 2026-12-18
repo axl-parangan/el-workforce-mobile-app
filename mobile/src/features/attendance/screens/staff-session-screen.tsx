@@ -77,6 +77,15 @@ export function StaffSessionScreen() {
               onPress={() => router.push(to(`/attendance/correct?sessionId=${session.id}`))}
             />
           ) : null}
+          {canCorrect ? (
+            <Button
+              label="Change lunch for this day"
+              variant="secondary"
+              testID="direct-lunch"
+              disabled={isOnline === false || isPayrollLocked(session)}
+              onPress={() => router.push(to(`/attendance/lunch?sessionId=${session.id}`))}
+            />
+          ) : null}
           {canCorrect && isPayrollLocked(session) ? (
             <Body muted testID="correction-locked">
               This session is in a {session.payroll_status} payroll run, so its times cannot be

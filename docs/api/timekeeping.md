@@ -506,8 +506,13 @@ hours, payroll lines and the CSV export.
   calculation uses. Each is the latest approved correction of that kind,
   otherwise the punch.
 - `duration_seconds` is computed from the effective times.
-- `corrected` is true when any approved correction exists.
-  `has_pending_correction` is true when one is waiting for a decision.
+- `corrected` is true when any approved correction (of any kind) exists:
+  `times_corrected or lunch_corrected`. `times_corrected` is true when an
+  approved `clock_in`, `clock_out` or `close_open_session` correction changed
+  this session's times; `lunch_corrected` when an approved `lunch` correction
+  is attached to this session. `has_pending_correction` is true when one is
+  waiting for a decision, and `lunch_correction_pending` when a lunch
+  correction of this session's **day** is.
 - `corrections` lists the session's corrections, newest first.
 - A corrected final clock-out also moves the workday's `finished_at`. Clock-ins
   are refused from the effective finish time onwards.
@@ -556,6 +561,72 @@ hours, payroll lines and the CSV export.
   - after the original clock-out, for `clock_out`;
   - after the session's effective clock-in, for `close_open_session`.
 
+### Lunch corrections (`kind=lunch`)
+
+The paid/unpaid lunch chosen when finishing the workday cannot be changed by
+a time correction. A lunch correction is about the **employee-day**, not a
+session ([ADR 013](../decisions/013-attendance-corrections.md), lunch
+addendum). It changes pay only: it never creates or edits the day's closure and
+never finishes a day, so clock-ins stay allowed on an unfinished day and
+refused on a finished one.
+
+- **Day endpoint (employees, own days):**
+  `POST timekeeping/workdays/{work_date}/lunch-correction/`
+  `{"requested_lunch": "paid"|"unpaid", "reason": "..."}` → **201**, the
+  correction. An invalid date is **404**; a bad value or a short reason **400**
+  `validation_error`.
+- **Session endpoints** (`POST timekeeping/sessions/{id}/corrections/` for an
+  employee, `POST staff/attendance/{id}/corrections/` for a Manager or Admin)
+  also take `{"kind": "lunch", "requested_lunch": "...", "reason": "..."}`
+  with **no** `requested_time`. The session only identifies the day: the server
+  always attaches the correction to the day's own **carrying session**.
+  Sending a time with `lunch`, a lunch with another kind, no lunch for
+  `lunch`, or no time for another kind is **400** `validation_error`; travel
+  with `lunch` is `correction_travel_not_allowed`.
+- **Carrying session:** the closure's final session if it is closed and not
+  rejected, else the day's closed, non-rejected session with the latest
+  effective clock-out. None (no sessions, only open or rejected ones) is **400**
+  `correction_kind_invalid`.
+- **Payload:** `kind: "lunch"`, `requested_lunch`, `original_lunch` (null when
+  the day had no choice), `requested_time: null`, `session_id` = the carrying
+  session, `original_time` = that session's effective clock-out (only so
+  `requested_after_seconds` can say how late it came). Other kinds have
+  `requested_lunch` and `original_lunch` null.
+- **Effective lunch** = the latest approved lunch correction among the day's
+  sessions, else the recorded choice, else none. A correction on a session that
+  is later rejected still counts (it is a day-level choice).
+- **Rules** (request, approve and direct; approve re-checks them and a refused
+  approval leaves the request pending):
+  - no session of the day has a line in an **approved or paid** run: **409**
+    `session_in_locked_payroll` with `payroll_run_id` and
+    `payroll_run_status` in `details`. A draft run is allowed and goes stale;
+  - the requested lunch differs from the effective one: **400**
+    `correction_no_change`;
+  - one pending lunch correction per employee-day, and none while the carrying
+    session has a pending time correction: **409** `correction_already_pending`
+    with `details` `{"blocked_by": "time_correction" | "lunch_correction",
+    "correction_id": ...}`;
+  - never your own day (`cannot_correct_own_session`), as for time corrections.
+- A **pending** lunch correction holds the employee's whole day back from
+  payroll, like any pending correction.
+
+#### The `workday` block
+
+Session payloads' `workday` is present when the day has a lunch (a closure or
+an approved correction), else null:
+
+| Field | Meaning |
+|---|---|
+| `lunch` | the **effective** lunch |
+| `recorded_lunch` | what the finishing clock-out recorded, or null |
+| `lunch_was_corrected` | a lunch correction overrides the recorded choice |
+| `finished`, `finished_at`, `is_final_session` | about the finishing clock-out only: a lunch correction does not finish a day |
+| `carries_lunch` | this session takes the day's deduction first (R7) |
+
+The finishing clock-out's own result (`workday` in the event result) and the
+status's `finished_workday.work_date` stay as recorded; `finished_workday.lunch`
+shows the effective lunch.
+
 ### Decisions
 
 - **Approve:** `POST staff/attendance/corrections/{id}/approve/` with
@@ -584,9 +655,9 @@ hours, payroll lines and the CSV export.
 | 403 `permission_denied` | Deciding or correcting directly without `attendance.review` |
 | 403 `cannot_correct_own_session` | Deciding, or directly applying, a correction to your own session |
 | 403 `correction_not_requester` | Withdrawing someone else's request |
-| 409 `correction_already_pending` | The session already has a pending request (also for direct corrections) |
+| 409 `correction_already_pending` | The session already has a pending request (also for direct corrections). For a lunch request `details.blocked_by` says `time_correction` (a time correction on the carrying session) or `lunch_correction` |
 | 409 `correction_not_pending` | Deciding or withdrawing a request that is no longer pending |
-| 400 `correction_kind_invalid` | `close_open_session` on a closed session, or `clock_out` on an open one |
+| 400 `correction_kind_invalid` | `close_open_session` on a closed session, or `clock_out` on an open one; for `lunch`, a day with no closed, non-rejected session |
 | 400 `correction_time_in_future` | The requested time is in the future |
 | 400 `correction_out_of_order` | The clock-out would not be after the clock-in |
 | 400 `correction_changes_work_date` | A corrected clock-in on another work date (America/Toronto) |
@@ -595,7 +666,7 @@ hours, payroll lines and the CSV export.
 | 400 `correction_no_change` | Neither the time nor (for a `clock_out`) the travel would change |
 | 400 `validation_error` | A reason shorter than 10 characters, a rejection without a note, travel outside 0–480 or not in steps of 5, or a bad body |
 | 400 `correction_travel_not_allowed` | `travel_minutes` on a `clock_in` correction |
-| 409 `session_in_locked_payroll` | The session has a line in an approved or paid payroll run |
+| 409 `session_in_locked_payroll` | The session has a line in an approved or paid payroll run (for a lunch correction: any session of the day) |
 
 ### Payroll and review effects
 

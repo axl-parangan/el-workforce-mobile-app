@@ -2,11 +2,19 @@ import { z } from 'zod';
 
 /** Mirrors docs/api/timekeeping.md, "Attendance corrections" (ADR 013). */
 
-export const correctionKindSchema = z.enum(['clock_in', 'clock_out', 'close_open_session']);
+export const correctionKindSchema = z.enum([
+  'clock_in',
+  'clock_out',
+  'close_open_session',
+  'lunch',
+]);
 export type CorrectionKind = z.infer<typeof correctionKindSchema>;
 
 export const correctionStatusSchema = z.enum(['pending', 'approved', 'rejected', 'withdrawn']);
 export type CorrectionStatus = z.infer<typeof correctionStatusSchema>;
+
+const lunchChoice = z.enum(['paid', 'unpaid']);
+export type LunchChoice = z.infer<typeof lunchChoice>;
 
 const person = z.object({ id: z.number().int(), name: z.string() }).nullable();
 
@@ -14,9 +22,16 @@ export const correctionSchema = z.object({
   id: z.number().int(),
   session_id: z.number().int(),
   kind: correctionKindSchema,
-  /** The effective time being replaced; null for close_open_session. */
+  /**
+   * The effective time being replaced; null for close_open_session. For a lunch correction
+   * it is the carrying session's clock-out, used only to say how late the request came.
+   */
   original_time: z.string().nullable(),
-  requested_time: z.string(),
+  /** Null for a lunch correction (it has requested_lunch instead). */
+  requested_time: z.string().nullable(),
+  /** Lunch corrections only: the lunch asked for, and the effective one when it was asked. */
+  requested_lunch: lunchChoice.nullable().optional().catch(null),
+  original_lunch: lunchChoice.nullable().optional().catch(null),
   reason: z.string(),
   travel_minutes: z.number().int().nullable().optional().catch(null),
   status: correctionStatusSchema,
@@ -56,9 +71,12 @@ export const staffCorrectionListItemSchema = correctionSchema.extend({
 
 export type CorrectionInput = {
   kind: CorrectionKind;
-  requested_time: string;
+  /** Every kind except lunch. */
+  requested_time?: string;
+  /** lunch only. */
+  requested_lunch?: LunchChoice;
   reason: string;
-  /** close_open_session only. */
+  /** clock_out and close_open_session only. */
   travel_minutes?: number;
 };
 
@@ -66,7 +84,10 @@ export const KIND_LABELS: Record<CorrectionKind, string> = {
   clock_in: 'Clock-in time',
   clock_out: 'Clock-out time',
   close_open_session: 'Close the open session',
+  lunch: 'Lunch',
 };
+
+export const LUNCH_SHORT: Record<LunchChoice, string> = { paid: 'Paid', unpaid: 'Unpaid' };
 
 export const STATUS_LABELS: Record<CorrectionStatus, string> = {
   pending: 'Waiting for a decision',

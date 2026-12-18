@@ -93,7 +93,7 @@ may not move it (ADR 008 unchanged).
 - A late offline clock-out for that session is refused as `no_open_session`
   and listed on the correction detail (A3).
 - A session closed this way does not finish the workday, so no lunch is
-  deducted (W-a stays open).
+  deducted (a lunch correction can add one: see the lunch addendum).
 - **Travel (revised for go-live, G2).** A request or direct correction of kind
   `clock_out` or `close_open_session` may carry `travel_minutes`, asked as at a
   clock-out. A wrong travel answer at clock-out can now be fixed without
@@ -216,7 +216,128 @@ payroll writes take the exclusive lock. So:
 - **Stuck open sessions (T1)** can now be closed, by a request or a direct
   correction.
 - **Not covered, follow-ups:**
-  - lunch corrections (W-a);
+  - ~~lunch corrections (W-a)~~, done in the lunch addendum below;
   - pay adjustments after a run is paid;
   - moving a session to another work date;
   - Crew Leaders requesting on behalf of their crew.
+
+## Addendum: Lunch corrections (W-a, CP-9; accepted 2026-12-17)
+
+Status: **accepted** (CP-9a design, CP-9b built). L1–L5 are the brief's
+decisions; C1–C4 below were added on approval. A lunch correction reuses everything above (request, withdraw,
+approve, reject, direct, capabilities, "never your own", lock order,
+append-only guards) and changes pay only.
+
+### Model (migration `timekeeping/0008`, additive, no data change)
+
+- `CorrectionKind.lunch`. New nullable `requested_lunch` and `original_lunch`
+  (`paid`/`unpaid`; `original_lunch` null = the day had no choice).
+- `requested_time` becomes **nullable** (a relaxed `NOT NULL`, see Q1).
+  `original_time` for `lunch` is a snapshot of the carrying session's
+  effective clock-out, used only for A2 ("N days after"), so
+  `original_matches_kind` is unchanged.
+- Checks: `kind_valid` gains `lunch`; new `…_lunch_fields_match_kind`
+  (`lunch` ⇒ `requested_lunch` set and `requested_time` null; otherwise
+  `requested_lunch` and `original_lunch` null and `requested_time` set); new
+  `…_lunch_values_valid`. `…_travel_only_on_clock_out_kinds` already forbids
+  travel on `lunch`. The one-pending-per-session index stays.
+
+### Carrying session and effective values
+
+- **Carrying session (L2):** chosen by the server, after the employee row
+  lock: the closure's final session if it is closed and not rejected, else the
+  day's closed, non-rejected session with the latest effective clock-out (then
+  highest id). None ⇒ `correction_kind_invalid`.
+- **Effective lunch (L3)** = latest approved `lunch` correction of the employee's
+  sessions on that work date (by `decided_at`, `id`), else `WorkdayClosure.lunch`,
+  else none. **Finishing session for R7** = the closure's final session, else the
+  correction's session. SQL expressions next to `effective_clock_out`
+  (`selectors/attendance.py`), exposed by `with_workday`, which becomes the one
+  place. A correction attached to a session that is later rejected still counts:
+  it is a day-level choice, and a rejected finishing session is skipped by R7.
+- A lunch correction never creates or edits a `WorkdayClosure` and never
+  affects `blocks_clock_in`.
+
+### Readers of the lunch choice
+
+| Reader | Change |
+|---|---|
+| `payroll.selectors.workdays.workday` | reads the annotated effective lunch (no closure query) |
+| `payroll.selectors.runs.calculate_period` | lunch and final session from the day's sessions' `with_workday` annotations; its closure query goes |
+| `runs.lunch_shortfall_days` | "unpaid" means effective unpaid |
+| session payloads (`workday`) | `lunch` = effective; adds `recorded_lunch`, `lunch_corrected`, `carries_lunch`; present when a closure or an effective lunch exists; `finished`, `finished_at`, `is_final_session` stay closure-based; new `lunch_correction_pending` |
+| status `finished_workday` | display `lunch` = effective; finishing logic stays raw |
+| readiness, job view, run summary, detail and TIME LOG CSV | via the lines and `is_corrected` (counts `lunch`), so "Corrected" is true for the carrying session |
+| unchanged (raw closure, by design) | the finishing clock-out itself: `item_result_data`, idempotent-retry check (`attendance.py`), `closure_for`, `blocks_clock_in`, `finished_at` |
+
+A guard test fails if any other module under `apps/` reads `WorkdayClosure.lunch`.
+
+### Payroll effects and rules
+
+- Pay moves through `lunch_deduction_seconds` per line, so the stale-draft check
+  catches an approved lunch change. A **pending** lunch correction holds the whole
+  day back (`correction_pending`).
+- **Locked runs (L4):** if **any** session of the employee-day has a line in an
+  approved or paid run, request, approve and direct are refused
+  (`session_in_locked_payroll`, run in `details`). A draft is allowed.
+- **One pending per employee-day:** checked under the employee row lock (the
+  per-session index still applies). `correction_no_change` when the requested lunch
+  equals the effective one.
+
+### Edge cases
+
+- **Attached session later rejected:** the correction stays effective (above).
+  A new request picks the next eligible session.
+- **Time and lunch corrections on one day:** independent. A pending time
+  correction on the carrying session blocks a lunch request
+  (`correction_already_pending`); on another session it does not. The deduction is
+  `min(30 min, elapsed)` of the corrected times.
+- **Group clock-out:** each employee has their own closure, so each day is
+  corrected alone; the batch is untouched.
+- **`lunch_not_fully_deducted`:** a day with a session in a locked run cannot be
+  lunch-corrected, so a flagged day keeps its flag. A corrected, unlocked day is
+  recalculated in one go and has none.
+
+### API, mobile, errors
+
+- **API:** `POST timekeeping/workdays/{work_date}/lunch-correction/`
+  `{requested_lunch, reason}` (employee, own day; the server picks the session).
+  The session endpoints (request and direct) also accept `kind=lunch` with
+  `requested_lunch` and no `requested_time`; the session only identifies the day.
+  Payloads add `requested_lunch`, `original_lunch`; `session_id` is the carrying
+  session; `requested_time` is null.
+- **Mobile:** session details get a "Lunch for this day" card (current choice,
+  "Change lunch", Paid or Unpaid with nothing preselected, reason, status,
+  withdraw). Corrections list and detail show "Lunch: Unpaid → Paid". Staff
+  session screen: direct correction. Online only.
+- **Errors:** no new codes: `correction_already_pending`, `session_in_locked_payroll`,
+  `correction_no_change`, `correction_kind_invalid` (no eligible session),
+  `cannot_correct_own_session`, `validation_error` (lunch missing, or a time sent).
+
+### Changes made on approval (C1–C4), and what was built
+
+- **Q1 approved:** migration `timekeeping/0008` makes `requested_time` nullable (a
+  relaxed `NOT NULL`, no data change) together with the lunch fields and checks. Every
+  existing check is kept (`kind_valid` is re-created with `lunch`); the new
+  `lunch_fields_match_kind` makes `requested_time` required for every other kind.
+- **C1, `corrected` split:** `times_corrected` (an approved `clock_in`, `clock_out` or
+  `close_open_session` correction) and `lunch_corrected` (an approved `lunch` correction
+  attached to this session). `corrected` = either (unchanged meaning for the CSV
+  "Corrected" column). Mobile: "Corrected (was …)" only for `times_corrected`; a separate
+  "Lunch corrected" badge, with "was Unpaid/Paid" when a choice had been recorded.
+- **C2, re-checks:** approving or directly applying a lunch correction re-checks, at that
+  moment, the day lock, `correction_no_change` against the current effective lunch, and that a
+  carrying session exists. A refused approval leaves the request pending.
+- **C3, blocked requests:** a lunch request refused because the carrying session has a
+  pending time correction (or the day a pending lunch correction) answers
+  `correction_already_pending` with `details {blocked_by: "time_correction" | "lunch_correction",
+  correction_id}`. The app says "A time correction for this day is waiting for a decision.
+  Change the lunch after it is decided."
+- **C4:** a day with no closure and no lunch correction shows "No lunch recorded (the day
+  was not finished)"; a request then adds the choice.
+- **Built as designed, with one rename:** the day-level flag in the `workday` block is
+  `lunch_was_corrected` (the session-level `lunch_corrected` means "attached to this
+  session"). `with_effective_lunch` (payroll) and `with_workday` (payloads) are the one place
+  the lunch is worked out; `payroll.selectors` no longer reads the closure at all. The guard
+  tests (`apps/payroll/tests/test_lunch_readers.py`) pin every place that may read
+  `WorkdayClosure` and where `closure.lunch` may be read raw.

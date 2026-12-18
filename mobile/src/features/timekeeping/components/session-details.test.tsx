@@ -121,3 +121,125 @@ it('shows plain punch times for an uncorrected session and for older servers', a
   await render(<SessionDetails session={older} />);
   expect(screen.queryByTestId('session-corrected')).toBeNull();
 });
+
+// --- C1: "Corrected" is about times, "Lunch corrected" about the day's lunch ---------------------
+
+const DAY = {
+  finished: true,
+  lunch: 'unpaid',
+  recorded_lunch: 'paid',
+  lunch_was_corrected: true,
+  finished_at: '2026-11-24T16:30:00-05:00',
+  is_final_session: true,
+  carries_lunch: true,
+};
+
+function flagged(extra: Record<string, unknown>) {
+  return sessionSchema.parse({
+    ...base,
+    work_date: '2026-11-24',
+    clock_in: punchAt('2026-11-24T08:00:00-05:00'),
+    clock_out: punchAt('2026-11-24T12:00:00-05:00'),
+    effective_clock_in_at: '2026-11-24T08:00:00-05:00',
+    effective_clock_out_at: '2026-11-24T12:00:00-05:00',
+    duration_seconds: 14400,
+    ...extra,
+  });
+}
+
+const TIME_CHANGE = {
+  effective_clock_out_at: '2026-11-24T12:30:00-05:00',
+  duration_seconds: 16200,
+};
+
+it('shows "Corrected (was …)" for a session whose times were corrected, and no lunch badge', async () => {
+  const session = flagged({ corrected: true, times_corrected: true, ...TIME_CHANGE });
+  await render(<SessionDetails session={session} />);
+
+  expect(screen.getByTestId('session-corrected')).toHaveTextContent('Corrected');
+  expect(screen.getByTestId('session-corrected-line')).toHaveTextContent(
+    'Clock-out corrected to Nov 24, 12:30 (was Nov 24, 12:00)',
+  );
+  expect(screen.queryByTestId('lunch-corrected')).toBeNull();
+  expect(sessionTimes(session)).toMatch(/ · corrected$/);
+});
+
+it('shows a "Lunch corrected" badge, with what it was, when only the lunch was corrected', async () => {
+  const session = flagged({
+    corrected: true,
+    times_corrected: false,
+    lunch_corrected: true,
+    workday: DAY,
+  });
+  await render(<SessionDetails session={session} />);
+
+  expect(screen.queryByTestId('session-corrected')).toBeNull();
+  expect(screen.queryByTestId('session-corrected-line')).toBeNull();
+  expect(screen.getByTestId('lunch-corrected')).toHaveTextContent('Lunch corrected');
+  expect(screen.getByTestId('lunch-corrected-line')).toHaveTextContent(
+    'Lunch corrected to unpaid lunch (was paid lunch)',
+  );
+  expect(screen.getByTestId('lunch-current')).toHaveTextContent(
+    'Unpaid lunch (corrected; recorded as paid lunch)',
+  );
+  expect(sessionTimes(session)).toBe('2026-11-24 · 08:00–12:00 · 4h 00m · lunch corrected');
+});
+
+it('says so when the correction gave a lunch to a day that had none recorded', async () => {
+  const session = flagged({
+    corrected: true,
+    lunch_corrected: true,
+    workday: { ...DAY, finished: false, recorded_lunch: null, finished_at: null },
+  });
+  await render(<SessionDetails session={session} />);
+  expect(screen.getByTestId('lunch-corrected-line')).toHaveTextContent(
+    'Lunch set to unpaid lunch by a correction (none was recorded)',
+  );
+});
+
+it('shows both badges for a session with both kinds of correction', async () => {
+  const session = flagged({
+    corrected: true,
+    times_corrected: true,
+    lunch_corrected: true,
+    workday: DAY,
+    ...TIME_CHANGE,
+  });
+  await render(<SessionDetails session={session} />);
+
+  expect(screen.getByTestId('session-corrected')).toBeTruthy();
+  expect(screen.getByTestId('lunch-corrected')).toBeTruthy();
+  expect(sessionTimes(session)).toMatch(/ · corrected · lunch corrected$/);
+});
+
+it('shows neither badge for an uncorrected session, and an older server’s flag still counts', async () => {
+  await render(<SessionDetails session={flagged({ corrected: false, times_corrected: false })} />);
+  expect(screen.queryByTestId('session-corrected')).toBeNull();
+  expect(screen.queryByTestId('lunch-corrected')).toBeNull();
+});
+
+it('treats a server without times_corrected as "corrected" meaning the times', async () => {
+  await render(<SessionDetails session={flagged({ corrected: true, ...TIME_CHANGE })} />);
+  expect(screen.getByTestId('session-corrected')).toBeTruthy();
+  expect(screen.queryByTestId('lunch-corrected')).toBeNull();
+});
+
+it('shows the day’s lunch on every session of it, and a pending change request', async () => {
+  const session = flagged({
+    lunch_correction_pending: true,
+    workday: { ...DAY, carries_lunch: false },
+  });
+  await render(<SessionDetails session={session} />);
+  expect(screen.getByTestId('lunch-current')).toHaveTextContent(/Unpaid lunch/);
+  expect(screen.getByTestId('lunch-pending')).toHaveTextContent(
+    'A lunch change for this day is waiting for a decision.',
+  );
+  expect(screen.queryByTestId('lunch-corrected')).toBeNull(); // not the carrying session
+});
+
+it('says so when the day has no lunch (C4)', async () => {
+  await render(<SessionDetails session={flagged({ workday: null })} />);
+  expect(screen.getByTestId('lunch-current')).toHaveTextContent(
+    'No lunch recorded (the day was not finished)',
+  );
+});

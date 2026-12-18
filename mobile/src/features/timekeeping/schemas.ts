@@ -76,7 +76,15 @@ export const sessionSchema = z.object({
   // (ADR 013). Missing from older servers; use effectiveClockIn/Out below.
   effective_clock_in_at: z.string().nullable().optional().catch(null),
   effective_clock_out_at: z.string().nullable().optional().catch(null),
+  // An approved correction of any kind: times_corrected or lunch_corrected.
   corrected: z.boolean().optional().catch(false),
+  // An approved clock_in, clock_out or close_open_session correction changed the times.
+  // Missing from older servers: use timesCorrected() below.
+  times_corrected: z.boolean().optional().catch(undefined),
+  // An approved lunch correction is attached to this session.
+  lunch_corrected: z.boolean().optional().catch(false),
+  // A lunch correction of this session's day is waiting for a decision.
+  lunch_correction_pending: z.boolean().optional().catch(false),
   has_pending_correction: z.boolean().optional().catch(false),
   corrections: z.array(correctionSchema).optional().catch([]),
   duration_seconds: z.number().int().nullable(),
@@ -88,9 +96,13 @@ export const sessionSchema = z.object({
   workday: z
     .object({
       finished: z.boolean(),
+      // The effective lunch (a correction, else the recorded choice).
       lunch: lunchValue,
+      recorded_lunch: lunchValue.nullable().optional().catch(null),
+      lunch_was_corrected: z.boolean().optional().catch(false),
       finished_at: z.string().nullable(),
       is_final_session: z.boolean(),
+      carries_lunch: z.boolean().optional().catch(false),
     })
     .nullable()
     .catch(null),
@@ -182,4 +194,9 @@ export function effectiveClockIn(session: Session): string | null {
 /** The effective clock-out: an approved correction, else the punch. Null while open. */
 export function effectiveClockOut(session: Session): string | null {
   return session.effective_clock_out_at ?? session.clock_out?.at ?? null;
+}
+
+/** Did an approved correction change this session's times? (Older servers: any correction.) */
+export function timesCorrected(session: Session): boolean {
+  return session.times_corrected ?? session.corrected ?? false;
 }

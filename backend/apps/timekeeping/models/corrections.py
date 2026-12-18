@@ -6,6 +6,7 @@ from django.db.models.lookups import Exact, GreaterThanOrEqual
 from django.utils import timezone
 
 from .choices import MAX_TRAVEL_MINUTES, TRAVEL_STEP_MINUTES
+from .workdays import LunchType
 
 #: Minimum length of a correction reason, after trimming (ADR 013).
 MIN_CORRECTION_REASON_LENGTH = 10
@@ -15,6 +16,9 @@ class CorrectionKind(models.TextChoices):
     CLOCK_IN = "clock_in", "Clock-in time"
     CLOCK_OUT = "clock_out", "Clock-out time"
     CLOSE_OPEN_SESSION = "close_open_session", "Close an open session"
+    #: The paid/unpaid lunch of the employee-day (ADR 013, lunch addendum). Attached to one
+    #: session of the day; changes pay only, never the session's times.
+    LUNCH = "lunch", "Lunch"
 
 
 class CorrectionStatus(models.TextChoices):
@@ -23,6 +27,13 @@ class CorrectionStatus(models.TextChoices):
     REJECTED = "rejected", "Rejected"
     WITHDRAWN = "withdrawn", "Withdrawn"
 
+
+#: Corrections that change a session's times (every kind except ``lunch``).
+TIME_KINDS = (
+    CorrectionKind.CLOCK_IN,
+    CorrectionKind.CLOCK_OUT,
+    CorrectionKind.CLOSE_OPEN_SESSION,
+)
 
 #: Corrections that set the effective clock-out (and release a clock_out_rejected hold).
 CLOCK_OUT_KINDS = (CorrectionKind.CLOCK_OUT, CorrectionKind.CLOSE_OPEN_SESSION)
@@ -53,8 +64,20 @@ class AttendanceCorrection(models.Model):
     kind = models.CharField(max_length=24, choices=CorrectionKind.choices)
     # The effective time being replaced, as it was when the request was made.
     # Null only for close_open_session (there was no clock-out).
+    # For ``lunch``: a snapshot of the carrying session's effective clock-out, used only to say
+    # how late the request came (A2).
     original_time = models.DateTimeField(null=True, blank=True)
-    requested_time = models.DateTimeField()
+    # Null exactly for ``lunch`` (see ``timekeeping_correction_lunch_fields_match_kind``).
+    requested_time = models.DateTimeField(null=True, blank=True)
+    # ``lunch`` only: the lunch asked for, and the effective one when it was asked
+    # (null = the day had no choice).
+    # Null (not "") means "not a lunch correction" / "the day had no choice": the checks rely on it.
+    requested_lunch = models.CharField(  # noqa: DJ001
+        max_length=8, choices=LunchType.choices, null=True, blank=True
+    )
+    original_lunch = models.CharField(  # noqa: DJ001
+        max_length=8, choices=LunchType.choices, null=True, blank=True
+    )
     reason = models.TextField()
     # clock_out and close_open_session only: travel to the site, as at a clock-out (0-480
     # in steps of 5; null = not given). An approved correction's travel overrides the
@@ -117,6 +140,29 @@ class AttendanceCorrection(models.Model):
                     Exact(Mod("travel_minutes", TRAVEL_STEP_MINUTES), 0),
                 ),
                 name="timekeeping_correction_travel_in_range_and_steps",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    kind=CorrectionKind.LUNCH,
+                    requested_lunch__isnull=False,
+                    requested_time__isnull=True,
+                )
+                | (
+                    ~Q(kind=CorrectionKind.LUNCH)
+                    & Q(
+                        requested_lunch__isnull=True,
+                        original_lunch__isnull=True,
+                        requested_time__isnull=False,
+                    )
+                ),
+                name="timekeeping_correction_lunch_fields_match_kind",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(requested_lunch__isnull=True) | Q(requested_lunch__in=LunchType.values)
+                )
+                & (Q(original_lunch__isnull=True) | Q(original_lunch__in=LunchType.values)),
+                name="timekeeping_correction_lunch_values_valid",
             ),
             models.UniqueConstraint(
                 fields=("session",),

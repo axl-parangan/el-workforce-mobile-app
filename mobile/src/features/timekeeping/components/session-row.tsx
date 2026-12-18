@@ -1,7 +1,7 @@
 import { ListRow, StatusBadge } from '@/components/ui';
 import { formatDuration, formatTime } from '@/lib/company-time';
 
-import { effectiveClockIn, effectiveClockOut, type Session } from '../schemas';
+import { effectiveClockIn, effectiveClockOut, timesCorrected, type Session } from '../schemas';
 
 export const REVIEW_LABELS: Record<string, string> = {
   not_required: 'No review needed',
@@ -18,7 +18,9 @@ export function sessionTimes(session: Session): string {
   const end = clockOut ? formatTime(clockOut) : 'now';
   const duration =
     session.duration_seconds !== null ? ` · ${formatDuration(session.duration_seconds)}` : '';
-  return `${session.work_date} · ${start}–${end}${duration}${session.corrected ? ' · corrected' : ''}`;
+  return `${session.work_date} · ${start}–${end}${duration}${timesCorrected(session) ? ' · corrected' : ''}${
+    session.lunch_corrected ? ' · lunch corrected' : ''
+  }`;
 }
 
 export function SessionRow({

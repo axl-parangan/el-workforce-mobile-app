@@ -19,6 +19,18 @@ export function requestCorrection(sessionId: number, input: CorrectionInput) {
   });
 }
 
+/** The lunch of one of the employee's own workdays: the day, not a session (the server picks). */
+export function requestDayLunch(
+  workDate: string,
+  input: { requested_lunch: string; reason: string },
+) {
+  return apiRequest(`/timekeeping/workdays/${workDate}/lunch-correction/`, {
+    method: 'POST',
+    body: input,
+    schema: correctionSchema,
+  });
+}
+
 export function withdrawCorrection(id: number) {
   return apiRequest(`/timekeeping/corrections/${id}/withdraw/`, {
     method: 'POST',

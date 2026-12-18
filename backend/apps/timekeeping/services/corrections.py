@@ -21,6 +21,10 @@ cannot both succeed.
 
 Every time rule is checked when a request is made and again when it is
 approved, against the effective times at that moment.
+
+``lunch`` corrections (ADR 013, lunch addendum) are about the employee-day, not a time: the
+server attaches them to the day's carrying session, refuses them when any session of the day
+is in an approved or paid run, and re-checks all of that when approving.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ from rest_framework import status
 from apps.accounts.authorization import Capability, has_capability
 from apps.accounts.models import User
 from apps.payroll.locks import lock_payroll_shared
+from apps.payroll.models import LOCKED_STATUSES, PayrollLine
 from apps.timekeeping.models import (
     MAX_TRAVEL_MINUTES,
     MIN_CORRECTION_REASON_LENGTH,
@@ -41,11 +46,17 @@ from apps.timekeeping.models import (
     AttendanceCorrection,
     CorrectionKind,
     CorrectionStatus,
+    LunchType,
+    ReviewStatus,
     SessionStatus,
     WorkSession,
 )
-from apps.timekeeping.selectors.attendance import with_session_times
-from apps.timekeeping.services.review import find_overlapping_session, refuse_if_in_locked_payroll
+from apps.timekeeping.selectors.attendance import with_effective_lunch, with_session_times
+from apps.timekeeping.services.review import (
+    SessionInLockedPayrollError,
+    find_overlapping_session,
+    refuse_if_in_locked_payroll,
+)
 from apps.workforce.models import Employee
 from common.exceptions import ApplicationError
 from common.timezones import work_date_for
@@ -123,8 +134,13 @@ def _lock(session_id: int) -> WorkSession:
         raise CorrectionNotFoundError("No such work session.")
     Employee.objects.select_for_update().filter(pk=employee_id).first()
     WorkSession.objects.select_for_update(of=("self",)).filter(pk=session_id).first()
+    return _annotated(session_id)
+
+
+def _annotated(session_id: int) -> WorkSession:
+    """The session with effective times and the day's effective lunch."""
     return (
-        with_session_times(WorkSession.objects.filter(pk=session_id))
+        with_effective_lunch(with_session_times(WorkSession.objects.filter(pk=session_id)))
         .select_related("assignment__employee", "assignment__job")
         .get()
     )
@@ -249,6 +265,209 @@ def _apply(correction: AttendanceCorrection, session: WorkSession) -> None:
         )
 
 
+# --- Lunch corrections (ADR 013, lunch addendum) ----------------------------------------
+
+
+def carrying_session(employee_id: int, work_date) -> WorkSession | None:
+    """The session a lunch correction of this employee-day is attached to (L2).
+
+    The closure's final session when it is closed and not rejected, else the day's closed,
+    non-rejected session with the latest effective clock-out (then the highest id). The
+    server chooses; callers never pass it in.
+    """
+    candidates = list(
+        with_effective_lunch(
+            with_session_times(
+                WorkSession.objects.filter(
+                    assignment__employee_id=employee_id,
+                    work_date=work_date,
+                    session_status=SessionStatus.CLOSED,
+                ).exclude(review_status=ReviewStatus.REJECTED)
+            )
+        ).select_related("assignment__employee", "assignment__job")
+    )
+    if not candidates:
+        return None
+    closure_session_id = candidates[0].workday_closure_session_id
+    for session in candidates:
+        if session.pk == closure_session_id:
+            return session
+    return max(candidates, key=lambda s: (s.clock_out_at, s.pk))
+
+
+def _refuse_if_day_locked(employee_id: int, work_date) -> None:
+    """Lunch is day-level: any session of the day in an approved or paid run locks it (L4)."""
+    locked = (
+        PayrollLine.objects.filter(
+            session__assignment__employee_id=employee_id,
+            session__work_date=work_date,
+            payroll_run__status__in=LOCKED_STATUSES,
+        )
+        .values_list("payroll_run_id", "payroll_run__status")
+        .first()
+    )
+    if locked is not None:
+        run_id, run_status = locked
+        raise SessionInLockedPayrollError(
+            f"A session of this day is paid in a {run_status} payroll run, so its lunch can "
+            "no longer be changed.",
+            details={"payroll_run_id": run_id, "payroll_run_status": run_status},
+        )
+
+
+def _pending_blocker(employee_id: int, work_date, carrying: WorkSession) -> None:
+    """One pending lunch correction per employee-day, and none while the carrying session
+    has a pending time correction (C3: the response says which)."""
+    pending_lunch = (
+        AttendanceCorrection.objects.filter(
+            kind=CorrectionKind.LUNCH,
+            status=CorrectionStatus.PENDING,
+            session__assignment__employee_id=employee_id,
+            session__work_date=work_date,
+        )
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if pending_lunch is not None:
+        raise CorrectionConflictError(
+            "This day already has a lunch correction waiting for a decision.",
+            code="correction_already_pending",
+            details={"blocked_by": "lunch_correction", "correction_id": pending_lunch},
+        )
+    pending_time = (
+        AttendanceCorrection.objects.filter(session=carrying, status=CorrectionStatus.PENDING)
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if pending_time is not None:
+        raise CorrectionConflictError(
+            "A time correction for this day is waiting for a decision.",
+            code="correction_already_pending",
+            details={"blocked_by": "time_correction", "correction_id": pending_time},
+        )
+
+
+def _clean_lunch(requested_lunch: str | None) -> str:
+    if requested_lunch not in LunchType.values:
+        raise CorrectionError(
+            "Choose paid or unpaid lunch.",
+            code="validation_error",
+            details={"requested_lunch": ["Choose paid or unpaid."]},
+        )
+    return requested_lunch
+
+
+def _refuse_lunch_field(requested_lunch) -> None:
+    if requested_lunch is not None:
+        raise CorrectionError(
+            "A lunch choice is only for a lunch correction.",
+            code="validation_error",
+            details={"requested_lunch": ["Only for kind lunch."]},
+        )
+
+
+def _require_time(requested_time) -> None:
+    if requested_time is None:
+        raise CorrectionError(
+            "Give the corrected time.",
+            code="validation_error",
+            details={"requested_time": ["This field is required."]},
+        )
+
+
+def _refuse_lunch_without_session_fields(requested_time) -> None:
+    if requested_time is not None:
+        raise CorrectionError(
+            "A lunch correction has no time.",
+            code="validation_error",
+            details={"requested_time": ["Not used for a lunch correction."]},
+        )
+
+
+def _prepare_lunch(
+    employee_id: int, work_date, requested_lunch: str, *, check_pending: bool
+) -> WorkSession:
+    """Every rule a lunch correction must pass at the moment it is made (L4, C2): the day is
+    not in a locked run, a carrying session exists (and is locked), the lunch would change.
+    Returns the carrying session with the day's effective lunch."""
+    _refuse_if_day_locked(employee_id, work_date)
+    carrying = carrying_session(employee_id, work_date)
+    if carrying is None:
+        raise CorrectionError(
+            "This day has no finished, non-rejected session to attach a lunch to.",
+            code="correction_kind_invalid",
+        )
+    # Same lock order as everything else: the employee row is held; now the session row.
+    WorkSession.objects.select_for_update(of=("self",)).filter(pk=carrying.pk).first()
+    if check_pending:
+        _pending_blocker(employee_id, work_date, carrying)
+    if requested_lunch == carrying.workday_lunch:
+        raise CorrectionError(
+            "That is already the lunch for this day.", code="correction_no_change"
+        )
+    return carrying
+
+
+def _create_lunch(
+    carrying: WorkSession, *, actor: User, requested_lunch: str, reason: str, direct: bool
+) -> AttendanceCorrection:
+    now = timezone.now()
+    extra = (
+        {"status": CorrectionStatus.APPROVED, "decided_by": actor, "decided_at": now}
+        if direct
+        else {}
+    )
+    return AttendanceCorrection.objects.create(
+        session=carrying,
+        kind=CorrectionKind.LUNCH,
+        original_time=carrying.clock_out_at,
+        requested_time=None,
+        requested_lunch=requested_lunch,
+        original_lunch=carrying.workday_lunch,
+        reason=reason,
+        requested_by=actor,
+        **extra,
+    )
+
+
+def request_day_lunch_correction(
+    *, actor: User, work_date, requested_lunch: str, reason: str
+) -> AttendanceCorrection:
+    """An employee asks to change the lunch of one of their own workdays (the day, not a
+    session: the server picks the carrying session)."""
+    if not has_capability(actor, Capability.ATTENDANCE_REQUEST_CORRECTION):
+        raise CorrectionForbiddenError("Your role cannot request attendance corrections.")
+    reason = _clean_reason(reason)
+    requested_lunch = _clean_lunch(requested_lunch)
+    employee = getattr(actor, "employee", None)
+    if employee is None:
+        raise CorrectionNotFoundError("No such workday.")
+    with transaction.atomic():
+        lock_payroll_shared()
+        Employee.objects.select_for_update().filter(pk=employee.pk).first()
+        return _request_lunch(actor, employee.pk, work_date, requested_lunch, reason)
+
+
+def _request_lunch(
+    actor: User, employee_id: int, work_date, requested_lunch: str, reason: str
+) -> AttendanceCorrection:
+    carrying = _prepare_lunch(employee_id, work_date, requested_lunch, check_pending=True)
+    try:
+        with transaction.atomic():
+            return _create_lunch(
+                carrying,
+                actor=actor,
+                requested_lunch=requested_lunch,
+                reason=reason,
+                direct=False,
+            )
+    except IntegrityError:
+        raise CorrectionConflictError(
+            "This session already has a correction waiting for a decision.",
+            code="correction_already_pending",
+        ) from None
+
+
 # --- Operations ------------------------------------------------------------------------
 
 
@@ -257,20 +476,39 @@ def request_correction(
     actor: User,
     session_id: int,
     kind: str,
-    requested_time: datetime,
+    requested_time: datetime | None = None,
     reason: str,
     travel_minutes: int | None = None,
+    requested_lunch: str | None = None,
 ) -> AttendanceCorrection:
-    """An employee asks to correct their own session. Pending until decided."""
+    """An employee asks to correct their own session. Pending until decided.
+
+    ``kind=lunch`` corrects the lunch of the session's **day**: the session only identifies
+    it, and the server attaches the correction to the day's carrying session."""
     if not has_capability(actor, Capability.ATTENDANCE_REQUEST_CORRECTION):
         raise CorrectionForbiddenError("Your role cannot request attendance corrections.")
     reason = _clean_reason(reason)
+    if kind == CorrectionKind.LUNCH:
+        _refuse_lunch_without_session_fields(requested_time)
+        requested_lunch = _clean_lunch(requested_lunch)
+        if travel_minutes is not None:
+            raise CorrectionError(
+                "Travel time is not given for a lunch correction.",
+                code="correction_travel_not_allowed",
+            )
+    else:
+        _refuse_lunch_field(requested_lunch)
+        _require_time(requested_time)
     travel_minutes = _clean_travel(kind, travel_minutes)
     with transaction.atomic():
         session = _lock(session_id)
         if _owner_user_id(session) != actor.pk:
             # Someone else's session: indistinguishable from one that does not exist.
             raise CorrectionNotFoundError("No such work session.")
+        if kind == CorrectionKind.LUNCH:
+            return _request_lunch(
+                actor, session.assignment.employee_id, session.work_date, requested_lunch, reason
+            )
         refuse_if_in_locked_payroll(session, action="corrected")
         _refuse_if_pending(session)
         original = validate_times(
@@ -318,14 +556,24 @@ def approve_correction(
         correction, session = _lock_correction(correction_id)
         _refuse_own(actor, session)
         _require_pending(correction)
-        refuse_if_in_locked_payroll(session, action="corrected")
-        validate_times(
-            session,
-            correction.kind,
-            correction.requested_time,
-            now=timezone.now(),
-            travel_minutes=correction.travel_minutes,
-        )
+        if correction.kind == CorrectionKind.LUNCH:
+            # Re-checked now (C2): a run may have been approved, another lunch correction
+            # decided, or the day may have no eligible session left. The request stays pending.
+            _prepare_lunch(
+                session.assignment.employee_id,
+                session.work_date,
+                correction.requested_lunch,
+                check_pending=False,
+            )
+        else:
+            refuse_if_in_locked_payroll(session, action="corrected")
+            validate_times(
+                session,
+                correction.kind,
+                correction.requested_time,
+                now=timezone.now(),
+                travel_minutes=correction.travel_minutes,
+            )
         correction.status = CorrectionStatus.APPROVED
         correction.decided_by = actor
         correction.decided_at = timezone.now()
@@ -364,17 +612,41 @@ def direct_correction(
     actor: User,
     session_id: int,
     kind: str,
-    requested_time: datetime,
+    requested_time: datetime | None = None,
     reason: str,
     travel_minutes: int | None = None,
+    requested_lunch: str | None = None,
 ) -> AttendanceCorrection:
-    """Manager/Admin: correct someone else's session now, recorded as approved by them."""
+    """Manager/Admin: correct someone else's session now, recorded as approved by them.
+
+    ``kind=lunch`` corrects the lunch of the session's day (the session only identifies it)."""
     _require_reviewer(actor)
     reason = _clean_reason(reason)
+    if kind == CorrectionKind.LUNCH:
+        _refuse_lunch_without_session_fields(requested_time)
+        requested_lunch = _clean_lunch(requested_lunch)
+        if travel_minutes is not None:
+            raise CorrectionError(
+                "Travel time is not given for a lunch correction.",
+                code="correction_travel_not_allowed",
+            )
+    else:
+        _refuse_lunch_field(requested_lunch)
+        _require_time(requested_time)
     travel_minutes = _clean_travel(kind, travel_minutes)
     with transaction.atomic():
         session = _lock(session_id)
         _refuse_own(actor, session)
+        if kind == CorrectionKind.LUNCH:
+            carrying = _prepare_lunch(
+                session.assignment.employee_id,
+                session.work_date,
+                requested_lunch,
+                check_pending=True,
+            )
+            return _create_lunch(
+                carrying, actor=actor, requested_lunch=requested_lunch, reason=reason, direct=True
+            )
         refuse_if_in_locked_payroll(session, action="corrected")
         _refuse_if_pending(session)
         now = timezone.now()

@@ -428,3 +428,41 @@ development build from section 10. Use `demo.worker` for requests and
 - [ ] **Offline:** with airplane mode on, Request correction, Withdraw,
   Approve, Reject and Correct this session are all disabled with "Corrections
   need an internet connection."; nothing is queued.
+
+## 12. Lunch corrections (employee, Manager and Admin)
+
+Online only. Needs a day finished with a lunch choice (unpaid, say) and one "Clock out of
+this job only" day. Use `demo.worker` and `demo.manager`.
+
+- [ ] **Lunch card:** History → a session: "Lunch for this day" shows the day's lunch
+  (for example "Unpaid lunch"). On a day that was never finished it says "No lunch
+  recorded (the day was not finished)".
+- [ ] **Employee request:** **Change lunch** → the form shows the current choice and
+  asks Paid or Unpaid, with nothing preselected. Sending without a choice, with the
+  lunch the day already has, or with a reason under 10 characters is refused on the
+  phone. A valid request: the session shows "Waiting for a decision" ("Lunch: Unpaid →
+  Paid"), the card says a lunch change is waiting, and **Change lunch** is gone.
+- [ ] **Withdraw:** on the carrying session (the day's last or finishing one),
+  **Withdraw request** asks for confirmation; after it, **Change lunch** is back.
+- [ ] **Blocked by a time correction:** with a clock-out correction waiting on that
+  session, **Change lunch** answers "A time correction for this day is waiting for a
+  decision. Change the lunch after it is decided."
+- [ ] **Manager decision:** Attendance → **Corrections** shows "Lunch: Unpaid → Paid"
+  with "N days after"; the detail shows current and requested lunch and the reason.
+  **Reject** needs a note; **Approve** (note optional) then shows the session's
+  **Lunch corrected** badge ("was Unpaid") and no "Corrected" badge unless its times
+  were also corrected (then both show).
+- [ ] **Pay follows:** a payroll **draft** made before the approval is stale ("Attendance
+  changed since this draft was made"); after **Regenerate** the day's lunch deduction
+  has moved by 30 minutes, and the TIME LOG's "Lunch Deducted" shows it.
+- [ ] **Never finished day:** adding **Unpaid** to a "clock out of this job only" day
+  deducts 30 minutes from the latest session (and the day can still be clocked into
+  again).
+- [ ] **Locked run:** for a day in an **approved** payroll run the Manager's direct
+  change is disabled ("…can no longer be reviewed or corrected"), and an employee
+  request is refused with the same plain message.
+- [ ] **Direct change:** staff session screen → **Change lunch for this day**: a
+  confirmation says it applies at once. It is absent on your own sessions.
+- [ ] **Offline:** with airplane mode on, **Change lunch**, the form's send button,
+  Approve, Reject and the direct change are all disabled with "Corrections need an
+  internet connection."; nothing is queued.

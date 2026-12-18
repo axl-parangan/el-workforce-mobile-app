@@ -405,8 +405,11 @@ def test_manager_review_shows_the_workday(client_for, make_employee, worker_clie
     assert body["workday"] == {
         "finished": True,
         "lunch": "paid",
+        "recorded_lunch": "paid",
+        "lunch_was_corrected": False,
         "finished_at": "2026-03-10T17:00:00-04:00",
         "is_final_session": True,
+        "carries_lunch": True,
     }
     review = client_for(manager.user).post(
         url("staff:review", pk=session.pk),

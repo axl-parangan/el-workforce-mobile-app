@@ -28,6 +28,7 @@ it('gives Employees their dashboard, time, jobs (and job creation), history and 
     'history/[id].tsx',
     'history/correct.tsx',
     'history/index.tsx',
+    'history/lunch.tsx',
     'index.tsx',
     'jobs/[id]/index.tsx',
     'jobs/index.tsx',
@@ -61,6 +62,7 @@ it('gives LeadHands crew screens and Team, but not LeadHand designation, reports
 
 const CORRECTION_ROUTES = [
   'attendance/correct.tsx',
+  'attendance/lunch.tsx',
   'attendance/corrections/[id].tsx',
   'attendance/corrections/index.tsx',
 ];
@@ -118,6 +120,7 @@ it.each(['worker', 'leadhand'] as const)(
   'gives %s the request screen but no correction decisions (ADR 013)',
   (group) => {
     expect(routes(group)).toContain('history/correct.tsx');
-    expect(routes(group).filter((route) => route.startsWith('attendance/correct'))).toEqual([]);
+    expect(routes(group)).toContain('history/lunch.tsx');
+    expect(routes(group).filter((route) => /^attendance\/(correct|lunch)/.test(route))).toEqual([]);
   },
 );

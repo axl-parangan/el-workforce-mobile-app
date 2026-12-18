@@ -4,9 +4,10 @@ import { describeError } from '@/api/error-messages';
 import { Banner, Body, ListCard, ListRow, QueryState, Screen, StatusBadge } from '@/components/ui';
 import { Capability, useCan, useRolePath } from '@/features/auth/capabilities';
 
+import { describeChange } from '../format';
 import { useStaffCorrections } from '../hooks';
-import { KIND_LABELS, STATUS_LABELS } from '../schemas';
-import { formatAfter, formatTorontoTime } from '../time-input';
+import { STATUS_LABELS } from '../schemas';
+import { formatAfter } from '../time-input';
 
 const TONES = {
   pending: 'warning',
@@ -48,14 +49,7 @@ export function StaffCorrectionsScreen() {
                 key={c.id}
                 testID={`correction-row-${c.id}`}
                 title={`${c.session.employee.name} · ${c.session.job.job_number}`}
-                subtitle={[
-                  `${KIND_LABELS[c.kind]}: ${
-                    c.original_time ? `${formatTorontoTime(c.original_time)} → ` : ''
-                  }${formatTorontoTime(c.requested_time)}`,
-                  after,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+                subtitle={[describeChange(c), after].filter(Boolean).join(' · ')}
                 chevron
                 onPress={() => router.push(to(`/attendance/corrections/${c.id}`))}
                 right={<StatusBadge label={STATUS_LABELS[c.status]} tone={TONES[c.status]} />}
