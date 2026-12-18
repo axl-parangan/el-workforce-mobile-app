@@ -42,15 +42,15 @@ const ITEMS: (DashboardItem & { visible: (user: CurrentUser) => boolean })[] = [
     visible: (u) => can(u, Capability.payrollManage),
   },
   {
-    // Invoicing and reports are company-wide: shown with company-wide attendance access.
+    // Invoices (ADR 015): Managers view, Admins manage. Hours only.
     key: 'invoicing',
     label: 'Invoicing',
     icon: 'invoice',
     path: '/invoicing',
-    comingSoon: true,
-    visible: (u) => can(u, Capability.attendanceViewAny),
+    visible: (u) => can(u, Capability.invoicingView),
   },
   {
+    // Reports are company-wide: shown with company-wide attendance access.
     key: 'reports',
     label: 'Reports',
     icon: 'chart',

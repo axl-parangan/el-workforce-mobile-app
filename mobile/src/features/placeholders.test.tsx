@@ -1,15 +1,14 @@
 /**
- * Invoicing and Reports: placeholders never show invented figures, and Reports
- * shows only counts returned by existing endpoints. (Payroll is a real screen
- * since the payroll MVP: see features/payroll.)
+ * Reports: placeholders never show invented figures, and Reports shows only counts returned by
+ * existing endpoints. (Payroll and Invoicing are real screens: see features/payroll and
+ * features/invoicing.)
  */
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { screen, waitFor } from '@testing-library/react-native';
 
 import type { CurrentUser } from '@/features/auth/schemas';
 import { makeUser } from '@/test-utils/fixtures';
 import { renderWithQuery } from '@/test-utils/render';
 
-import { InvoicingScreen } from './invoicing/screens/invoicing-screen';
 import { ReportsScreen } from './reports/screens/reports-screen';
 
 let mockUser: CurrentUser;
@@ -25,20 +24,6 @@ jest.mock('@/features/timekeeping/api', () => ({
 jest.mock('@/features/jobs/api', () => ({
   listJobs: (...args: unknown[]) => mockJobs(...args),
 }));
-
-function allText() {
-  return screen.toJSON() ? JSON.stringify(screen.toJSON()) : '';
-}
-
-it('Invoicing is clearly not available and invents nothing', async () => {
-  await render(<InvoicingScreen />);
-
-  expect(screen.getByText('Coming soon')).toBeTruthy();
-  expect(screen.getByText('No invoices')).toBeTruthy();
-  expect(screen.getByTestId('invoicing-balance')).toHaveTextContent('—');
-  expect(allText()).not.toMatch(/INV-|\$\d/);
-  expect(screen.queryByRole('button')).toBeNull();
-});
 
 describe('Reports', () => {
   beforeEach(() => {

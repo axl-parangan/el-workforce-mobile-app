@@ -50,6 +50,22 @@ const CODE_MESSAGES: Record<string, string> = {
     'Nothing was changed: some sessions of this clock-in cannot be corrected.',
   correction_invoice_locked:
     'This session is on an issued invoice, so its Client Manager can’t be changed. An Admin must credit the invoice first.',
+  invoice_no_client_manager:
+    'This client uses Client Managers, so an invoice needs one. Hours with no Client Manager can’t be invoiced: correct the sessions’ Client Manager, then sign them off again.',
+  invoice_manager_invalid: 'That Client Manager does not belong to this client.',
+  invoice_nothing_to_bill:
+    'This Client Manager has no hours in this pay period, so there is nothing to invoice.',
+  invoice_exists:
+    'An issued invoice already exists for this client, Client Manager and period. Credit it before making a new one.',
+  invoice_not_draft:
+    'Only a draft invoice can be changed this way. Refresh to see its current state.',
+  invoice_payroll_not_approved:
+    'The payroll run for this period must be approved before an invoice can be issued.',
+  invoice_blocked:
+    'Some job groups are not signed off, or changed since sign-off. Fix them, then refresh the draft.',
+  invoice_draft_stale: 'This draft no longer matches the signed-off hours. Refresh it first.',
+  invoice_session_already_billed:
+    'Some sessions are already on another issued invoice. Credit that invoice first.',
   invoice_not_issued: 'Only an issued invoice can be credited. Refresh to see its current state.',
   invoice_already_credited:
     'This invoice has already been credited. Refresh to see its credit note.',
