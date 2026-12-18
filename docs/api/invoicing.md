@@ -95,8 +95,9 @@ The invoice (`id, kind, status, number, client, client_manager, period_start, pe
 created_by, created_at, issued_by, issued_at`), `payroll_run`, `sources` (the sign-offs it was built
 from), `jobs` (grouped by Job#, each with `totals` and `lines` sorted Date, Employee, Start), `total`,
 and for a draft `state`, `state_reasons`, `blockers`, `can_issue`. A line is `{session_id, work_date,
-employee_name, start, finish, prior_period, ...figures}`; `prior_period` is true when its work date is
-before the period start (a session held back from its own period, ADR 015 A4).
+employee_name, start, finish, prior_period, corrected, ...figures}`; `prior_period` is true when its work date is
+before the period start (a session held back from its own period, ADR 015 A4); `corrected` is the TIME
+LOG "Corrected" flag copied when the draft was built.
 
 ## `GET invoices/{id}/export/`: CSV
 

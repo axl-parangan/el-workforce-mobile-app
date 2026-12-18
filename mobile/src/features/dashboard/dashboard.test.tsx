@@ -55,11 +55,26 @@ describe('dashboardItems (from server capabilities only)', () => {
     expect(keys(null)).toEqual([]);
   });
 
-  it('marks features without a backend as coming soon', () => {
+  it('marks no dashboard item as coming soon now that invoicing exists', () => {
     const soon = dashboardItems(makeUser('manager'))
       .filter((item) => item.comingSoon)
       .map((item) => item.key);
-    expect(soon).toEqual(['invoicing']);
+    expect(soon).toEqual([]);
+  });
+
+  it('shows Invoicing only with invoicing.view', () => {
+    expect(keys(makeUser('worker'))).not.toContain('invoicing');
+    expect(keys(makeUser('leadhand'))).not.toContain('invoicing');
+    expect(keys(makeUser('manager'))).toContain('invoicing');
+    expect(keys(makeUser('admin'))).toContain('invoicing');
+    expect(keys(makeUser('leadhand', { capabilities: ['invoicing.view'] }))).toEqual([
+      'invoicing',
+      'account',
+    ]);
+    // Company-wide attendance access alone no longer shows it.
+    expect(keys(makeUser('manager', { capabilities: ['attendance.view_any'] }))).not.toContain(
+      'invoicing',
+    );
   });
 
   it('shows Payroll only with payroll.manage', () => {

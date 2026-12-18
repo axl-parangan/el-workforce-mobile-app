@@ -221,6 +221,7 @@ def detail_data(detail: dict) -> dict:
                         "start": _instant(row["line"].start),
                         "finish": _instant(row["line"].finish),
                         "prior_period": row["prior_period"],
+                        "corrected": row["line"].corrected,
                         **figures({**_totals({}), **_line_totals(row["line"])}),
                     }
                     for row in job["lines"]

@@ -225,6 +225,7 @@ def test_the_detail_groups_lines_by_job_with_subtotals_and_flags_prior_period_li
     assert a1["totals"]["session_count"] == 3
     assert a1["totals"]["payable_seconds"] == (2 + 4 + 3) * 3600
     assert a1["totals"]["total_hours"] == "9.00" and a1["totals"]["work_hours"] == "9.00"
+    assert [x["corrected"] for x in a1["lines"]] == [False, False, False]
     first = a1["lines"][1]
     assert (first["start"], first["finish"]) == (
         "2026-11-24T08:00:00-05:00",
