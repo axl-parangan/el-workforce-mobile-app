@@ -49,6 +49,12 @@ export function describePayrollError(error: unknown): string {
         return 'Only a draft can be changed this way. Refresh to see its current status.';
       case 'payroll_run_not_approved':
         return 'Only an approved run can be marked paid or reopened. Refresh to see its status.';
+      case 'job_signoff_required': {
+        const groups = Array.isArray(details.groups) ? details.groups.length : null;
+        return groups
+          ? `${groups} job ${groups === 1 ? 'group is' : 'groups are'} not signed off, or changed since sign-off. An Admin must sign ${groups === 1 ? 'it' : 'them'} off before this run can be approved.`
+          : describeError(error);
+      }
       case 'session_in_locked_payroll':
         return 'This session is in an approved or paid payroll run, so its review can no longer change.';
     }

@@ -58,6 +58,13 @@ const CODE_MESSAGES: Record<string, string> = {
   payroll_run_stale: 'Attendance changed since this draft was made. Regenerate it and check again.',
   payroll_period_before_start:
     'Payroll in this app starts later than this period. It was paid before, outside the app.',
+  job_signoff_required:
+    'Some job groups are not signed off, or changed since sign-off. An Admin must sign them off before this run can be approved.',
+  signoff_locked:
+    'This period’s payroll run is approved or paid, so its sign-offs cannot be changed. Reopen the run first.',
+  signoff_group_empty:
+    'There are no hours for this job and Client Manager in this pay period, so there is nothing to sign off. Refresh and check again.',
+  signoff_not_active: 'This sign-off was already revoked. Refresh to see its current state.',
   payroll_period_not_ended: 'This pay period has not ended yet, so it cannot be approved.',
 };
 

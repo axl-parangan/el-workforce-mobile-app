@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Share } from 'react-native';
+import { z } from 'zod';
 
 import { ApiError } from '@/api/errors';
 import { Banner, Body, Button, Card, Heading, TextField } from '@/components/ui';
@@ -12,7 +13,7 @@ import { confirmAction } from '@/lib/confirm';
 import { exportRunCsv, reopenRun, runAction, type ExportKind, type RunAction } from '../api';
 import { describePayrollError, totalsLine } from '../format';
 import { payrollKeys } from '../hooks';
-import type { RunDetail } from '../schemas';
+import { signoffGroupSchema, type RunDetail, type SignOffGroup } from '../schemas';
 
 const ACTIONS: Record<
   RunAction,
@@ -52,7 +53,14 @@ const BY_STATUS: Record<RunDetail['status'], RunAction[]> = {
 };
 
 /** The actions a run offers in its status, online only, each behind a confirmation. */
-export function RunActions({ run }: { run: RunDetail }) {
+export function RunActions({
+  run,
+  onBlocked,
+}: {
+  run: RunDetail;
+  /** The groups a refused approval (`job_signoff_required`) names. */
+  onBlocked?: (groups: SignOffGroup[]) => void;
+}) {
   const queryClient = useQueryClient();
   const { isOnline } = useNetworkStatus();
   const offline = isOnline === false;
@@ -69,7 +77,15 @@ export function RunActions({ run }: { run: RunDetail }) {
     mutationFn: (name: RunAction) => runAction(run.id, name),
     onMutate: () => setError(null),
     onSuccess: refresh,
-    onError: setError,
+    onError: (e) => {
+      setError(e);
+      if (e instanceof ApiError && e.code === 'job_signoff_required') {
+        const groups = z
+          .array(signoffGroupSchema)
+          .safeParse((e.details as { groups?: unknown } | undefined)?.groups);
+        if (groups.success) onBlocked?.(groups.data);
+      }
+    },
   });
   const reopen = useMutation({
     mutationFn: () => reopenRun(run.id, reason.trim()),

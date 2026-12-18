@@ -532,3 +532,45 @@ online so the phone caches the names.
   Client Manager, Job number, Employee, Date, Start; rows with no Client Manager come
   after the named ones for each client, and corrected sessions show the corrected name.
   Pay amounts are the same as before the corrections.
+
+## 14. Job sign-off (Admin) and the approval gate
+
+Needs a payroll period with attendance on at least two job groups (a job with two Client
+Managers, plus a session with no Client Manager), an Admin account and a Manager account. For
+the gate to apply, the server's `JOB_SIGNOFF_REQUIRED_FROM` must be set to this period's start
+(or earlier); with it unset the gate is off and sign-off is optional.
+
+- [ ] **Badges:** Payroll → the period → **By job**. Under Client → Client Manager, each job row
+  has a badge: **Not signed off**, and **No Client Manager** on a no-manager group (a hint, not a
+  block).
+- [ ] **Manager sees badges only:** signed in as the Manager there are no **Sign off** or
+  **Revoke** buttons anywhere.
+- [ ] **Admin signs off:** as the Admin, **Sign off** on a group. The confirmation shows the job,
+  the Client Manager, worked / lunch / travel / payable hours and the **session count**, and no
+  dollar amount. After **Sign off** the badge reads **Signed off**. Signing a group that includes
+  your own sessions says so ("This sign-off includes your own sessions.").
+- [ ] **Preview and draft:** do the same on the period's **preview** (before any run exists),
+  then create the draft: the sign-offs are still **Signed off** (the draft changed nothing).
+- [ ] **Gate blocks:** with one group unsigned, **Approve** shows "N job groups are not signed
+  off…" and lists each blocking group (client · job · Client Manager, its state and hours). **Go
+  to group** switches to **By job** with that group open. Nothing is approved.
+- [ ] **Changes never blocked, only stale:** as a Manager, correct a session's Client Manager
+  (History/Attendance → **Change Client Manager**). The correction goes through. Back in the job
+  view, both the old and new groups read **Changed since sign-off**, with **Sign off again**.
+  Approving now lists those two groups as stale ("a session was added" / "a session was removed").
+  Also check a time correction and a lunch correction on a signed group: both go through and the
+  group goes stale. Changing an employee's hourly rate does **not** make a group stale (the draft
+  itself asks for **Regenerate**).
+- [ ] **Re-sign and approve:** **Sign off again** on each stale group, then **Approve**: the run is
+  approved. The first sign-offs appear as revoked ("re-signed") in the server history.
+- [ ] **Revoke:** on a current group **Revoke** needs a reason (the button stays disabled while it
+  is blank); the badge returns to **Not signed off**.
+- [ ] **Locked after approval:** on the approved run **Revoke** and **Sign off again** are
+  disabled with "The run is approved or paid. Reopen it to change this sign-off." After **Reopen**
+  they work again.
+- [ ] **Offline:** with airplane mode on, **Sign off**, **Revoke** and **Approve** are disabled
+  ("Payroll actions need an internet connection."); nothing is queued.
+- [ ] **Readiness:** `python manage.py payroll_readiness --period-start <date>` lists "Job groups
+  not signed off, or changed since sign-off" and ends `NOT READY` (exit 1) while the gate applies
+  to the period and a group is unsigned; with the gate off it lists them as information and the
+  result is unaffected.
