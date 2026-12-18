@@ -21,7 +21,7 @@ from apps.accounts.authorization import Capability
 from apps.billing.models import Invoice
 from apps.billing.selectors.invoices import invoice_csv, invoice_detail
 from apps.billing.selectors.period import period_billing
-from apps.billing.services import drafts
+from apps.billing.services import drafts, issue
 from apps.clients.models import Client, ClientManager
 from apps.payroll.models import PayrollRun, PayrollRunStatus
 from apps.payroll.start_date import is_before_start
@@ -189,6 +189,16 @@ class InvoiceRefreshView(APIView):
     def post(self, request: Request, pk: int) -> Response:
         built = drafts.refresh(get_object_or_404(_invoices(), pk=pk), request.user)
         return _detail(built.invoice)
+
+
+class InvoiceIssueView(APIView):
+    """Issue a draft: number it, claim its sessions and freeze it (ADR 015)."""
+
+    permission_classes = (CanManage,)
+
+    def post(self, request: Request, pk: int) -> Response:
+        issued = issue.issue(get_object_or_404(_invoices(), pk=pk), request.user)
+        return _detail(issued)
 
 
 class InvoiceExportView(APIView):

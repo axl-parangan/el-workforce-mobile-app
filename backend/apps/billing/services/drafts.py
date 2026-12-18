@@ -52,6 +52,7 @@ _LINE_FIELDS = (
     "lunch_deduction_seconds",
     "travel_seconds",
     "payable_seconds",
+    "corrected",
 )
 
 
@@ -84,7 +85,7 @@ def _lines_for(period_states, invoice: Invoice) -> tuple[list[InvoiceLine], list
     display = {
         row["pk"]: row
         for row in with_session_times(WorkSession.objects.filter(pk__in=session_ids)).values(
-            "pk", "assignment__employee__name", "clock_in_at", "clock_out_at"
+            "pk", "assignment__employee__name", "clock_in_at", "clock_out_at", "is_corrected"
         )
     }
     lines, sources = [], []
@@ -108,6 +109,8 @@ def _lines_for(period_states, invoice: Invoice) -> tuple[list[InvoiceLine], list
                     lunch_deduction_seconds=row["lunch_deduction_seconds"],
                     travel_seconds=row["travel_seconds"],
                     payable_seconds=row["payable_seconds"],
+                    # The TIME LOG's "Corrected": the same ``is_corrected`` annotation payroll uses.
+                    corrected=bool(shown["is_corrected"]),
                 )
             )
     return lines, sources

@@ -389,7 +389,7 @@ def test_the_csv_uses_the_time_log_columns_sorted_by_job_employee_date_start(
         "4.00",
         "0.00",
         "0.00",
-        "",
+        "false",
         str(shop["sessions"]["e1"].pk),
     )
     assert len(data) == 5  # one row per line: no totals row, no marker rows

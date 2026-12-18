@@ -60,3 +60,24 @@ it('lists the sessions that blocked a crew-wide correction', () => {
   });
   expect(describeError(error)).toBe('Nothing was changed. Blocked: Ana (your own session).');
 });
+
+it('explains what an issued invoice locks (ADR 015)', () => {
+  expect(describeError(new ApiError(409, 'correction_invoice_locked', 'x'))).toBe(
+    'This session is on an issued invoice, so its Client Manager can’t be changed. An Admin must credit the invoice first.',
+  );
+  expect(describeError(new ApiError(409, 'job_has_issued_invoice', 'x'))).toBe(
+    'This job is on an issued invoice, so its client can’t be changed.',
+  );
+});
+
+it('gives the reason of an invoice-locked session in a crew-wide correction', () => {
+  const error = new ApiError(409, 'correction_batch_blocked', 'x', {
+    blocked: [
+      { session_id: 1, employee: { id: 1, name: 'Ana' }, code: 'correction_invoice_locked' },
+      { session_id: 2, employee: { id: 2, name: 'Bo' }, code: 'correction_already_pending' },
+    ],
+  });
+  expect(describeError(error)).toBe(
+    'Nothing was changed. Blocked: Ana (it is on an issued invoice, or the move is onto one); Bo (a Client Manager change is already waiting).',
+  );
+});

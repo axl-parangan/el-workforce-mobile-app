@@ -15,7 +15,7 @@ from django.utils.text import slugify
 
 from apps.billing.models import Invoice, InvoiceKind, InvoiceLine, InvoiceSource, InvoiceStatus
 from apps.billing.selectors.drafts import seconds_totals, status_of
-from apps.payroll.selectors.export import TIMELOG_COLUMNS, timelog_row
+from apps.payroll.selectors.export import TIMELOG_COLUMNS, corrected_text, timelog_row
 from apps.payroll.selectors.signoffs import active_signoffs, group_states, period_run
 from common.csv_safety import csv_text
 from common.pay_periods import PayPeriod
@@ -115,8 +115,7 @@ def invoice_csv(invoice: Invoice) -> tuple[str, str]:
             lunch_deduction_seconds=line.lunch_deduction_seconds,
             travel_seconds=line.travel_seconds,
             notes=PRIOR_PERIOD_NOTE if is_prior_period(line, invoice) else "",
-            # Lines don't carry a "corrected" flag, so the column stays blank rather than guess.
-            corrected="",
+            corrected=corrected_text(line.corrected),
             session_id=line.session_id,
         )
         for line in lines

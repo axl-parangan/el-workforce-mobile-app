@@ -1,12 +1,12 @@
-# Invoicing API (CP-11c)
+# Invoicing API (CP-11c, CP-11d)
 
 Base path `/api/v1/invoicing/`. Design: [ADR 015](../decisions/015-invoicing.md). This checkpoint has
-**drafts, the period billing view, the invoice detail and the CSV**. Issuing, numbering, credit notes
-and the issue-time locks arrive in CP-11d and CP-11e, so `number` is always `null` and no invoice can
-be issued through the API yet.
+**drafts, the period billing view, the invoice detail, the CSV, and issuing** (numbering, session claims
+and the locks issuing imposes). Credit notes and reissue arrive in CP-11e.
 
 - **Capabilities:** `invoicing.view` (Managers, Admins) for every `GET`; `invoicing.manage` (Admins)
-  for `POST drafts/`, `POST invoices/{id}/refresh/` and `DELETE invoices/{id}/`. Employees and Crew
+  for `POST drafts/`, `POST invoices/{id}/refresh/`, `POST invoices/{id}/issue/` and
+  `DELETE invoices/{id}/`. Employees and Crew
   Leaders get **403** everywhere.
 - **Hours only.** Every figure is **seconds** plus hours to 2 decimals as strings, from the same
   rounding as the TIME LOG export. **No rate, amount, tax or money field exists.**
@@ -29,6 +29,7 @@ be issued through the API yet.
 | GET | `invoices/{id}/export/` | view | 200 (CSV) | 404 |
 | POST | `drafts/` | manage | 201 built, 200 refreshed | 400 (`validation_error`, `invoice_no_client_manager`, `invoice_manager_invalid`, `invoice_nothing_to_bill`, `payroll_period_before_start`), 409 `invoice_exists` |
 | POST | `invoices/{id}/refresh/` | manage | 200 | 404, 409 `invoice_not_draft`, and the 400s above |
+| POST | `invoices/{id}/issue/` | manage | 200 | 404, 409 (see below) |
 | DELETE | `invoices/{id}/` | manage | 204 | 404, 409 `invoice_not_draft` |
 
 ## `GET periods/`
@@ -64,7 +65,7 @@ A draft is **current** when its recorded sign-offs equal the manager's current s
 **stale** with `state_reasons`: `signoff_replaced`, `signoff_revoked`, `group_changed` (a source
 sign-off is active but its group's hours changed), `group_removed`, `group_added`. Refresh fixes it.
 
-`blockers` (issuing is refused while any exists; **reported only until CP-11d**):
+`blockers` (issuing is refused while any exists):
 
 | `code` | Meaning |
 | --- | --- |
@@ -102,3 +103,30 @@ as the payroll export), one row per line sorted Job#, Employee, Date, Start. The
 identity, not extra rows: `DRAFT_{client}_{manager or no-manager}_{period start}.csv` (an issued
 invoice will start with its number), slugified to ASCII. `Notes` says `Prior period` for such lines.
 `Corrected` is blank: invoice lines don't store it. No totals, no marker rows (totals live in the app).
+
+## `POST invoices/{id}/issue/`
+
+Issues a draft: under the exclusive payroll lock, then the Job rows, Client, Client Manager and Invoice,
+it **re-checks everything** (the draft is never trusted), claims every session, takes the number and
+freezes the invoice. **200** with the invoice detail: `status: "issued"`, `number` (`INV-YYYY-NNNN`,
+the year of the issue date in Toronto, wider past 9999; gapless, never reused; a rolled-back issue
+consumes none), `issued_by`, `issued_at`, `payroll_run`. Its CSV file name now starts with the number.
+Refusals (all **409**, nothing is changed and no number is used):
+
+| Code | When |
+| --- | --- |
+| `invoice_not_draft` | not a draft invoice |
+| `invoice_payroll_not_approved` | the period's run isn't approved or paid (`details.run_status`: its status, or null) |
+| `invoice_blocked` | a group of the manager is unsigned or stale (`details.blockers`) |
+| `invoice_draft_stale` | its sources no longer equal the current sign-offs, or its lines differ from what a build would give now (`details.reasons`, including `lines_changed`); refresh it |
+| `invoice_session_already_billed` | a session is already on another issued invoice (`details.session_ids`, `invoice_numbers`) |
+
+Issued invoices, their lines, sources and session claims never change. `corrected` on a line copies the
+TIME LOG "Corrected" flag when the draft is built; the CSV's `Corrected` column shows it (`true` or
+`false`). It is not part of staleness.
+
+## What an issued invoice locks
+
+- **Client Manager corrections** (ADR 013): **409** `correction_invoice_locked`, see
+  [timekeeping.md](timekeeping.md).
+- **A job's client or kind**: **409** `job_has_issued_invoice`, see [jobs.md](jobs.md).

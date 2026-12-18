@@ -48,6 +48,9 @@ const CODE_MESSAGES: Record<string, string> = {
     'That Client Manager is not active for this job’s client any more. Choose another.',
   correction_batch_blocked:
     'Nothing was changed: some sessions of this clock-in cannot be corrected.',
+  correction_invoice_locked:
+    'This session is on an issued invoice, so its Client Manager can’t be changed. An Admin must credit the invoice first.',
+  job_has_issued_invoice: 'This job is on an issued invoice, so its client can’t be changed.',
   correction_travel_not_allowed:
     'Travel time is only given for a clock-out time or when closing an open session.',
   session_overlaps_session:
@@ -73,6 +76,7 @@ const BLOCKED_REASONS: Record<string, string> = {
   correction_already_pending: 'a Client Manager change is already waiting',
   correction_kind_invalid: 'its client does not use Client Managers',
   correction_client_manager_invalid: 'that Client Manager is not active for its client',
+  correction_invoice_locked: 'it is on an issued invoice, or the move is onto one',
 };
 
 /** "Nothing was changed. Blocked: Ana (your own session); Bo (…)." from the 409's details. */

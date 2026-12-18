@@ -658,9 +658,16 @@ Changes which Client Manager a session's time is for ([ADR 012](../decisions/012
   `correction_no_change` (`details.skipped`). Any other refusal is all or nothing: **409**
   `correction_batch_blocked`, `details {"session_count", "blocked": [...], "skipped": [...]}` (each
   blocked entry has a `code`: `cannot_correct_own_session`, `correction_already_pending`,
-  `correction_kind_invalid`, `correction_client_manager_invalid`), and nothing is written.
+  `correction_kind_invalid`, `correction_client_manager_invalid`, `correction_invoice_locked`), and
+  nothing is written.
   `apply_to_batch` with another kind is **400** `validation_error`.
 - A job sign-off never refuses it: the sign-off goes stale instead ([ADR 014](../decisions/014-job-signoff.md)).
+- **An issued invoice locks it (ADR 015, I8): 409 `correction_invoice_locked`**, on request, approval,
+  direct and crew-wide (a blocked entry with that `code`), when the session is on an issued invoice that
+  isn't credited (`details.reason: session_on_invoice`), or when the move would land it on an issued,
+  uncredited invoice of the target manager for the same client and period
+  (`target_manager_invoiced`; only for a session already in an approved or paid payroll run).
+  `details` names `invoice_numbers` and `session_ids`. Credit the invoice first.
 
 ### Decisions
 

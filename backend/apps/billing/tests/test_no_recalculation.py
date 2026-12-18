@@ -36,7 +36,10 @@ def test_billing_never_calls_the_payroll_calculations_or_reads_payroll_lines():
     assert len(modules) >= 10
     for path, tree in modules:
         assert not (names_used(tree) & CALCULATIONS), path
-        assert "PayrollLine" not in names_used(tree), path
+        # Only the session-lock checker looks at a payroll line, to find a session's locked run
+        # (ADR 015, I8 b); no hours come from it.
+        if path != "apps/billing/session_locks.py":
+            assert "PayrollLine" not in names_used(tree), path
         for module in imported_modules(tree):
             assert not any(
                 module == name or module.startswith(f"{name}.") for name in FORBIDDEN_MODULES

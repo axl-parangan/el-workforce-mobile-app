@@ -224,8 +224,29 @@ class _DraftOnlyQuerySet(models.QuerySet):
         return super().delete()
 
     def bulk_create(self, objs, *args, **kwargs):
-        for obj in objs:
-            obj._require_draft_parent()
+        objs = list(objs)
+        for invoice_id in {obj.invoice_id for obj in objs}:  # one lookup per invoice
+            if _status_of(invoice_id) != InvoiceStatus.DRAFT:
+                raise InvoiceLockedError(
+                    "Only the rows of a draft invoice can be added or changed."
+                )
+        return super().bulk_create(objs, *args, **kwargs)
+
+
+class _ClaimQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise InvoiceLockedError("Session claims cannot be changed.")
+
+    def delete(self):
+        raise InvoiceLockedError("A session claim is released only by crediting its invoice.")
+
+    def bulk_create(self, objs, *args, **kwargs):
+        objs = list(objs)
+        for invoice_id in {obj.invoice_id for obj in objs}:  # one lookup per invoice
+            if _status_of(invoice_id) != InvoiceStatus.DRAFT:
+                raise InvoiceLockedError(
+                    "A session is claimed only while its invoice is being issued."
+                )
         return super().bulk_create(objs, *args, **kwargs)
 
 
@@ -292,6 +313,9 @@ class InvoiceLine(_DraftOnlyModel):
     lunch_deduction_seconds = models.IntegerField()
     travel_seconds = models.IntegerField()
     payable_seconds = models.IntegerField()
+    # The TIME LOG's "Corrected" flag (an approved correction changed the session's pay) when the
+    # line was built. Informational: it is not part of a draft's staleness.
+    corrected = models.BooleanField(default=False)
 
     objects = _DraftOnlyQuerySet.as_manager()
 
@@ -331,6 +355,36 @@ class InvoiceLine(_DraftOnlyModel):
 
     def __str__(self) -> str:
         return f"{self.job_number} {self.work_date} {self.employee_name}"
+
+
+class InvoiceSessionClaim(models.Model):
+    """A session billed on an issued invoice that isn't credited (ADR 015, I6).
+
+    One row per session, unique: the constraint-backed "billed once" rule. Rows are inserted by
+    ``issue`` (while the invoice is still the draft being issued) and removed only by ``credit``
+    (CP-11e). They are never updated; the model and QuerySet refuse everything else. It is also what
+    ``session_locks`` reads to refuse a Client Manager change of an invoiced session.
+    """
+
+    session = models.OneToOneField(
+        "timekeeping.WorkSession", on_delete=models.PROTECT, related_name="invoice_claim"
+    )
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="claims")
+
+    objects = _ClaimQuerySet.as_manager()
+
+    def __str__(self) -> str:
+        return f"Session {self.session_id} on invoice {self.invoice_id}"
+
+    def save(self, *args, **kwargs) -> None:
+        if self.pk is not None:
+            raise InvoiceLockedError("A session claim cannot be changed.")
+        if _status_of(self.invoice_id) != InvoiceStatus.DRAFT:
+            raise InvoiceLockedError("A session is claimed only while its invoice is being issued.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise InvoiceLockedError("A session claim is released only by crediting its invoice.")
 
 
 class DocumentSequence(models.Model):

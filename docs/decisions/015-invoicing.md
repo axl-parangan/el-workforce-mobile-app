@@ -1,6 +1,6 @@
 # ADR 015: Invoicing
 
-- Status: **Accepted (2026-12-20)** with amendments A1 to A4 below. Designed in CP-11a (2026-12-19); built from CP-11b.
+- Status: **Accepted (2026-12-20)** with amendments A1 to A4 below. Designed in CP-11a (2026-12-19); built from CP-11b. Issue, numbering, claims and the locks: CP-11d (`billing/0002`, which also adds `InvoiceLine.corrected`).
 - Supersedes ADR 012 Phases 5–6 (billing calculation, allocations, invoicing) and CB11 to CB15, CB17;
   amends CB4, CB5, CB16, CB18 (row by row in `open-questions.md`).
 - Builds on ADR 005 (payroll lines), ADR 011 (capabilities), ADR 012 (Clients and Client Managers),

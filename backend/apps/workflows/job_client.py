@@ -9,8 +9,9 @@ Phase 2b-3 orchestrates the jobs steps only:
 4. Commit: the job change and its audit row succeed or fail together.
 
 Lock order: Job, then Client (taken inside step 3 for a newly chosen client).
-The billing steps (blocking on locked allocations, flagging allocations) are
-added in Phase 5, between and after these.
+Billing step (ADR 015, I8): after a real change, an issued, uncredited invoice with lines of the
+job refuses it (``job_has_issued_invoice``) and the transaction rolls back. There are no
+allocations to flag (ADR 012 Phases 5-6 were superseded).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 from django.db import transaction
 
 from apps.accounts.models import User
+from apps.billing.services.locks import refuse_if_job_invoiced
 from apps.jobs.models import Job, JobClientChange
 from apps.jobs.services import jobs as job_services
 from apps.jobs.services.client_changes import apply_client_change
@@ -40,4 +42,9 @@ def change_job_client(
         change = apply_client_change(
             actor=actor, job=job, kind=kind, client_id=client_id, reason=reason
         )
+        if change is not None:
+            # An issued, uncredited invoice with lines of this job locks its client and kind
+            # (ADR 015, I8). Raising rolls the whole change and its audit row back; authorisation
+            # and validation errors still come first, and a no-op is never refused.
+            refuse_if_job_invoiced(job.pk)
     return JobClientChangeResult(job=job, change=change)

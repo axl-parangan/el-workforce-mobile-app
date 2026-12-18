@@ -102,7 +102,7 @@ def test_without_the_billing_app_there_is_nothing_to_lock(monkeypatch, unregiste
     assert session_locks.refuse_if_locked([1], None) is None
 
 
-def test_until_cp_11d_the_registered_checker_allows_everything():
+def test_the_checker_allows_a_session_that_is_on_no_invoice():
     assert check_sessions_not_invoiced([1, 2], None) is None
 
 

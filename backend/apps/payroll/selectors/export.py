@@ -351,6 +351,11 @@ def _hhmm(instant: datetime | None) -> str:
     return to_company_time(instant).strftime("%H:%M") if instant else ""
 
 
+def corrected_text(corrected: bool) -> str:
+    """The TIME LOG's "Corrected" cell, shared with the invoice CSV."""
+    return "true" if corrected else "false"
+
+
 def timelog_row(
     *,
     work_date: date,
@@ -428,7 +433,7 @@ def timelog_rows(lines: list[ExportLine]) -> list[list]:
             lunch_deduction_seconds=line.lunch_deduction_seconds,
             travel_seconds=line.travel_seconds,
             notes="",
-            corrected="true" if line.corrected else "false",
+            corrected=corrected_text(line.corrected),
             session_id=line.session_id,
         )
         for line in ordered
