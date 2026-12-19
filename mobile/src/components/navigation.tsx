@@ -1,24 +1,41 @@
+import { useCanGoBack } from 'expo-router';
+
 import { colors } from '@/theme/tokens';
 
 import { AppHeader } from './app-header';
 
 type HeaderProps = {
-  navigation: { canGoBack: () => boolean; goBack: () => void };
+  navigation: { goBack: () => void };
   options: { title?: string };
   route: { name: string };
 };
 
+/**
+ * ``useCanGoBack`` re-renders when the stack changes. Calling ``navigation.canGoBack()`` while
+ * rendering returns a stale value (and warns), which showed up right after signing in or out, when
+ * the stacks are rebuilt.
+ */
+function StackHeader({
+  navigation,
+  options,
+  route,
+  subtitle,
+}: HeaderProps & { subtitle?: string }) {
+  const canGoBack = useCanGoBack();
+  return (
+    <AppHeader
+      title={options.title ?? route.name}
+      subtitle={subtitle}
+      onBack={canGoBack ? () => navigation.goBack() : undefined}
+    />
+  );
+}
+
 function header(subtitle?: string) {
-  function StackHeader({ navigation, options, route }: HeaderProps) {
-    return (
-      <AppHeader
-        title={options.title ?? route.name}
-        subtitle={subtitle}
-        onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
-      />
-    );
-  }
-  return StackHeader;
+  // A real component (rendered as an element), so the hook above runs in its own render.
+  return function Header(props: HeaderProps) {
+    return <StackHeader {...props} subtitle={subtitle} />;
+  };
 }
 
 /** Stack defaults: the EL WorkForce gradient header and native slide transitions. */
