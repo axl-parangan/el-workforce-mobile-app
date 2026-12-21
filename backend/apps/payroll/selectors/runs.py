@@ -105,6 +105,10 @@ class PlannedLine:
         )
 
 
+#: ``comparable()`` ends with the rate and the gross (money); see the stale-draft details.
+MONEY_FIELDS = 2
+
+
 def stored_comparable(line: PayrollLine) -> tuple:
     """The stored counterpart of ``PlannedLine.comparable``."""
     return (

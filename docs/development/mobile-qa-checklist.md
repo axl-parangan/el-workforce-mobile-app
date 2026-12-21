@@ -307,6 +307,11 @@ Needs a second job: as the Manager, create one and assign the worker to it.
 Use `demo.manager` (and repeat the key steps as `demo.admin`). Work on a copy
 of real data or the demo data; payroll actions are online only.
 
+- [ ] **No money for Managers:** log in as `demo.manager` and open Periods, a preview, a draft,
+  an approved and a paid run: no currency symbol, rate, gross, adjustment or amount anywhere
+  (no dashes or zeros in their place; the layout closes up), while every hour figure, warning,
+  Held back item and action still shows. Share the Summary and Detail CSVs: no rate or money
+  columns. Log in as `demo.admin`: the money is all there.
 - [ ] **Visibility:** Payroll appears on the Manager and Admin dashboards
   only. Signed in as `demo.worker` or `demo.lead`, there is no Payroll entry,
   and a deep link to `/<role>/payroll` does not open a payroll screen.

@@ -23,6 +23,7 @@ from apps.payroll.models import (
     PayrollRunEvent,
     PayrollRunStatus,
 )
+from apps.payroll.redaction import can_view_pay
 from apps.payroll.selectors.export import run_csv
 from apps.payroll.selectors.runs import preview_period, run_summary
 from apps.payroll.selectors.signoffs import (
@@ -61,8 +62,9 @@ def _run_queryset():
     return PayrollRun.objects.select_related("created_by__employee", "approved_by__employee")
 
 
-def _detail(run: PayrollRun, status_code=status.HTTP_200_OK) -> Response:
+def _detail(run: PayrollRun, user, status_code=status.HTTP_200_OK) -> Response:
     run = _run_queryset().get(pk=run.pk)
+    show_pay = can_view_pay(user)
     events = PayrollRunEvent.objects.filter(run=run).select_related("user__employee")
     return Response(
         {
@@ -70,9 +72,10 @@ def _detail(run: PayrollRun, status_code=status.HTTP_200_OK) -> Response:
             **s.summary_data(
                 with_signoff_states(
                     run_summary(run), PayPeriod(run.period_start, run.period_end), run
-                )
+                ),
+                show_pay=show_pay,
             ),
-            "events": [s.event_data(event) for event in events],  # newest first
+            "events": [s.event_data(event, show_pay=show_pay) for event in events],  # newest first
         },
         status=status_code,
     )
@@ -125,7 +128,10 @@ class PreviewView(APIView):
     def get(self, request: Request) -> Response:
         period = _validated(s.PeriodStartSerializer, request.query_params)["period_start"]
         return Response(
-            s.summary_data(with_signoff_states(preview_period(period), period, period_run(period)))
+            s.summary_data(
+                with_signoff_states(preview_period(period), period, period_run(period)),
+                show_pay=can_view_pay(request.user),
+            )
         )
 
 
@@ -146,19 +152,22 @@ class RunListCreateView(APIView):
         )
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
-        return paginator.get_paginated_response([s.run_list_data(run) for run in page])
+        show_pay = can_view_pay(request.user)
+        return paginator.get_paginated_response(
+            [s.run_list_data(run, show_pay=show_pay) for run in page]
+        )
 
     def post(self, request: Request) -> Response:
         period = _validated(s.PeriodStartSerializer, request.data)["period_start"]
         run = services.create_draft(period, request.user)
-        return _detail(run, status.HTTP_201_CREATED)
+        return _detail(run, request.user, status.HTTP_201_CREATED)
 
 
 class RunDetailView(APIView):
     permission_classes = (CanManagePayroll,)
 
     def get(self, request: Request, pk: int) -> Response:
-        return _detail(get_object_or_404(PayrollRun, pk=pk))
+        return _detail(get_object_or_404(PayrollRun, pk=pk), request.user)
 
 
 class _RunActionView(APIView):
@@ -168,7 +177,7 @@ class _RunActionView(APIView):
     def post(self, request: Request, pk: int) -> Response:
         run = get_object_or_404(PayrollRun, pk=pk)
         run = getattr(services, self.action)(run, request.user)
-        return _detail(run)
+        return _detail(run, request.user)
 
 
 class RegenerateView(_RunActionView):
@@ -195,7 +204,7 @@ class ReopenView(APIView):
     def post(self, request: Request, pk: int) -> Response:
         run = get_object_or_404(PayrollRun, pk=pk)
         reason = _validated(s.ReopenSerializer, request.data)["reason"]
-        return _detail(services.reopen(run, request.user, reason))
+        return _detail(services.reopen(run, request.user, reason), request.user)
 
 
 class ExportView(APIView):
@@ -210,7 +219,7 @@ class ExportView(APIView):
     def get(self, request: Request, pk: int) -> HttpResponse:
         run = get_object_or_404(PayrollRun, pk=pk)
         kind = _validated(s.ExportSerializer, request.query_params)["kind"]
-        filename, text = run_csv(run, kind)
+        filename, text = run_csv(run, kind, show_pay=can_view_pay(request.user))
         response = HttpResponse(
             (BOM + text).encode("utf-8"), content_type="text/csv; charset=utf-8"
         )

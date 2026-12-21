@@ -33,6 +33,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from apps.payroll.models import PayrollLine, PayrollRun, PayrollRunStatus
+from apps.payroll.redaction import strip_money_columns
 from apps.payroll.selectors.runs import calculate_period, lunch_shortfall_days
 from apps.payroll.services.calculations import workday_warnings
 from apps.payroll.start_date import require_payable_period
@@ -478,8 +479,12 @@ def detail_rows(lines: list[ExportLine]) -> list[list]:
     ]
 
 
-def render(lines: list[ExportLine], *, kind: str, period: PayPeriod, status: str) -> str:
-    """The CSV text (without the BOM): optional not-final row, header, rows."""
+def render(
+    lines: list[ExportLine], *, kind: str, period: PayPeriod, status: str, show_pay: bool = True
+) -> str:
+    """The CSV text (without the BOM): optional not-final row, header, rows. Without ``show_pay``
+    the Summary and Detail layouts lose their money columns (removed, not blanked); the TIME LOG
+    is hours only and the same for everyone."""
     if kind not in KINDS:
         raise ValueError(f"Unknown export kind: {kind!r}")
     rows: list[list] = []
@@ -487,15 +492,17 @@ def render(lines: list[ExportLine], *, kind: str, period: PayPeriod, status: str
     # name already carries the status). The other kinds start with a not-final row.
     if status in NOT_FINAL and kind != "timelog":
         rows.append([NOT_FINAL[status]])
-    if kind == "summary":
-        rows.append(list(SUMMARY_COLUMNS))
-        rows.extend(summary_rows(lines, period=period, status=status))
-    elif kind == "timelog":
+    if kind == "timelog":
         rows.append(list(TIMELOG_COLUMNS))
         rows.extend(timelog_rows(lines))
     else:
-        rows.append(list(DETAIL_COLUMNS))
-        rows.extend(detail_rows(lines))
+        header = list(SUMMARY_COLUMNS if kind == "summary" else DETAIL_COLUMNS)
+        body = (
+            summary_rows(lines, period=period, status=status)
+            if kind == "summary"
+            else detail_rows(lines)
+        )
+        rows.extend(strip_money_columns([header, *body], header, show_pay=show_pay))
     return csv_text(rows)
 
 
@@ -504,11 +511,11 @@ def export_filename(run: PayrollRun, kind: str) -> str:
     return f"payroll_{run.period_start}_{run.period_end}_{kind}_{status}.csv"
 
 
-def run_csv(run: PayrollRun, kind: str) -> tuple[str, str]:
+def run_csv(run: PayrollRun, kind: str, *, show_pay: bool = True) -> tuple[str, str]:
     """(file name, CSV text without the BOM) for a stored run."""
     period = PayPeriod(run.period_start, run.period_end)
     return export_filename(run, kind), render(
-        run_lines(run), kind=kind, period=period, status=run.status
+        run_lines(run), kind=kind, period=period, status=run.status, show_pay=show_pay
     )
 
 

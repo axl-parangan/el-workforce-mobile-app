@@ -83,6 +83,11 @@ def manager_api(client_for, users):
 
 
 @pytest.fixture
+def admin_api(client_for, users):
+    return client_for(users["admin"])
+
+
+@pytest.fixture
 def job(make_job):
     return make_job(job_number="J-A", client=Client.objects.create(name="Acme Construction"))
 
@@ -246,8 +251,8 @@ def test_periods_around_a_given_date_and_bad_input(manager_api):
 # --- Preview ---
 
 
-def test_preview_returns_the_summary_and_stores_nothing(manager_api, worked):
-    body = manager_api.get(url("preview"), {"period_start": "2026-11-22"}).json()
+def test_preview_returns_the_summary_and_stores_nothing(admin_api, worked):
+    body = admin_api.get(url("preview"), {"period_start": "2026-11-22"}).json()
 
     assert not PayrollRun.objects.exists()
     assert not PayrollLine.objects.exists()
@@ -283,8 +288,8 @@ def test_a_missing_or_malformed_period_start_is_a_400(manager_api, params):
 # --- Runs ---
 
 
-def test_create_returns_the_detail(manager_api, users, worked):
-    response = manager_api.post(url("runs"), {"period_start": "2026-11-22"}, format="json")
+def test_create_returns_the_detail(admin_api, users, worked):
+    response = admin_api.post(url("runs"), {"period_start": "2026-11-22"}, format="json")
 
     assert response.status_code == 201
     body = response.json()
@@ -293,7 +298,7 @@ def test_create_returns_the_detail(manager_api, users, worked):
         "2026-11-22",
         "2026-12-05",
     )
-    assert body["created_by"]["id"] == users["manager"].pk
+    assert body["created_by"]["id"] == users["admin"].pk
     assert body["approved_by"] is None
     assert body["approvable_from"] == "2026-12-06T00:00:00-05:00"
     assert body["employees"][0]["final_amount"] == "206.25"
@@ -309,11 +314,11 @@ def test_a_second_run_for_the_period_is_a_409(manager_api, worked):
     assert response.json()["error"]["details"] == {"run_id": first["id"], "status": "draft"}
 
 
-def test_list_has_totals_and_pagination(manager_api, users, worked):
+def test_list_has_totals_and_pagination(admin_api, users, worked):
     runs.create_draft(PERIOD, users["manager"])
     runs.create_draft(PERIOD.next(), users["manager"])
 
-    body = manager_api.get(url("runs"), {"page_size": 1}).json()
+    body = admin_api.get(url("runs"), {"page_size": 1}).json()
 
     assert body["count"] == 2
     assert body["next"] is not None
@@ -323,7 +328,7 @@ def test_list_has_totals_and_pagination(manager_api, users, worked):
         0,
         "0.00",
     )
-    older = manager_api.get(url("runs"), {"page": 2, "page_size": 1}).json()["results"][0]
+    older = admin_api.get(url("runs"), {"page": 2, "page_size": 1}).json()["results"][0]
     assert (older["line_count"], older["payable_seconds"], older["final_amount"]) == (
         1,
         29700,
@@ -480,7 +485,7 @@ def test_employees_own_sessions_do_not_carry_payroll_status(client_for, users, w
 def test_end_to_end_through_the_api(client_for, users, reviewer, hire, job, clock):
     worker = hire("25.00", name="Wendy Worker")
     worker_api = client_for(worker.user)
-    manager_api = client_for(users["manager"])
+    manager_api = client_for(users["admin"])  # money is checked here; see test_payroll_money_hidden
     reviewer_api = client_for(reviewer)
     day = date(2026, 12, 8)  # in the current period, 2026-12-06 to 12-19
 
@@ -537,7 +542,7 @@ def test_end_to_end_through_the_api(client_for, users, reviewer, hire, job, cloc
     assert regenerated["totals"]["final_amount"] == "112.50"  # 4.5 h x 25.00
     approved = manager_api.post(url("run-approve", pk=run_id))
     assert (approved.status_code, approved.json()["status"]) == (200, "approved")
-    assert approved.json()["approved_by"]["id"] == users["manager"].pk
+    assert approved.json()["approved_by"]["id"] == users["admin"].pk
     paid = manager_api.post(url("run-mark-paid", pk=run_id)).json()
     assert paid["status"] == "paid"
     assert "excluded" not in paid
