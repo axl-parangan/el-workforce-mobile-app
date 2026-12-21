@@ -27,7 +27,7 @@ import { JOB_KIND_LABELS, jobKindSchema, type Job, type JobKind } from '../schem
 
 /** "Change client": the audited way to set a job's client or kind after it exists. */
 export function ChangeClientScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, kind } = useLocalSearchParams<{ id: string; kind?: string }>();
   const { user } = useAuth();
   const query = useJob(Number(id));
   const job = query.data?.data;
@@ -51,10 +51,10 @@ export function ChangeClientScreen() {
       </Screen>
     );
   }
-  return <ChangeClientForm job={job} />;
+  return <ChangeClientForm job={job} initialKind={kind === 'internal' ? 'internal' : undefined} />;
 }
 
-export function ChangeClientForm({ job }: { job: Job }) {
+export function ChangeClientForm({ job, initialKind }: { job: Job; initialKind?: JobKind }) {
   const { user } = useAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -62,7 +62,9 @@ export function ChangeClientForm({ job }: { job: Job }) {
   const offline = isOnline === false;
   const allowed = jobPermissions(user, job);
 
-  const [kind, setKind] = useState<JobKind>(job.kind);
+  const [kind, setKind] = useState<JobKind>(
+    initialKind && allowed.canChangeKind ? initialKind : job.kind,
+  );
   const [client, setClient] = useState<ClientChoice | null>(job.client ? { ...job.client } : null);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | null>(null);

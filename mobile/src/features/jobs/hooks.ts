@@ -78,7 +78,16 @@ export function useJob(id: number) {
 }
 
 /** Company-wide job search (Managers and Admins). Online only. */
-export function useJobList(params: { search?: string; status?: string }, enabled: boolean) {
+export function useJobList(
+  params: {
+    search?: string;
+    status?: string;
+    client_id?: number;
+    kind?: string;
+    client_pending?: boolean;
+  },
+  enabled: boolean,
+) {
   return useQuery({
     queryKey: jobKeys.list(params),
     queryFn: () => listJobs({ ...params, page_size: 100 }),

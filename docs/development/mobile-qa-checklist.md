@@ -635,3 +635,33 @@ Invoices show **hours only**: no dollar amount, rate or tax appears anywhere on 
   Build draft, Refresh, Discard, Issue, Credit and Export CSV are disabled; nothing is queued.
 - [ ] **Large text:** with the system font at the largest size, the line rows (date, employee, times,
   hours) wrap without cutting off, the badges stay readable, and the buttons stay reachable.
+
+## 16. Job clients (Manager, Admin and Crew Leader)
+
+- [ ] **Create with a client:** as a Manager, New job: Kind (Client job by default), a client from
+  the search (active clients only; "No client yet" is the default) and a Site. Save: the job's Client
+  section shows kind, client, its Client Managers (or "does not use Client Managers") and the site.
+  Create another with "No client yet": it shows a **Needs a client** badge. As a Crew Leader the
+  Kind control is absent; as an Employee neither Kind nor Client appears.
+- [ ] **Edit:** Edit job changes the Site only; there is no client or kind control.
+- [ ] **Change without attendance:** Change client on a job with no sessions: the reason reads
+  optional; the summary reads "From X to Y"; save and return. The job, the jobs list and Client
+  history (newest first, with the reason if given, and the note about current names) are updated.
+  Saving the same client again says "No change" and adds no history row.
+- [ ] **Change with attendance:** on a job with sessions, the reason is required; saving without
+  one is blocked. Switch Kind to Internal (Manager/Admin): the summary reads "...to Internal job";
+  switch back to a client job without choosing one: "Choose an active client…".
+- [ ] **Refusals:** a job on an issued invoice refuses the change with its message; a Crew Leader
+  has no "No client yet" option and no Kind.
+- [ ] **Crew Leader:** on a client job they lead, Change client and Client history appear and the
+  change works. On a job they do not lead, and on an internal job they lead, Change client is absent.
+- [ ] **Jobs to classify:** the Manager and Admin jobs screens show "Jobs to classify (N)" only
+  when N is above zero. Rows are in job-number order with site and lead hand. **Set client** and
+  **Mark internal** open Change client. Select several, choose one client and a reason, **Apply**:
+  each job shows Done, No change or the refusal, and a refusal doesn't stop the others. For a
+  Client-Manager client on a job with sessions, the hint about earlier sessions appears.
+- [ ] **Filters:** Filters on the jobs list: Client, Kind and "No client yet" narrow the list.
+- [ ] **Clock-in:** after classifying a job with a client that uses Client Managers, clocking in on
+  it (online, and offline after the next refresh) asks for the Client Manager.
+- [ ] **Offline:** Change client, Apply, Set client and Mark internal are disabled with the offline
+  message; the cached client is still readable.

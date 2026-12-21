@@ -7,6 +7,7 @@ import { CacheStatus } from '@/components/cache-status';
 import {
   Body,
   Button,
+  Card,
   ListCard,
   Heading,
   ListRow,
@@ -19,9 +20,11 @@ import { useAuth } from '@/features/auth/auth-provider';
 import { Capability, useCan, useRolePath } from '@/features/auth/capabilities';
 import { formatDateTime } from '@/lib/company-time';
 
+import { ClientPicker, type ClientChoice } from '../components/client-picker';
 import { JobRow } from '../components/job-row';
+import { useJobsToClassify } from './classify-jobs-screen';
 import { useAssignedJobs, useJobList, useMyAssignmentHistory, useVisibleJobs } from '../hooks';
-import type { Job, JobStatus } from '../schemas';
+import type { Job, JobKind, JobStatus } from '../schemas';
 import { TERMS } from '@/i18n/labels';
 
 /**
@@ -78,12 +81,29 @@ function JobList({ jobs, showUnassigned = false }: { jobs: Job[]; showUnassigned
   );
 }
 
+/** "Jobs to classify (N)": client jobs with no client yet. Hidden when there are none. */
+function ClassifyEntry() {
+  const router = useRouter();
+  const to = useRolePath();
+  const { count } = useJobsToClassify();
+  if (count === 0) return null;
+  return (
+    <Button
+      label={`Jobs to classify (${count})`}
+      variant="secondary"
+      testID="jobs-to-classify"
+      onPress={() => router.push(to('/jobs/classify'))}
+    />
+  );
+}
+
 function ManagerJobs() {
   const refresh = useRefreshJobs();
   return (
     <Screen refreshing={false} onRefresh={refresh}>
       <NewJobButton />
-      <CompanyJobs />
+      <ClassifyEntry />
+      <CompanyJobs filterable />
     </Screen>
   );
 }
@@ -227,11 +247,27 @@ const STATUS_FILTERS: { value: JobStatus | 'all'; label: string }[] = [
 ];
 
 /** Company-wide search (online only). */
-function CompanyJobs({ showUnassigned = false }: { showUnassigned?: boolean }) {
+function CompanyJobs({
+  showUnassigned = false,
+  filterable = false,
+}: {
+  showUnassigned?: boolean;
+  filterable?: boolean;
+}) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<JobStatus | 'all'>('active');
+  const [showFilters, setShowFilters] = useState(false);
+  const [client, setClient] = useState<ClientChoice | null>(null);
+  const [kind, setKind] = useState<JobKind | 'all'>('all');
+  const [noClient, setNoClient] = useState(false);
   const query = useJobList(
-    { search: search.trim() || undefined, status: status === 'all' ? undefined : status },
+    {
+      search: search.trim() || undefined,
+      status: status === 'all' ? undefined : status,
+      ...(filterable && client ? { client_id: client.id } : {}),
+      ...(filterable && kind !== 'all' ? { kind } : {}),
+      ...(filterable && noClient ? { client_pending: true } : {}),
+    },
     true,
   );
   const jobs = query.data?.results ?? [];
@@ -246,6 +282,40 @@ function CompanyJobs({ showUnassigned = false }: { showUnassigned?: boolean }) {
         autoCapitalize="none"
       />
       <Segmented value={status} onChange={setStatus} options={STATUS_FILTERS} />
+      {filterable ? (
+        <>
+          <Button
+            label={showFilters ? 'Hide filters' : 'Filters'}
+            variant="secondary"
+            testID="toggle-filters"
+            onPress={() => setShowFilters((now) => !now)}
+          />
+          {showFilters ? (
+            <Card testID="job-filters">
+              <Heading>Kind</Heading>
+              <Segmented
+                value={kind}
+                onChange={setKind}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'client', label: 'Client jobs' },
+                  { value: 'internal', label: 'Internal' },
+                ]}
+              />
+              <Segmented
+                value={noClient ? 'none' : 'any'}
+                onChange={(value) => setNoClient(value === 'none')}
+                options={[
+                  { value: 'any', label: 'Any client status' },
+                  { value: 'none', label: 'No client yet' },
+                ]}
+              />
+              <Heading>Client</Heading>
+              <ClientPicker value={client} onChange={setClient} noneLabel="Any client" />
+            </Card>
+          ) : null}
+        </>
+      ) : null}
       <QueryState
         isLoading={query.isPending}
         error={query.error ? describeError(query.error) : null}

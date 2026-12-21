@@ -179,8 +179,8 @@ delivered in Phases 1 to 6, each with its own approval gate.
   Phase 2 (a job's client, kind and site; client reassignment through
   `apps/workflows`; the client change history API).
 - **Implemented (Phase 2d):** the read-only reconciliation report.
-- **Not implemented:** Phase 2e (mobile integration for jobs), and
-  Phases 3 to 6.
+- **Implemented (Phase 2e):** the mobile screens for jobs (2026-12-22).
+- **Not implemented:** Phases 3 to 6.
 
 Labels such as `D2` or `A1` are reused by different decision sets. ADR 012's
 [Label index](../decisions/012-client-billing.md#label-index) says which set
@@ -221,7 +221,7 @@ The design review's labels map to the decisions below as follows (ADR 012,
 | CB17 | Invoices are viewed **in the app only**: no PDF, CSV, email or external delivery (U1, A6). Hours only: no money, rates or tax. **ADR 015 (accepted 2026-12-20):** **amended.** Invoices are viewed in the app, plus one CSV per invoice in the TIME LOG layout; still no PDF, email or money (I12). |
 | CB18 | Crew Leaders have no invoicing access, read or write. They allocate time only on jobs they manage (A4). **ADR 015 (accepted 2026-12-20):** **amended.** There are no allocations. Admins build, issue and credit; Managers view; Crew Leaders have no invoicing access (I11). |
 | CB19 | Pay periods: Sunday to Saturday, 14 days, anchored on 2026-11-22, defined once in the shared `common/pay_periods.py` (K8) |
-| CB20 | Existing jobs become client-pending. A read-only reconciliation command suggests internal jobs; people resolve them in the app. No historical attendance, review, closure or payroll data is modified. **Status:** the migration made every existing job client-pending (done, 2026-12-02). The reconciliation command (Phase 2d) is implemented and advisory; the app screens (Phase 2e) are **not implemented**, so Managers and Admins can classify jobs only through the API. |
+| CB20 | Existing jobs become client-pending. A read-only reconciliation command suggests internal jobs; people resolve them in the app. No historical attendance, review, closure or payroll data is modified. **Status:** the migration made every existing job client-pending (done, 2026-12-02). The reconciliation command (Phase 2d) is implemented and advisory; the app screens (Phase 2e) are implemented (2026-12-22): Managers and Admins classify jobs in "Jobs to classify" and Change client. |
 
 ### Phase 2 implementation decisions (approved and implemented 2026-12-02)
 

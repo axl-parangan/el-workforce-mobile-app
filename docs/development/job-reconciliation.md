@@ -12,8 +12,8 @@ need to be classified as internal.
   reviewed keyword list. A person must review every row.
 - **No job is classified automatically.** Classification is a separate step,
   done by a Manager or Admin through the audited API workflow
-  (`PUT jobs/{id}/client/`, see [jobs.md](../api/jobs.md)). Until Phase 2e
-  (not implemented) there are no app screens for it.
+  (`PUT jobs/{id}/client/`, see [jobs.md](../api/jobs.md)). In the app it is
+  "Jobs to classify" and Change client (Phase 2e).
 - Having **no client is never evidence** of an internal job. Every job that
   existed before `jobs.0002` is client-pending, which is a valid state.
 

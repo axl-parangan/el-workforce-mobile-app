@@ -16,6 +16,14 @@ const mockHistory = jest.fn();
 
 jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('@/features/clients/hooks', () => ({
+  useClientList: () => ({
+    data: { results: [{ id: 5, name: 'Acme Construction', uses_client_managers: true }] },
+    isPending: false,
+    isSuccess: true,
+    error: null,
+  }),
+}));
 jest.mock('../hooks', () => ({
   useAssignedJobs: () => mockAssigned(),
   useVisibleJobs: () => mockVisible(),
@@ -150,4 +158,69 @@ it('gives Managers the company-wide search', async () => {
   await fireEvent.changeText(screen.getByLabelText('Search'), 'tow');
   expect(mockList).toHaveBeenLastCalledWith({ search: 'tow', status: 'active' }, true);
   expect(mockAssigned).not.toHaveBeenCalled();
+});
+
+describe('Jobs to classify and filters (Managers and Admins)', () => {
+  const pendingPage = (n: number) => ({
+    data: {
+      count: n,
+      next: null,
+      previous: null,
+      results: Array.from({ length: n }, (_, i) =>
+        makeJob({ id: i + 1, client: null, client_pending: true }),
+      ),
+    },
+    isPending: false,
+    isSuccess: true,
+    error: null,
+  });
+  const forParams = (classify: ReturnType<typeof pendingPage>) => (params: { kind?: string }) =>
+    params.kind === 'client' && 'client_pending' in params ? classify : page([assignedJob]);
+
+  it.each(['manager', 'admin'] as const)('%s sees the count and opens the screen', async (role) => {
+    mockUser = makeUser(role);
+    mockList.mockImplementation(forParams(pendingPage(3)));
+    await renderWithQuery(<JobsListScreen />);
+    expect(mockList).toHaveBeenCalledWith({ kind: 'client', client_pending: true }, true);
+    expect(screen.getByTestId('jobs-to-classify')).toHaveTextContent('Jobs to classify (3)');
+    await fireEvent.press(screen.getByTestId('jobs-to-classify'));
+    expect(mockPush).toHaveBeenCalledWith(`/${role}/jobs/classify`);
+  });
+
+  it('hides the entry at zero, and from Crew Leaders', async () => {
+    mockUser = makeUser('manager');
+    mockList.mockImplementation(forParams(pendingPage(0)));
+    const view = await renderWithQuery(<JobsListScreen />);
+    expect(screen.queryByTestId('jobs-to-classify')).toBeNull();
+    await view.unmount();
+    mockUser = makeUser('leadhand');
+    mockList.mockImplementation(forParams(pendingPage(3)));
+    await renderWithQuery(<JobsListScreen />);
+    expect(screen.queryByTestId('jobs-to-classify')).toBeNull();
+    expect(screen.queryByTestId('toggle-filters')).toBeNull();
+  });
+
+  it('sends the client, kind and "No client yet" filters', async () => {
+    mockUser = makeUser('manager');
+    mockList.mockImplementation(forParams(pendingPage(0)));
+    await renderWithQuery(<JobsListScreen />);
+    await fireEvent.press(screen.getByTestId('toggle-filters'));
+
+    await fireEvent.press(screen.getByTestId('client-option-5'));
+    expect(mockList).toHaveBeenLastCalledWith(
+      { search: undefined, status: 'active', client_id: 5 },
+      true,
+    );
+    await fireEvent.press(screen.getByText('Internal'));
+    expect(mockList).toHaveBeenLastCalledWith(
+      { search: undefined, status: 'active', client_id: 5, kind: 'internal' },
+      true,
+    );
+    await fireEvent.press(screen.getByTestId('client-option-none'));
+    await fireEvent.press(screen.getByText('No client yet'));
+    expect(mockList).toHaveBeenLastCalledWith(
+      { search: undefined, status: 'active', kind: 'internal', client_pending: true },
+      true,
+    );
+  });
 });
