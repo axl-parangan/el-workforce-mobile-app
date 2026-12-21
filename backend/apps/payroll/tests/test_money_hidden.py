@@ -38,6 +38,26 @@ BOM = "\ufeff"
 MONEY = {"hourly_rate", "hourly_rates", "gross_pay", "adjustment_amount", "final_amount"}
 MONEY_CSV = {"hourly_rate", "gross", "adjustment", "final"}
 
+#: Independent of the code under test: any key or column whose name contains one of these is
+#: suspected of carrying money, so a new "total_gross" cannot slip past the helper and this test.
+SUSPECT_WORDS = ("rate", "gross", "amount", "final", "adjust", "pay")
+#: The hour keys that legitimately contain a suspect word. Each one is listed on purpose.
+HOUR_ALLOWLIST = frozenset(
+    {
+        "hours_paid",  # payable hours as stored (4 decimals)
+        "payable_seconds",
+        "payable_hours",  # CSV column and event summary_totals
+    }
+)
+
+
+def suspect_names(names) -> set[str]:
+    return {
+        name
+        for name in names
+        if name not in HOUR_ALLOWLIST and any(word in name.lower() for word in SUSPECT_WORDS)
+    }
+
 
 def url(name, **kwargs):
     return reverse(f"v1:payroll:{name}", kwargs=kwargs or None)
@@ -155,7 +175,7 @@ def test_a_manager_sees_no_money_key_anywhere(manager, run):
     responses["runs-after"] = api.get(url("runs")).json()
 
     for name, body in responses.items():
-        assert not keys_in(body) & MONEY, name
+        assert not suspect_names(keys_in(body)), name
     events = responses["mark-paid"]["events"]
     assert events[0]["action"] == "paid"
     assert events[0]["summary_totals"].keys() == {"line_count", "payable_hours"}
@@ -185,7 +205,7 @@ def test_an_admin_sees_the_money_in_a_preview_and_a_manager_does_not(admin, mana
     employee = api_for(admin).get(url("preview"), params).json()["employees"][0]
     assert (employee["final_amount"], employee["hourly_rates"]) == ("206.25", ["25.0000"])
     seen = api_for(manager).get(url("preview"), params).json()
-    assert not keys_in(seen) & MONEY
+    assert not suspect_names(keys_in(seen))
     assert seen["employees"][0]["hours_paid"] == "8.2500"
 
 
@@ -245,7 +265,7 @@ def test_a_rate_change_alone_is_stale_for_everyone_but_names_no_session_to_a_man
         "removed_session_ids": [],
         "changed_session_ids": [],
     }
-    assert not keys_in(as_manager) & MONEY
+    assert not suspect_names(keys_in(as_manager))
     run.refresh_from_db()
     assert run.status == "draft"  # F1 still compared the money and refused
 
@@ -300,7 +320,7 @@ def test_summary_and_detail_headers_drop_the_money_columns_for_a_manager(manager
 
         assert as_admin[1] == list(columns)
         assert as_manager[1] == [c for c in columns if c not in MONEY_CSV]
-        assert not set(as_manager[1]) & MONEY_CSV
+        assert not suspect_names(as_manager[1])
         keep = [i for i, c in enumerate(columns) if c not in MONEY_CSV]
         assert as_manager[0] == as_admin[0]  # the "DRAFT" row
         assert as_manager[1:] == [[row[i] for i in keep] for row in as_admin[1:]]
