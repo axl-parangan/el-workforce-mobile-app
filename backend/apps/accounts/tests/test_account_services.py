@@ -43,8 +43,8 @@ def new_account(actor_user, role, email="new@example.com", **extra):
 
 
 @pytest.mark.parametrize("role", [Role.LEADHAND, Role.WORKER])
-def test_manager_creates_leadhand_and_employee_accounts(actor, role):
-    user = new_account(actor(Role.MANAGER), role)
+def test_admin_creates_leadhand_and_employee_accounts(actor, role):
+    user = new_account(actor(Role.ADMIN), role)
 
     assert user.role == role
     assert user.employee.name == "New Person"  # every account has an Employee record
@@ -54,8 +54,9 @@ def test_manager_creates_leadhand_and_employee_accounts(actor, role):
     assert not user.is_superuser
 
 
-@pytest.mark.parametrize("role", [Role.MANAGER, Role.ADMIN])
-def test_manager_cannot_create_managers_or_admins(actor, role):
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.MANAGER, Role.LEADHAND, Role.WORKER])
+def test_managers_can_no_longer_create_accounts(actor, role):
+    # ADR 016: only Admins invite users.
     with pytest.raises(AccountManagementForbiddenError) as exc_info:
         new_account(actor(Role.MANAGER), role)
 
@@ -90,7 +91,7 @@ def test_existing_employee_without_a_login_gets_an_account(actor, make_employee)
     employee = make_employee(role=None, name="Field Hand")
 
     user = create_account(
-        actor=actor(Role.MANAGER), email="field@example.com", role=Role.WORKER, employee=employee
+        actor=actor(Role.ADMIN), email="field@example.com", role=Role.WORKER, employee=employee
     )
 
     employee.refresh_from_db()
@@ -100,7 +101,7 @@ def test_existing_employee_without_a_login_gets_an_account(actor, make_employee)
 def test_employee_who_already_has_an_account_is_refused(actor, make_employee):
     with pytest.raises(AccountValidationError):
         create_account(
-            actor=actor(Role.MANAGER),
+            actor=actor(Role.ADMIN),
             email="x@example.com",
             role=Role.WORKER,
             employee=make_employee(role=Role.WORKER),
@@ -111,13 +112,13 @@ def test_duplicate_email_is_refused_case_insensitively(actor, make_user):
     make_user(email="taken@example.com")
 
     with pytest.raises(AccountValidationError):
-        new_account(actor(Role.MANAGER), Role.WORKER, email="TAKEN@example.com")
+        new_account(actor(Role.ADMIN), Role.WORKER, email="TAKEN@example.com")
 
 
 def test_new_employee_record_needs_a_rate(actor):
     with pytest.raises(AccountValidationError):
         create_account(
-            actor=actor(Role.MANAGER), email="x@example.com", role=Role.WORKER, employee_name="X"
+            actor=actor(Role.ADMIN), email="x@example.com", role=Role.WORKER, employee_name="X"
         )
 
 
@@ -130,10 +131,10 @@ def test_unknown_role_is_refused(actor):
 
 
 @pytest.mark.parametrize("role", [Role.LEADHAND, Role.WORKER])
-def test_manager_updates_and_deactivates_staff_accounts(actor, make_user, role):
+def test_admin_updates_and_deactivates_staff_accounts(actor, make_user, role):
     target = make_user(role=role)
 
-    update_account(actor=actor(Role.MANAGER), user=target, first_name="Renamed", is_active=False)
+    update_account(actor=actor(Role.ADMIN), user=target, first_name="Renamed", is_active=False)
 
     target.refresh_from_db()
     assert target.first_name == "Renamed"
@@ -141,8 +142,8 @@ def test_manager_updates_and_deactivates_staff_accounts(actor, make_user, role):
     assert target.role == role
 
 
-@pytest.mark.parametrize("role", [Role.MANAGER, Role.ADMIN])
-def test_manager_cannot_modify_managers_or_admins(actor, make_user, role):
+@pytest.mark.parametrize("role", Role.values)
+def test_manager_cannot_modify_any_account(actor, make_user, role):
     target = make_user(role=role)
 
     with pytest.raises(AccountManagementForbiddenError):
@@ -153,10 +154,10 @@ def test_manager_cannot_modify_managers_or_admins(actor, make_user, role):
 
 
 def test_nobody_manages_their_own_account_here(actor):
-    manager = actor(Role.MANAGER)
+    admin = actor(Role.ADMIN)
 
     with pytest.raises(AccountManagementForbiddenError) as exc_info:
-        update_account(actor=manager, user=manager, first_name="Me")
+        update_account(actor=admin, user=admin, first_name="Me")
 
     assert exc_info.value.code == "cannot_manage_own_account"
 
@@ -183,4 +184,4 @@ def test_email_change_rejects_existing_addresses(actor, make_user):
     target = make_user(role=Role.WORKER)
 
     with pytest.raises(AccountValidationError):
-        update_account(actor=actor(Role.MANAGER), user=target, email="Taken@Example.com")
+        update_account(actor=actor(Role.ADMIN), user=target, email="Taken@Example.com")

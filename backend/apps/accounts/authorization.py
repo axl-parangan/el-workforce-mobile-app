@@ -62,7 +62,7 @@ class Capability(StrEnum):
     ASSIGNMENTS_MANAGE = "assignments.manage"
     # List employees (no pay data), e.g. to assign them or designate LeadHands.
     EMPLOYEES_VIEW_ANY = "employees.view_any"
-    # Create and manage LeadHand and Employee accounts.
+    # Invite and manage LeadHand and Employee accounts (Admins only since 2026-12-22, ADR 016).
     ACCOUNTS_MANAGE_STAFF = "accounts.manage_staff"
     # Create and manage Manager accounts.
     ACCOUNTS_MANAGE_MANAGERS = "accounts.manage_managers"
@@ -127,7 +127,6 @@ _MANAGER = _EMPLOYEE | {
     Capability.JOBS_VIEW_ANY,
     Capability.ASSIGNMENTS_MANAGE,
     Capability.EMPLOYEES_VIEW_ANY,
-    Capability.ACCOUNTS_MANAGE_STAFF,
     Capability.CLIENTS_VIEW,
     Capability.CLIENTS_MANAGE,
     Capability.JOBS_SET_CLIENT,
@@ -135,8 +134,9 @@ _MANAGER = _EMPLOYEE | {
     Capability.INVOICING_VIEW,
 }
 
-# Admin: everything a Manager can do, plus managing Managers.
+# Admin: everything a Manager can do, plus every account except other Admins (ADR 016).
 _ADMIN = _MANAGER | {
+    Capability.ACCOUNTS_MANAGE_STAFF,
     Capability.ACCOUNTS_MANAGE_MANAGERS,
     Capability.PAYROLL_SIGN_OFF_JOBS,
     Capability.INVOICING_MANAGE,
@@ -170,8 +170,7 @@ def manageable_roles(actor: User | None) -> frozenset[str]:
     """Roles whose accounts ``actor`` may create and manage.
 
     - Superusers: every role, including Admin.
-    - Managers and Admins: Employee and LeadHand accounts.
-    - Admins additionally: Manager accounts.
+    - Admins: Employee, LeadHand and Manager accounts. Managers manage no accounts (ADR 016).
     Admin accounts are superuser-only, so no API user can create or grant Admin.
     """
     if actor is None or not actor.is_authenticated or not actor.is_active:

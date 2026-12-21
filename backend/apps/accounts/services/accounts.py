@@ -2,9 +2,8 @@
 
 Rules (who may manage which roles is defined in authorization.manageable_roles):
 - Superusers: any role, including Admin (normally via the superuser-only Django admin).
-- Admins: Manager, LeadHand and Employee accounts.
-- Managers: LeadHand and Employee accounts only; never other Managers.
-- LeadHands and Employees: no account management.
+- Admins: Manager, LeadHand and Employee accounts. Only Admins manage accounts (ADR 016).
+- Managers, LeadHands and Employees: no account management.
 - Nobody manages their own account through these functions, and nobody but a
   superuser can touch a superuser account. ``is_staff``/``is_superuser`` are
   never set here, so these services cannot grant Django admin or superuser access.
@@ -12,8 +11,8 @@ Rules (who may manage which roles is defined in authorization.manageable_roles):
   workflow yet (decision D9).
 
 Every account is linked to an Employee record: Admins, Managers and LeadHands
-are employees too. New accounts get an unusable password; the password-set
-link is sent once email delivery exists (deferred).
+are employees too. New accounts get an unusable password until the invited user
+sets one through the emailed link (``services/invitations.py``, ADR 016).
 """
 
 from __future__ import annotations
@@ -21,6 +20,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import status
 
 from apps.accounts.authorization import can_manage_role
@@ -66,6 +66,7 @@ def create_account(
     if User.objects.filter(email=email).exists():
         raise AccountValidationError(
             "An account with this email already exists.",
+            code="email_taken",
             details={"email": ["An account with this email already exists."]},
         )
 
@@ -75,6 +76,7 @@ def create_account(
             if employee.user_id is not None:
                 raise AccountValidationError(
                     "This employee already has an account.",
+                    code="employee_has_account",
                     details={"employee": ["This employee already has an account."]},
                 )
         else:
@@ -110,7 +112,7 @@ def update_account(
     is_active: bool | None = None,
 ) -> User:
     """Change another user's basic account details. The role cannot be changed here."""
-    _require_can_manage(actor, user)
+    require_can_manage(actor, user)
 
     fields: list[str] = []
     if first_name is not None:
@@ -122,6 +124,7 @@ def update_account(
         if User.objects.filter(email=email).exclude(pk=user.pk).exists():
             raise AccountValidationError(
                 "An account with this email already exists.",
+                code="email_taken",
                 details={"email": ["An account with this email already exists."]},
             )
         user.email, fields = email, [*fields, "email"]
@@ -132,7 +135,7 @@ def update_account(
     return user
 
 
-def _require_can_manage(actor: User, user: User) -> None:
+def require_can_manage(actor: User, user: User) -> None:
     if user.pk == actor.pk:
         raise AccountManagementForbiddenError(
             "You cannot manage your own account here.", code="cannot_manage_own_account"
@@ -143,3 +146,29 @@ def _require_can_manage(actor: User, user: User) -> None:
         raise AccountManagementForbiddenError(
             f"You cannot manage {user.get_role_display()} accounts.", code="role_not_manageable"
         )
+
+
+def blacklist_refresh_tokens(user: User) -> None:
+    """Refuse every outstanding refresh token of ``user`` (deactivation, password reset)."""
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+    for outstanding in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=outstanding)
+
+
+def deactivate_account(*, actor: User, user: User) -> User:
+    """Deactivate ``user``: sign-in, outstanding access tokens and refresh tokens stop working,
+    and any unused invitation or reset link is revoked (so reactivating can't revive it)."""
+    from apps.accounts.models import AccountToken
+
+    with transaction.atomic():
+        update_account(actor=actor, user=user, is_active=False)
+        AccountToken.objects.filter(
+            user=user, used_at__isnull=True, revoked_at__isnull=True
+        ).update(revoked_at=timezone.now())
+        blacklist_refresh_tokens(user)
+    return user
+
+
+def reactivate_account(*, actor: User, user: User) -> User:
+    return update_account(actor=actor, user=user, is_active=True)

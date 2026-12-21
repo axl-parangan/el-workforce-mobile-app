@@ -7,6 +7,7 @@ Not every employee has a user account, but every account created through
 ``apps.accounts.services.accounts`` gets an Employee record (ADR 011).
 """
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from django.db.models.functions import Lower
@@ -94,3 +95,44 @@ class User(AbstractUser):
         if self.email:
             self.email = normalize_email_address(self.email)
         super().save(*args, **kwargs)
+
+
+class AccountTokenPurpose(models.TextChoices):
+    INVITE = "invite", "Invitation"
+    PASSWORD_RESET = "password_reset", "Password reset"
+
+
+class AccountToken(models.Model):
+    """A single-use link token to set a password (ADR 016).
+
+    Only the SHA-256 hash of the token is stored; the raw token exists in the invite or reset
+    link, and in the response to the Admin who issued it, and nowhere else. At most one token per
+    (user, purpose) is usable at a time: issuing a new one revokes the old.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="account_tokens"
+    )
+    purpose = models.CharField(max_length=16, choices=AccountTokenPurpose.choices)
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    #: When the email went out (null: never sent, e.g. the mail server refused it).
+    email_sent_at = models.DateTimeField(null=True, blank=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "purpose"],
+                condition=models.Q(used_at__isnull=True, revoked_at__isnull=True),
+                name="accounts_one_usable_token_per_purpose",
+            ),
+        ]
+
+    def __str__(self) -> str:  # never shows the hash
+        return f"{self.purpose} token for user {self.user_id}"

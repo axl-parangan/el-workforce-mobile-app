@@ -197,6 +197,34 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # ---------------------------------------------------------------------------
+# Email and invitation links (ADR 016)
+# ---------------------------------------------------------------------------
+# Sent through Amazon SES using Django's SMTP backend. Every value comes from the environment and
+# no credential is ever committed. The console backend is the default so nothing is sent from a
+# development machine by accident.
+
+EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend")
+EMAIL_HOST = env("EMAIL_HOST", default="localhost")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=15)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="EL WorkForce <no-reply@localhost>")
+# The address invitation and reset links point at (no trailing slash needed).
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="http://localhost:8000")
+
+# Invitation links last 7 days; password reset links 1 hour.
+INVITE_TOKEN_LIFETIME = timedelta(days=env.int("INVITE_TOKEN_LIFETIME_DAYS", default=7))
+RESET_TOKEN_LIFETIME = timedelta(minutes=env.int("RESET_TOKEN_LIFETIME_MINUTES", default=60))
+# POSTs to the set-password page: at most this many per IP in this many seconds.
+SET_PASSWORD_THROTTLE_ATTEMPTS = env.int("SET_PASSWORD_THROTTLE_ATTEMPTS", default=10)
+SET_PASSWORD_THROTTLE_SECONDS = env.int("SET_PASSWORD_THROTTLE_SECONDS", default=600)
+# Behind a load balancer every request has the balancer's address. Set to true only when the last
+# X-Forwarded-For entry is added by a proxy you control.
+TRUST_X_FORWARDED_FOR = env.bool("TRUST_X_FORWARDED_FOR", default=False)
+
+# ---------------------------------------------------------------------------
 # Django REST Framework
 # ---------------------------------------------------------------------------
 

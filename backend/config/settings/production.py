@@ -9,6 +9,9 @@ SECRET_KEY = env("DJANGO_SECRET_KEY")
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS")
 CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
 
+# Invitation and reset links point here; there is no safe default in production (ADR 016).
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL")
+
 # ---------------------------------------------------------------------------
 # HTTPS / security headers
 # ---------------------------------------------------------------------------
