@@ -209,7 +209,21 @@ describe('person actions', () => {
 
     expect(alertSpy.mock.calls[0]![0]).toBe('Send a password reset to Person 3?');
     await waitFor(() => expect(mockReset).toHaveBeenCalledWith(3));
-    expect(await screen.findByTestId('share-invite-link')).toBeTruthy();
+    expect(await screen.findByTestId('invite-sent')).toHaveTextContent(
+      'Password reset link sent to nova@example.com',
+    );
+    expect(screen.getByTestId('share-invite-link')).toBeTruthy();
+  });
+
+  it('a reset whose email failed says to share the link', async () => {
+    mockReset.mockResolvedValue(issued({ email_sent: false }));
+    await render(<AccountScreen />);
+    await fireEvent.press(await screen.findByTestId('user-3'));
+    await fireEvent.press(screen.getByTestId('reset-3'));
+    expect(await screen.findByTestId('invite-not-sent')).toHaveTextContent(
+      'The email could not be sent. Share the link instead.',
+    );
+    expect(screen.queryByTestId('invite-sent')).toBeNull();
   });
 
   it('does nothing when the confirmation is cancelled', async () => {

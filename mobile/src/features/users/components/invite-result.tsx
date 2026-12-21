@@ -13,7 +13,16 @@ export const SHARE_SHEET_TEXT = (name: string, url: string) =>
  * The outcome of an invite, resend or reset. The link is single use and shown only now (the
  * server never gives it again). With `email_sent` false, sharing it is the main action.
  */
-export function InviteResult({ issued, onDone }: { issued: IssuedInvite; onDone?: () => void }) {
+export function InviteResult({
+  issued,
+  kind = 'invite',
+  onDone,
+}: {
+  issued: IssuedInvite;
+  /** An invitation (add or resend) or a password reset: only the sent message differs. */
+  kind?: 'invite' | 'reset';
+  onDone?: () => void;
+}) {
   const [failed, setFailed] = useState(false);
 
   async function share() {
@@ -32,7 +41,7 @@ export function InviteResult({ issued, onDone }: { issued: IssuedInvite; onDone?
     <Card testID="invite-result">
       {issued.email_sent ? (
         <Banner tone="success" testID="invite-sent">
-          Invite sent to {issued.email}
+          {kind === 'reset' ? 'Password reset link sent to' : 'Invite sent to'} {issued.email}
         </Banner>
       ) : (
         <Banner tone="warning" testID="invite-not-sent">

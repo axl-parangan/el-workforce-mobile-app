@@ -49,7 +49,9 @@ export function UsersSection() {
   const offline = isOnline === false;
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<number | null>(null);
-  const [issued, setIssued] = useState<IssuedInvite | null>(null);
+  const [issued, setIssued] = useState<{ result: IssuedInvite; kind: 'invite' | 'reset' } | null>(
+    null,
+  );
   const query = useUserList({ search: search.trim() || undefined });
   const users = query.data?.results ?? [];
 
@@ -57,8 +59,8 @@ export function UsersSection() {
   const showIssued = useMutation({
     mutationFn: ({ id, kind }: { id: number; kind: 'resend' | 'reset' }) =>
       kind === 'resend' ? resendInvite(id) : sendPasswordReset(id),
-    onSuccess: async (result) => {
-      setIssued(result);
+    onSuccess: async (result, { kind }) => {
+      setIssued({ result, kind: kind === 'reset' ? 'reset' : 'invite' });
       await refresh();
     },
   });
@@ -120,7 +122,9 @@ export function UsersSection() {
         disabled={offline}
         onPress={() => router.push(to('/users/new'))}
       />
-      {issued ? <InviteResult issued={issued} onDone={() => setIssued(null)} /> : null}
+      {issued ? (
+        <InviteResult issued={issued.result} kind={issued.kind} onDone={() => setIssued(null)} />
+      ) : null}
       {error ? (
         <Banner tone="danger" testID="users-error">
           {describeError(error)}
