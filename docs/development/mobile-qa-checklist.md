@@ -670,3 +670,43 @@ Invoices show **hours only**: no dollar amount, rate or tax appears anywhere on 
   it (online, and offline after the next refresh) asks for the Client Manager.
 - [ ] **Offline:** Change client, Apply, Set client and Mark internal are disabled with the offline
   message; the cached client is still readable.
+
+## 17. Users (Admin only; ADR 016)
+
+Use a second email address of yours as the person you invite. SES may still be in the sandbox:
+verify that address first, or rely on **Share invite link**.
+
+- [ ] **Label:** as an Admin the dashboard entry and screen are **Admin settings** (profile, Users,
+  sync, sign-out). As a Manager, Crew Leader and Worker they are still **My Account**, with no
+  Users section and no way to open `/admin/users/new`.
+- [ ] **Add user (new person):** Add user → email, role (Manager, Crew Leader, Worker; no Admin),
+  first and last name, hourly rate (and an employee number). Blank fields are refused with a message
+  under each. Save: "Invite sent to <email>", with **Share invite link**, a note that the link is
+  single use, its expiry date and to send it only to that person. The list shows the person as
+  **Invited**.
+- [ ] **Open the link on a phone:** the email arrives (check spam) and its link opens "Set your
+  password". A weak password ("password", 5 characters, only digits) is refused with a message; a
+  good one shows "Your password is set. Open the EL WorkForce app and sign in with <email>."
+- [ ] **Sign in on the app** with that email and password. Before the password was set, signing in
+  failed. The list now shows **Active** and the last sign-in.
+- [ ] **Used or expired link:** open the same link again: "This link is no longer valid. Ask your
+  Admin for a new one." Do the same for an expired one (an invite older than 7 days, or a reset
+  older than an hour).
+- [ ] **Resend:** for an **Invited** or **Invite expired** person, **Resend invite** shows the
+  result again. The new link works and the earlier one no longer does.
+- [ ] **Share link:** **Share invite link** opens the system share sheet with a message and the
+  link (try Messages or Notes). With the email not sent (turn the mail settings off, or use a
+  bad SMTP password), the message reads "The email could not be sent. Share the link instead." and
+  Share is the main button. The link works.
+- [ ] **Existing employee:** Add user → **Existing employee** → search and pick someone without a
+  login: no hourly rate is asked for. An employee who already has a login isn't in the list.
+- [ ] **Password reset:** for an **Active** person, **Send password reset** (after the
+  confirmation) shows the result. The reset link works for one hour and once, and signs the person
+  out of other devices.
+- [ ] **Deactivate:** **Deactivate** (the confirmation says they are signed out everywhere). On the
+  person's phone, the next request fails and signing in is refused. The list shows
+  **Deactivated**. **Reactivate** lets them sign in again with their password.
+- [ ] **Refusals:** adding an email that exists shows "An account with this email already exists."
+  Admin rows and your own row offer no actions.
+- [ ] **Offline:** with airplane mode on, Add user and every action are disabled with "Managing
+  users needs an internet connection."

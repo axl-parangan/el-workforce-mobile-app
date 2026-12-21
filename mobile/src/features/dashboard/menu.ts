@@ -2,6 +2,8 @@ import type { IconName } from '@/components/icon';
 import { Capability, can } from '@/features/auth/capabilities';
 import type { CurrentUser } from '@/features/auth/schemas';
 
+export const ADMIN_SETTINGS_LABEL = 'Admin settings';
+
 export type DashboardItem = {
   key: string;
   label: string;
@@ -86,5 +88,12 @@ const ITEMS: (DashboardItem & { visible: (user: CurrentUser) => boolean })[] = [
 
 export function dashboardItems(user: CurrentUser | null): DashboardItem[] {
   if (!user) return [];
-  return ITEMS.filter((item) => item.visible(user)).map(({ visible: _visible, ...item }) => item);
+  return ITEMS.filter((item) => item.visible(user)).map(({ visible: _visible, ...item }) => ({
+    ...item,
+    // Admins manage users here (ADR 016); everyone else keeps "My Account".
+    label:
+      item.key === 'account' && can(user, Capability.accountsManageStaff)
+        ? ADMIN_SETTINGS_LABEL
+        : item.label,
+  }));
 }

@@ -97,9 +97,18 @@ it.each(['manager', 'admin'])('gives %s every management screen', (group) => {
       ...CLIENT_ROUTES,
       ...PAYROLL_ROUTES,
       ...CORRECTION_ROUTES,
+      // User management is Admins only (ADR 016).
+      ...(group === 'admin' ? ['users/new.tsx'] : []),
     ].sort(),
   );
 });
+
+it.each(['worker', 'leadhand', 'manager'])(
+  'gives %s no user-management screens (ADR 016)',
+  (group) => {
+    expect(routes(group).filter((route) => route.startsWith('users/'))).toEqual([]);
+  },
+);
 
 it.each(['worker', 'leadhand'])('gives %s no client screens (ADR 012)', (group) => {
   expect(routes(group).filter((route) => route.startsWith('clients/'))).toEqual([]);
