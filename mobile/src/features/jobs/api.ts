@@ -5,7 +5,9 @@ import {
   assignmentSchema,
   assignResponseSchema,
   employeeOptionSchema,
+  jobClientChangeSchema,
   jobSchema,
+  type ClientChangeInput,
   type JobInput,
 } from './schemas';
 
@@ -16,6 +18,9 @@ export function listJobs(params: {
   status?: string;
   managed_by_me?: boolean;
   assigned_to_me?: boolean;
+  client_id?: number;
+  kind?: string;
+  client_pending?: boolean;
   page?: number;
   page_size?: number;
 }) {
@@ -42,6 +47,21 @@ export function createJob(input: JobInput) {
 
 export function updateJob(id: number, input: JobInput) {
   return apiRequest(`/jobs/${id}/`, { method: 'PATCH', body: input, schema: jobSchema });
+}
+
+/**
+ * Changes a job's client and kind (the only way after creation; audited). The body is the full
+ * target state. Online only: the server decides every rule and its refusals are shown as they are.
+ */
+export function changeJobClient(jobId: number, input: ClientChangeInput) {
+  return apiRequest(`/jobs/${jobId}/client/`, { method: 'PUT', body: input, schema: jobSchema });
+}
+
+/** A job's client and kind history, newest first. */
+export function listJobClientChanges(jobId: number) {
+  return apiRequest(withQuery(`/jobs/${jobId}/client-changes/`, { page_size: 100 }), {
+    schema: paginatedSchema(jobClientChangeSchema),
+  });
 }
 
 export function designateLeadHand(jobId: number, employeeId: number | null) {

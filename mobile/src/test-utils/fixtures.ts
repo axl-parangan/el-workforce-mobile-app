@@ -18,6 +18,7 @@ const LEADHAND = [
   'clients.view',
   'jobs.edit_managed',
   'jobs.lead',
+  'jobs.set_client',
   'jobs.view_any',
 ];
 const MANAGER = [
@@ -33,6 +34,7 @@ const MANAGER = [
   'clients.view',
   'employees.view_any',
   'jobs.edit_any',
+  'jobs.set_client',
   'jobs.view_any',
 ];
 const ADMIN = [...MANAGER, 'accounts.manage_managers', 'payroll.sign_off_jobs', 'invoicing.manage'];
@@ -69,6 +71,10 @@ export function makeJob(overrides: Partial<Job> = {}, viewer: Partial<Job['viewe
     geofence: { configured: false, latitude: null, longitude: null, radius_meters: null },
     lead_hand: null,
     viewer: { manages_job: false, is_lead_hand: false, my_assignment_id: 100 + id, ...viewer },
+    kind: 'client',
+    client_pending: false,
+    site: '',
+    client_change_requires_reason: null,
     created_by: null,
     updated_by: null,
     created_at: '2026-11-01T08:00:00-04:00',

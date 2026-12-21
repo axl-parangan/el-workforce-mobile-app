@@ -11,10 +11,23 @@ export const ASSIGNABLE_STATUSES: JobStatus[] = ['planned', 'active', 'on_hold']
  * the API still enforces every one of them. LeadHand rights apply only to
  * jobs they manage (`viewer.manages_job`).
  */
-export function jobPermissions(user: CurrentUser | null, job: Pick<Job, 'viewer' | 'status'>) {
+export function jobPermissions(
+  user: CurrentUser | null,
+  job: Pick<Job, 'viewer' | 'status' | 'kind'>,
+) {
   const manages = job.viewer.manages_job;
   const companyWide = can(user, Capability.jobsEditAny);
   return {
+    /**
+     * Change client (ADR 012, Phase 2). Crew Leaders only on client jobs they manage; Managers and
+     * Admins on any job. The server re-checks all of it.
+     */
+    canChangeClient:
+      can(user, Capability.jobsSetClient) && (companyWide || (manages && job.kind !== 'internal')),
+    /** Managers and Admins only: switching kind, and clearing a client. */
+    canChangeKind: companyWide,
+    canClearClient: companyWide,
+    canViewClientHistory: can(user, Capability.jobsSetClient) && (companyWide || manages),
     canEdit: companyWide || (can(user, Capability.jobsEditManaged) && manages),
     /** LeadHands may only change name, address and dates (Q3). */
     editsAllFields: companyWide,
@@ -42,4 +55,11 @@ export function jobPermissions(user: CurrentUser | null, job: Pick<Job, 'viewer'
 export type JobPermissions = ReturnType<typeof jobPermissions>;
 
 /** Fields a LeadHand may send when creating or editing a job (Q3). */
-export const LEADHAND_JOB_FIELDS = ['job_number', 'name', 'address', 'start_date', 'end_date'];
+export const LEADHAND_JOB_FIELDS = [
+  'job_number',
+  'name',
+  'address',
+  'start_date',
+  'end_date',
+  'site',
+];

@@ -23,6 +23,10 @@ it('gives LeadHands crew actions only on jobs they manage', () => {
     canDesignateLeadHand: false,
     canSelfAssign: false, // already assigned
     canViewAttendance: true,
+    canChangeClient: true, // a client job they lead
+    canChangeKind: false,
+    canClearClient: false,
+    canViewClientHistory: true,
   });
   const elsewhere = jobPermissions(lead, notManaged);
   expect(elsewhere.canEdit || elsewhere.canRecordCrew || elsewhere.canViewAssignments).toBe(false);
@@ -40,6 +44,10 @@ it.each(['manager', 'admin'] as const)('gives %s company-wide management', (role
     canDesignateLeadHand: true,
     canSelfAssign: false, // Managers and Admins use assignment management instead
     canViewAttendance: true,
+    canChangeClient: true,
+    canChangeKind: true,
+    canClearClient: true,
+    canViewClientHistory: true,
   });
 });
 
@@ -71,4 +79,40 @@ describe('self-assignment (LeadHands only)', () => {
   it('is never offered to Employees', () => {
     expect(jobPermissions(makeUser('worker'), unassigned('active')).canSelfAssign).toBe(false);
   });
+});
+
+describe('changing a job’s client (ADR 012, Phase 2)', () => {
+  const internal = makeJob({ kind: 'internal' }, { manages_job: true });
+
+  it('gives Employees nothing', () => {
+    const allowed = jobPermissions(makeUser('worker'), managed);
+    expect([
+      allowed.canChangeClient,
+      allowed.canChangeKind,
+      allowed.canClearClient,
+      allowed.canViewClientHistory,
+    ]).toEqual([false, false, false, false]);
+  });
+
+  it('lets a Crew Leader change the client only of a client job they lead', () => {
+    const lead = makeUser('leadhand');
+    expect(jobPermissions(lead, managed).canChangeClient).toBe(true);
+    expect(jobPermissions(lead, notManaged).canChangeClient).toBe(false);
+    expect(jobPermissions(lead, internal).canChangeClient).toBe(false);
+    expect(jobPermissions(lead, notManaged).canViewClientHistory).toBe(false);
+    expect(jobPermissions(lead, internal).canViewClientHistory).toBe(true);
+  });
+
+  it('never lets a Crew Leader clear a client or change the kind', () => {
+    const allowed = jobPermissions(makeUser('leadhand'), managed);
+    expect([allowed.canClearClient, allowed.canChangeKind]).toEqual([false, false]);
+  });
+
+  it.each(['manager', 'admin'] as const)(
+    'lets %s change any job, including an internal one',
+    (role) => {
+      expect(jobPermissions(makeUser(role), internal).canChangeClient).toBe(true);
+      expect(jobPermissions(makeUser(role), notManaged).canChangeKind).toBe(true);
+    },
+  );
 });

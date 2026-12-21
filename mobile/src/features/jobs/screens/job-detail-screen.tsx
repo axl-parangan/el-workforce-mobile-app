@@ -4,7 +4,16 @@ import { useState } from 'react';
 
 import { describeError } from '@/api/error-messages';
 import { CacheStatus } from '@/components/cache-status';
-import { Banner, Body, Button, Card, Heading, QueryState, Screen } from '@/components/ui';
+import {
+  Banner,
+  Body,
+  Button,
+  Card,
+  Heading,
+  QueryState,
+  Screen,
+  StatusBadge,
+} from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useRolePath } from '@/features/auth/capabilities';
 import { useNetworkStatus } from '@/hooks/use-network-status';
@@ -12,7 +21,7 @@ import { useNetworkStatus } from '@/hooks/use-network-status';
 import { selfAssign } from '../api';
 import { jobKeys, useAssignedJobs, useJob } from '../hooks';
 import { jobPermissions } from '../permissions';
-import { JOB_STATUS_LABELS, type Job } from '../schemas';
+import { JOB_KIND_LABELS, JOB_STATUS_LABELS, type Job } from '../schemas';
 import { TERMS } from '@/i18n/labels';
 
 export function JobDetailScreen() {
@@ -43,6 +52,7 @@ function JobDetails({ job }: { job: Job }) {
   const router = useRouter();
   const to = useRolePath();
   const allowed = jobPermissions(user, job);
+  const { isOnline } = useNetworkStatus();
   const dates = [job.start_date, job.end_date].some(Boolean)
     ? `${job.start_date ?? 'No start date'} → ${job.end_date ?? 'no end date'}`
     : 'No dates set';
@@ -64,6 +74,64 @@ function JobDetails({ job }: { job: Job }) {
               } m`
             : 'No site location set: punches are not checked against a geofence.'}
         </Body>
+      </Card>
+
+      <Card testID="client-section">
+        <Heading>Client</Heading>
+        <Body testID="job-kind">Kind: {JOB_KIND_LABELS[job.kind]}</Body>
+        {job.kind === 'internal' ? (
+          <Body muted testID="job-client">
+            No client: an internal job is never invoiced.
+          </Body>
+        ) : job.client ? (
+          <>
+            <Body testID="job-client">Client: {job.client.name}</Body>
+            {job.client.uses_client_managers ? (
+              <Body muted testID="job-client-managers">
+                Client Managers:{' '}
+                {job.client_managers?.length
+                  ? job.client_managers.map((manager) => manager.name).join(', ')
+                  : 'none active'}
+              </Body>
+            ) : (
+              <Body muted testID="job-client-managers">
+                This client does not use Client Managers.
+              </Body>
+            )}
+          </>
+        ) : (
+          <>
+            <Body testID="job-client">Client: No client yet</Body>
+            <StatusBadge label="Needs a client" tone="warning" testID="client-pending-badge" />
+          </>
+        )}
+        <Body muted testID="job-site">
+          Site: {job.site || 'Not set'}
+        </Body>
+        {allowed.canChangeClient ? (
+          <>
+            {isOnline === false ? (
+              <Body muted testID="change-client-offline-note">
+                Changing the client needs an internet connection.
+              </Body>
+            ) : null}
+            <Button
+              label="Change client"
+              variant="secondary"
+              testID="change-client"
+              disabled={isOnline === false}
+              onPress={() => router.push(to(`/jobs/${job.id}/client`))}
+            />
+          </>
+        ) : null}
+        {allowed.canViewClientHistory ? (
+          <Button
+            label="Client history"
+            variant="secondary"
+            testID="client-history-button"
+            onPress={() => router.push(to(`/jobs/${job.id}/client-history`))}
+          />
+        ) : null}
       </Card>
 
       <Card>

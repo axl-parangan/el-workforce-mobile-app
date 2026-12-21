@@ -8,7 +8,10 @@
   - **Phase 2d**: the read-only `report_job_reconciliation` command
     ([runbook](../development/job-reconciliation.md)).
 
-  **Not yet implemented:** the Phase 2 mobile screens (2e), and Phases 3–6.
+  - **Phase 2e** (2026-12-22): the mobile screens (job form, Client section, Change client,
+    client history, Jobs to classify, job-list filters).
+
+  **Not yet implemented here:** see the phase table for Phases 3–6.
 - Date: 2026-12-02
 - Supersedes: the "Future direction" section of ADR 010
 - Amends:
@@ -886,9 +889,9 @@ Notes:
   - Its suggestions are not business decisions; a person reviews them.
   - The first operational review should use `--scope all`.
 - **No job is classified automatically.** Managers and Admins resolve client-
-  pending jobs, and each change is audited. Today that is possible only through
-  the API (`PUT jobs/{id}/client/`); the app screens are Phase 2e (not
-  implemented).
+  pending jobs, and each change is audited. In the app that is the
+  Change client screen and "Jobs to classify" (Phase 2e); the API is
+  `PUT jobs/{id}/client/`.
 
 ### Phases and approval gates
 
@@ -898,7 +901,7 @@ Notes:
 | 1 | Clients and Client Managers: models, API, capabilities, mobile screens (Manager and Admin only; Crew Leaders' `clients.view` is API-only for now) | **Implemented 2026-12-02** |
 | 2 | Job client, site and kind; `JobClientChange`; `apps/workflows` (jobs step); jobs API and client change history | **Implemented 2026-12-02** as 2a (model and migration), 2b-1 to 2b-4 (API, workflow, history). Documentation: 2b-5. |
 | 2d | `report_job_reconciliation` command (Phase 2 D9) | **Implemented 2026-12-02** (advisory, read-only) |
-| 2e | Mobile screens for job client, kind, site, reassignment and history | Not started |
+| 2e | Mobile screens for job client, kind, site, reassignment and history | **Implemented 2026-12-22** (mobile CP-12) |
 | 3 | Flags informational; `flagged` filter; payroll selector fix | **Implemented 2026-12-09** (payroll MVP CP-1) |
 | 4 | Clock-in Client Manager and travel (server first, then mobile); Client Manager names in assignment payloads | Not started. Phases 1–3 deployed |
 | 5 | Billing calculation, allocations, reconciliation; workflow billing steps | **Superseded by ADR 015** (never built) |
@@ -918,9 +921,8 @@ npm audit and device QA remain separate tasks.
 - **Until Phase 5, `PUT jobs/{id}/client/` has no billing steps.** It doesn't
   yet refuse a change because an invoice locked an allocation, or flag
   allocations; no allocations exist yet.
-- **Until Phase 2e,** every existing job is client-pending and can be
-  classified only through the API. The Phase 2d report suggests candidates but
-  classifies nothing.
+- **The Phase 2d report suggests candidates but classifies nothing.** People
+  classify jobs in the app ("Jobs to classify").
 - **Client change history shows each client's current name.** The audit row
   stores only the client id, so a renamed client appears under its new name in
   old rows; there are no name snapshots.

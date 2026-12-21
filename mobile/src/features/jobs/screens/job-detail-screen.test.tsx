@@ -13,12 +13,13 @@ let mockUser: CurrentUser;
 let mockJob: Job;
 let mockOnline: boolean | undefined = true;
 const mockSelfAssign = jest.fn();
+const mockPush = jest.fn();
 
 jest.mock('@/features/auth/auth-provider', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ id: '1' }),
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('@/hooks/use-network-status', () => ({
   useNetworkStatus: () => ({ isOnline: mockOnline }),
@@ -163,4 +164,121 @@ it('tells an Employee about a job they created but are not assigned to', async (
   expect(screen.getByText(/You created this job but are not assigned to it/)).toBeTruthy();
   expect(screen.queryByTestId('self-assign')).toBeNull();
   expect(visibleActions()).toEqual([]);
+});
+
+describe('the Client section (ADR 012, Phase 2e)', () => {
+  const ACME = { id: 5, name: 'Acme Construction', uses_client_managers: true };
+
+  beforeEach(() => {
+    mockOnline = true;
+  });
+
+  it('shows the kind, the client, its Client Managers and the site', async () => {
+    mockUser = makeUser('manager');
+    mockJob = makeJob({
+      client: ACME,
+      client_managers: [
+        { id: 9, name: 'Jane Smith' },
+        { id: 10, name: 'Will Moodie' },
+      ],
+      site: 'Tower B, level 3',
+    });
+    await render(<JobDetailScreen />);
+    expect(screen.getByTestId('job-kind')).toHaveTextContent('Kind: Client job');
+    expect(screen.getByTestId('job-client')).toHaveTextContent('Client: Acme Construction');
+    expect(screen.getByTestId('job-client-managers')).toHaveTextContent(
+      'Client Managers: Jane Smith, Will Moodie',
+    );
+    expect(screen.getByTestId('job-site')).toHaveTextContent('Site: Tower B, level 3');
+    expect(screen.queryByTestId('client-pending-badge')).toBeNull();
+  });
+
+  it('says so when the client uses no Client Managers, or none are active', async () => {
+    mockUser = makeUser('manager');
+    mockJob = makeJob({ client: { ...ACME, uses_client_managers: false } });
+    const view = await render(<JobDetailScreen />);
+    expect(screen.getByTestId('job-client-managers')).toHaveTextContent(
+      'This client does not use Client Managers.',
+    );
+    await view.unmount();
+    mockJob = makeJob({ client: ACME, client_managers: [] });
+    await render(<JobDetailScreen />);
+    expect(screen.getByTestId('job-client-managers')).toHaveTextContent(
+      'Client Managers: none active',
+    );
+  });
+
+  it('warns "No client yet" for a client-pending job', async () => {
+    mockUser = makeUser('manager');
+    mockJob = makeJob({ client: null, client_pending: true });
+    await render(<JobDetailScreen />);
+    expect(screen.getByTestId('job-client')).toHaveTextContent('Client: No client yet');
+    expect(screen.getByTestId('client-pending-badge')).toHaveTextContent('Needs a client');
+    expect(screen.getByTestId('job-site')).toHaveTextContent('Site: Not set');
+  });
+
+  it('shows an internal job as such, with no client to find', async () => {
+    mockUser = makeUser('manager');
+    mockJob = makeJob({ kind: 'internal', client: null });
+    await render(<JobDetailScreen />);
+    expect(screen.getByTestId('job-kind')).toHaveTextContent('Kind: Internal job');
+    expect(screen.getByTestId('job-client')).toHaveTextContent(/never invoiced/);
+    expect(screen.queryByTestId('client-pending-badge')).toBeNull();
+  });
+
+  it('offers Change client and Client history to Managers, Admins and a Crew Leader on their job', async () => {
+    for (const [user, job] of [
+      [makeUser('manager'), makeJob({}, { manages_job: false })],
+      [makeUser('admin'), makeJob({}, { manages_job: false })],
+      [makeUser('leadhand'), makeJob({}, { manages_job: true })],
+    ] as const) {
+      mockUser = user;
+      mockJob = job;
+      const view = await render(<JobDetailScreen />);
+      expect(screen.getByTestId('change-client')).toBeEnabled();
+      expect(screen.getByTestId('client-history-button')).toBeTruthy();
+      await view.unmount();
+    }
+  });
+
+  it('offers neither to an Employee or to a Crew Leader on a job they do not lead', async () => {
+    for (const [user, job] of [
+      [makeUser('worker'), makeJob()],
+      [makeUser('leadhand'), makeJob({}, { manages_job: false })],
+      [makeUser('leadhand'), makeJob({ kind: 'internal' }, { manages_job: true })],
+    ] as const) {
+      mockUser = user;
+      mockJob = job;
+      const view = await render(<JobDetailScreen />);
+      expect(screen.queryByTestId('change-client')).toBeNull();
+      await view.unmount();
+    }
+    // Still readable: Employees see the client section itself.
+    mockUser = makeUser('worker');
+    mockJob = makeJob({ client: ACME });
+    await render(<JobDetailScreen />);
+    expect(screen.getByTestId('job-client')).toHaveTextContent(/Acme Construction/);
+  });
+
+  it('disables Change client offline, with the message, while the cached client stays readable', async () => {
+    mockOnline = false;
+    mockUser = makeUser('manager');
+    mockJob = makeJob({ client: ACME });
+    await render(<JobDetailScreen />);
+    expect(screen.getByTestId('change-client')).toBeDisabled();
+    expect(screen.getByTestId('change-client-offline-note')).toHaveTextContent(
+      'Changing the client needs an internet connection.',
+    );
+    expect(screen.getByTestId('job-client')).toHaveTextContent('Client: Acme Construction');
+  });
+
+  it('opens the change and history screens in the role’s own group', async () => {
+    mockUser = makeUser('manager');
+    mockJob = makeJob({ id: 1 });
+    await render(<JobDetailScreen />);
+    await fireEvent.press(screen.getByTestId('change-client'));
+    await fireEvent.press(screen.getByTestId('client-history-button'));
+    expect(mockPush).toHaveBeenNthCalledWith(1, '/manager/jobs/1/client');
+    expect(mockPush).toHaveBeenNthCalledWith(2, '/manager/jobs/1/client-history');
+  });
 });

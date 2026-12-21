@@ -22,6 +22,7 @@ export const Capability = {
   jobsLead: 'jobs.lead',
   jobsEditAny: 'jobs.edit_any',
   jobsEditManaged: 'jobs.edit_managed',
+  jobsSetClient: 'jobs.set_client',
   assignmentsManage: 'assignments.manage',
   assignmentsViewCrew: 'assignments.view_crew',
   assignmentsSelfAssign: 'assignments.self_assign',

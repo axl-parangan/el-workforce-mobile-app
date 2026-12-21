@@ -19,7 +19,7 @@ standard pagination.
   [Job object](#job-object). Changing a job's client or kind is a separate,
   audited operation: [Change a job's client or kind](#change-a-jobs-client-or-kind).
   Client Manager names (`client_managers`) are in job and assignment payloads (Phase 4). Not yet
-  implemented: billing checks on client changes (Phase 5), and the mobile screens (Phase 2e).
+  implemented: billing checks on client changes (Phase 5). The mobile screens (Phase 2e) exist.
 
 ## Endpoints and permissions
 

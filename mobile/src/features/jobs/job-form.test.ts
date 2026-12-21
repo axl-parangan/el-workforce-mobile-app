@@ -1,6 +1,12 @@
 import { makeJob } from '@/test-utils/fixtures';
 
-import { editableFields, EMPTY_JOB_FORM, formFromJob, validateJobForm } from './job-form';
+import {
+  createClientFields,
+  editableFields,
+  EMPTY_JOB_FORM,
+  formFromJob,
+  validateJobForm,
+} from './job-form';
 
 describe('editableFields', () => {
   it('limits LeadHands to name, address and dates, plus the job number on create (Q3)', () => {
@@ -10,8 +16,15 @@ describe('editableFields', () => {
       'address',
       'start_date',
       'end_date',
+      'site',
     ]);
-    expect(editableFields('edit', false)).toEqual(['name', 'address', 'start_date', 'end_date']);
+    expect(editableFields('edit', false)).toEqual([
+      'name',
+      'address',
+      'start_date',
+      'end_date',
+      'site',
+    ]);
   });
 
   it('gives Managers and Admins every field', () => {
@@ -144,5 +157,62 @@ describe('validateJobForm', () => {
       initial,
     );
     expect(input).toEqual({ latitude: '43.700000', longitude: '-79.387100' });
+  });
+});
+
+describe('the site', () => {
+  const base = { ...EMPTY_JOB_FORM, job_number: 'J-9', name: 'Tower' };
+
+  it('is sent on create only when typed, trimmed', () => {
+    const fields = editableFields('create', false);
+    expect(validateJobForm(base, fields).input).not.toHaveProperty('site');
+    expect(validateJobForm({ ...base, site: '  Tower B, level 3 ' }, fields).input.site).toBe(
+      'Tower B, level 3',
+    );
+  });
+
+  it('is editable on edit, and an edit sends it only when it changed', () => {
+    const job = makeJob({ site: 'Tower A' });
+    const initial = formFromJob(job);
+    const fields = editableFields('edit', false);
+    expect(validateJobForm(initial, fields, initial).input).toEqual({});
+    expect(validateJobForm({ ...initial, site: 'Tower B' }, fields, initial).input).toEqual({
+      site: 'Tower B',
+    });
+    expect(validateJobForm({ ...initial, site: '' }, fields, initial).input).toEqual({ site: '' });
+  });
+
+  it('is at most 200 characters', () => {
+    const { errors } = validateJobForm(
+      { ...base, site: 'x'.repeat(201) },
+      editableFields('create', false),
+    );
+    expect(errors.site).toBe('The site can be at most 200 characters.');
+  });
+});
+
+describe('createClientFields', () => {
+  it('sends the kind only with jobs.edit_any and the client only with jobs.set_client', () => {
+    expect(
+      createClientFields({ kind: 'client', clientId: 5 }, { kind: true, client: true }),
+    ).toEqual({ kind: 'client', client_id: 5 });
+    expect(
+      createClientFields({ kind: 'client', clientId: 5 }, { kind: false, client: true }),
+    ).toEqual({ client_id: 5 });
+    expect(
+      createClientFields({ kind: 'client', clientId: 5 }, { kind: false, client: false }),
+    ).toEqual({});
+  });
+
+  it('sends "No client yet" as an explicit null', () => {
+    expect(
+      createClientFields({ kind: 'client', clientId: null }, { kind: true, client: true }),
+    ).toEqual({ kind: 'client', client_id: null });
+  });
+
+  it('never sends a client for an internal job', () => {
+    expect(
+      createClientFields({ kind: 'internal', clientId: 5 }, { kind: true, client: true }),
+    ).toEqual({ kind: 'internal' });
   });
 });

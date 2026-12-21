@@ -6,6 +6,7 @@ import { useCachedQuery } from '@/offline/use-cached-query';
 
 import {
   getJob,
+  listJobClientChanges,
   listAllAssignedJobs,
   listAllMyAssignments,
   listAllVisibleJobs,
@@ -22,6 +23,7 @@ export const jobKeys = {
   list: (params: object) => ['jobs', 'list', params] as const,
   detail: (id: number) => ['jobs', 'detail', id] as const,
   assignments: (jobId: number, status: string) => ['jobs', jobId, 'assignments', status] as const,
+  clientChanges: (id: number) => ['jobs', 'client-changes', id] as const,
   myAssignments: ['assignments', 'mine'] as const,
   myAssignmentHistory: ['assignments', 'mine', 'history'] as const,
 };
@@ -76,7 +78,16 @@ export function useJob(id: number) {
 }
 
 /** Company-wide job search (Managers and Admins). Online only. */
-export function useJobList(params: { search?: string; status?: string }, enabled: boolean) {
+export function useJobList(
+  params: {
+    search?: string;
+    status?: string;
+    client_id?: number;
+    kind?: string;
+    client_pending?: boolean;
+  },
+  enabled: boolean,
+) {
   return useQuery({
     queryKey: jobKeys.list(params),
     queryFn: () => listJobs({ ...params, page_size: 100 }),
@@ -89,5 +100,14 @@ export function useJobAssignments(jobId: number, status: 'active' | 'all', enabl
     queryKey: jobKeys.assignments(jobId, status),
     queryFn: () => listJobAssignments(jobId, status),
     enabled,
+  });
+}
+
+/** A job's client history (online only). */
+export function useClientChanges(jobId: number, enabled = true) {
+  return useQuery({
+    queryKey: jobKeys.clientChanges(jobId),
+    queryFn: () => listJobClientChanges(jobId),
+    enabled: enabled && Number.isInteger(jobId),
   });
 }

@@ -50,6 +50,8 @@ it('gives LeadHands crew screens and Team, but not LeadHand designation, reports
       'jobs/[id]/crew.tsx',
       'jobs/[id]/assignments.tsx',
       'jobs/[id]/edit.tsx',
+      'jobs/[id]/client.tsx',
+      'jobs/[id]/client-history.tsx',
       'jobs/new.tsx',
       'attendance/index.tsx',
       'attendance/[id].tsx',
@@ -58,6 +60,7 @@ it('gives LeadHands crew screens and Team, but not LeadHand designation, reports
   );
   for (const route of [
     'jobs/[id]/lead-hand.tsx',
+    'jobs/classify.tsx',
     'reports.tsx',
     ...INVOICING_ROUTES,
     ...PAYROLL_ROUTES,
@@ -87,6 +90,7 @@ it.each(['manager', 'admin'])('gives %s every management screen', (group) => {
   expect(routes(group)).toEqual(
     [
       ...routes('leadhand'),
+      'jobs/classify.tsx',
       'jobs/[id]/lead-hand.tsx',
       'reports.tsx',
       ...INVOICING_ROUTES,
