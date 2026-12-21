@@ -19,7 +19,16 @@ const CODE_MESSAGES: Record<string, string> = {
     'This entry is too old to record directly. Open the session and use Request correction (Managers and Admins: Correct this session).',
   cannot_review_own_timesheet: 'You cannot review your own timesheet.',
   field_not_editable: 'You are not allowed to change some of these fields.',
-  job_not_editable: 'You are not allowed to edit this job.',
+  job_not_editable:
+    'You are not allowed to change this job. A Crew Leader can change the client only of a client job they lead.',
+  client_clear_forbidden:
+    'Only a Manager or Admin can remove a job’s client. Choose another client instead.',
+  internal_job_has_client:
+    'An internal job cannot have a client. Choose “Client job” or no client.',
+  client_required: 'Choose an active client to make this job a client job.',
+  client_inactive: 'That client is inactive, so it can’t be chosen. Choose an active client.',
+  client_change_reason_required:
+    'This job has attendance, so a reason is required to change its client or kind. Enter one and try again.',
   job_not_assignable: 'This job does not accept new assignments.',
   not_eligible_lead_hand: `Only an active ${TERMS.crewLeader} can lead a job.`,
   assignment_not_active: 'This assignment is no longer active.',

@@ -50,6 +50,8 @@ it('gives LeadHands crew screens and Team, but not LeadHand designation, reports
       'jobs/[id]/crew.tsx',
       'jobs/[id]/assignments.tsx',
       'jobs/[id]/edit.tsx',
+      'jobs/[id]/client.tsx',
+      'jobs/[id]/client-history.tsx',
       'jobs/new.tsx',
       'attendance/index.tsx',
       'attendance/[id].tsx',

@@ -32,6 +32,14 @@ const clientFields = {
   client_managers: z.array(clientManagerOptionSchema).optional().catch(undefined),
 };
 
+export const jobKindSchema = z.enum(['client', 'internal']);
+export type JobKind = z.infer<typeof jobKindSchema>;
+
+export const JOB_KIND_LABELS: Record<JobKind, string> = {
+  client: 'Client job',
+  internal: 'Internal job',
+};
+
 export const jobSchema = z.object({
   id: z.number().int(),
   job_number: z.string(),
@@ -53,6 +61,13 @@ export const jobSchema = z.object({
     my_assignment_id: z.number().int().nullable(),
   }),
   ...clientFields,
+  // Phase 2 fields (ADR 012). Older servers and cache entries without them read as a plain,
+  // classified-by-default client job, never an error.
+  kind: jobKindSchema.optional().catch('client').default('client'),
+  client_pending: z.boolean().optional().catch(false).default(false),
+  site: z.string().optional().catch('').default(''),
+  /** Whether a reason is needed to change the client or kind (null: the viewer can't change it). */
+  client_change_requires_reason: z.boolean().nullable().optional().catch(null).default(null),
   created_by: personSchema,
   updated_by: personSchema,
   created_at: z.string(),
@@ -124,4 +139,24 @@ export type JobInput = Partial<{
   longitude: string | null;
   geofence_radius_meters: number | null;
   lead_hand_id: number | null;
+  site: string;
+  /** Create only. Never sent by an edit: the client and kind change through `changeJobClient`. */
+  client_id: number | null;
+  kind: JobKind;
 }>;
+
+/** One row of a job's client history (`GET jobs/{id}/client-changes/`). */
+export const jobClientChangeSchema = z.object({
+  id: z.number().int(),
+  old_kind: jobKindSchema,
+  new_kind: jobKindSchema,
+  old_client: z.object({ id: z.number().int(), name: z.string() }).nullable(),
+  new_client: z.object({ id: z.number().int(), name: z.string() }).nullable(),
+  changed_by: personSchema,
+  changed_at: z.string(),
+  reason: z.string(),
+});
+export type JobClientChange = z.infer<typeof jobClientChangeSchema>;
+
+/** The full target state of `PUT jobs/{id}/client/`. */
+export type ClientChangeInput = { kind: JobKind; client_id: number | null; reason: string };

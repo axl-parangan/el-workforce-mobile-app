@@ -19,8 +19,10 @@ import { Capability, useCan, useRolePath } from '@/features/auth/capabilities';
 import { capturePunchLocation } from '@/lib/location';
 
 import { createJob, updateJob } from '../api';
+import { ClientPicker, type ClientChoice } from '../components/client-picker';
 import { jobKeys, useJob } from '../hooks';
 import {
+  createClientFields,
   editableFields,
   EMPTY_JOB_FORM,
   formatCoordinate,
@@ -31,7 +33,14 @@ import {
   type JobFormValues,
 } from '../job-form';
 import { jobPermissions } from '../permissions';
-import { JOB_STATUS_LABELS, jobStatusSchema, type Job } from '../schemas';
+import {
+  JOB_KIND_LABELS,
+  JOB_STATUS_LABELS,
+  jobKindSchema,
+  jobStatusSchema,
+  type Job,
+  type JobKind,
+} from '../schemas';
 import { TERMS } from '@/i18n/labels';
 
 export function NewJobScreen() {
@@ -91,6 +100,13 @@ function JobForm({
   const router = useRouter();
   const to = useRolePath();
   const queryClient = useQueryClient();
+  const can = useCan();
+  // Kind needs jobs.edit_any and a client needs jobs.set_client; both are create-only here. An
+  // existing job's client and kind change through "Change client" (audited, may need a reason).
+  const canPickKind = mode === 'create' && can(Capability.jobsEditAny);
+  const canPickClient = mode === 'create' && can(Capability.jobsSetClient);
+  const [kind, setKind] = useState<JobKind>('client');
+  const [client, setClient] = useState<ClientChoice | null>(null);
   const fields = editableFields(mode, editsAllFields);
   const initial = job ? formFromJob(job) : EMPTY_JOB_FORM;
   const [values, setValues] = useState<JobFormValues>(initial);
@@ -125,7 +141,15 @@ function JobForm({
       setNotice('Nothing has changed.');
       return;
     }
-    save.mutate(result.input);
+    save.mutate({
+      ...result.input,
+      ...(mode === 'create'
+        ? createClientFields(
+            { kind, clientId: client?.id ?? null },
+            { kind: canPickKind, client: canPickClient },
+          )
+        : {}),
+    });
   }
 
   async function fillCurrentLocation() {
@@ -199,6 +223,50 @@ function JobForm({
           error={errors.end_date}
         />
       </Card>
+
+      {has('site') ? (
+        <Card>
+          <TextField
+            label="Site"
+            testID="job-site"
+            value={values.site}
+            onChangeText={set('site')}
+            placeholder="For example: Tower B, level 3"
+            error={errors.site}
+          />
+          <Body muted>Where on the property the work is. Optional.</Body>
+        </Card>
+      ) : null}
+
+      {canPickKind ? (
+        <Card>
+          <Heading>Kind</Heading>
+          <Segmented
+            value={kind}
+            onChange={setKind}
+            options={jobKindSchema.options.map((option) => ({
+              value: option,
+              label: JOB_KIND_LABELS[option],
+            }))}
+          />
+          <Body muted>
+            {kind === 'internal'
+              ? 'An internal job (office, training, vehicles) has no client and is never invoiced.'
+              : 'A client job is billed to a client.'}
+          </Body>
+        </Card>
+      ) : null}
+
+      {canPickClient && kind === 'client' ? (
+        <Card testID="job-client-card">
+          <Heading>Client</Heading>
+          <ClientPicker value={client} onChange={setClient} />
+          <Body muted>
+            Optional. A job with no client yet can’t be invoiced, and its clock-ins don’t ask for a
+            Client Manager. You can set it later with “Change client”.
+          </Body>
+        </Card>
+      ) : null}
 
       {has('status') ? (
         <Card>
