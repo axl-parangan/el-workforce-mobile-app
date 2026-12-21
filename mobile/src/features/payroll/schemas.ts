@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
-/** Mirrors docs/api/payroll.md. Decimals are strings (hours 4 dp, money 2 dp). */
+/**
+ * Mirrors docs/api/payroll.md. Decimals are strings (hours 4 dp, money 2 dp).
+ *
+ * Money keys are optional: without `payroll.view_pay` (Managers) the server omits them, and the
+ * screens then show no money at all (no dashes, no zeros).
+ */
 
 const int = z.number().int();
 const person = z.object({ id: int, name: z.string() }).nullable();
@@ -11,9 +16,9 @@ const totals = {
   travel_seconds: int,
   payable_seconds: int,
   hours_paid: z.string(),
-  gross_pay: z.string(),
-  adjustment_amount: z.string(),
-  final_amount: z.string(),
+  gross_pay: z.string().optional(),
+  adjustment_amount: z.string().optional(),
+  final_amount: z.string().optional(),
 };
 
 export const totalsSchema = z.object(totals);
@@ -51,7 +56,7 @@ const jobSchema = z.object({
 export const employeeSummarySchema = z.object({
   employee_id: int,
   employee_name: z.string(),
-  hourly_rates: z.array(z.string()),
+  hourly_rates: z.array(z.string()).optional(),
   ...totals,
   jobs: z.array(jobSchema),
   days: z.array(daySchema),
@@ -200,7 +205,7 @@ export const runEventSchema = z.object({
   summary_totals: z.object({
     line_count: int,
     payable_hours: z.string(),
-    final_amount: z.string(),
+    final_amount: z.string().optional(),
   }),
 });
 export type RunEvent = z.infer<typeof runEventSchema>;
