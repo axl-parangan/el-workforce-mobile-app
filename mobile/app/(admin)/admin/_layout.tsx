@@ -13,10 +13,7 @@ export default function AdminLayout() {
         name="reports"
         options={screen('Reports', 'Hours and activity across the crew.')}
       />
-      <Stack.Screen
-        name="invoicing"
-        options={screen('Invoicing', 'Invoices sent and their status.')}
-      />
+      <Stack.Screen name="invoicing" options={{ headerShown: false }} />
       <Stack.Screen name="payroll" options={{ headerShown: false }} />
       <Stack.Screen
         name="account"
