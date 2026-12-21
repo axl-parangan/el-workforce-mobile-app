@@ -82,6 +82,7 @@ def test_an_admin_invites_each_role(admin_api, role):
 
     assert response.status_code == 201, response.content
     body = response.json()
+    assert body["email_sent"] is True
     assert (body["role"], body["status"], body["email"]) == (
         role.value,
         "invited",
@@ -390,17 +391,18 @@ class BrokenBackend:
         pass
 
 
-def test_an_email_failure_keeps_the_account_returns_the_link_and_resend_works(
+def test_an_email_failure_still_returns_201_with_the_link_and_resend_works(
     admin_api, broken_mail, settings, caplog
 ):
     caplog.set_level(logging.DEBUG)
     response = invite(admin_api)
 
-    assert response.status_code == 502
-    error = response.json()["error"]
-    assert error["code"] == "invite_email_failed"
-    link = error["details"]["invite_url"]
-    assert error["details"]["expires_at"]
+    assert response.status_code == 201  # a failed email is not an HTTP error
+    body = response.json()
+    assert "error" not in body
+    assert body["email_sent"] is False
+    link = body["invite_url"]
+    assert body["expires_at"]
     user = User.objects.get(email="nova@example.com")
     assert Employee.objects.filter(user=user).exists()  # the account stays
     assert AccountToken.objects.get().email_sent_at is None
@@ -416,6 +418,7 @@ def test_an_email_failure_keeps_the_account_returns_the_link_and_resend_works(
     settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
     resent = admin_api.post(url("resend-invite", pk=user.pk))
     assert resent.status_code == 200
+    assert resent.json()["email_sent"] is True
     assert len(mail.outbox) == 1
     with pytest.raises(invitations.InvalidTokenError):
         invitations.find_usable_token(token_of(link))  # the resend revoked it

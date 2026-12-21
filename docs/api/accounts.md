@@ -12,9 +12,9 @@ Errors use the standard envelope ([README](README.md)). Sign-in itself is `POST 
 | Method | Path | Success | Errors |
 | --- | --- | --- | --- |
 | GET | `users/?search=` | 200 (paginated) | 401, 403 |
-| POST | `users/` | 201 | 400 `validation_error`, `email_taken`, `employee_has_account`; 403 `role_not_assignable`; 502 `invite_email_failed` |
-| POST | `users/{id}/resend-invite/` | 200 | 403, 404, 409 `invite_not_resendable`; 502 `invite_email_failed` |
-| POST | `users/{id}/password-reset/` | 200 | 403, 404, 409 `password_reset_not_allowed`; 502 `invite_email_failed` |
+| POST | `users/` | 201 | 400 `validation_error`, `email_taken`, `employee_has_account`; 403 `role_not_assignable` |
+| POST | `users/{id}/resend-invite/` | 200 | 403, 404, 409 `invite_not_resendable` |
+| POST | `users/{id}/password-reset/` | 200 | 403, 404, 409 `password_reset_not_allowed` |
 | POST | `users/{id}/deactivate/` | 200 | 403 (`cannot_manage_own_account`, `role_not_manageable`), 404 |
 | POST | `users/{id}/reactivate/` | 200 | 403, 404 |
 | GET | `employees-without-login/?search=` | 200 (paginated) | 401, 403 |
@@ -54,13 +54,11 @@ An existing employee without a login: `{"email", "role", "employee_id"}`. Don't 
 else**: not in `GET users/`, not in the Django admin, not in logs. It can't be fetched again. The
 raw token is never stored, only its SHA-256 hash. A resend revokes the earlier link.
 
-**Email failure.** The account stays. The response is **502** `invite_email_failed` and the link is
-in the details, so the Admin can share it or resend:
-
-```json
-{"error": {"code": "invite_email_failed", "message": "The account was created, but the email could not be sent. Share the invite link yourself, or resend.",
- "details": {"invite_url": "https://…/account/set-password/<token>/", "expires_at": "…"}}}
-```
+**Email failure is not an HTTP error.** `POST users/` always answers **201**, and `resend-invite/` and
+`password-reset/` **200**, with `email_sent: true` or `false` next to `invite_url` and `expires_at`.
+When `email_sent` is false the account and link still exist: the Admin shares the link or resends.
+The failure is logged on the server (the error class and the user, never the link). There is no
+`invite_email_failed` error.
 
 ## Resend, reset, deactivate
 

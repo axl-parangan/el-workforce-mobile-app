@@ -31,15 +31,14 @@ def _one(user_id: int) -> dict:
 
 
 def _issued_response(issued: invitations.Issued, status_code=status.HTTP_200_OK) -> Response:
-    """The user, the link and its expiry, for the Admin who made the call. A failed email is
-    ``invite_email_failed`` (with the link in its details); the account stays either way."""
-    invitations.raise_if_email_failed(issued)
+    """The user, the link and its expiry, for the Admin who made the call. A failed email is not an
+    error: ``email_sent`` is false and the Admin shares the link (the account stays either way)."""
     return Response(
         {
             **_one(issued.user.pk),
             "invite_url": issued.url,
             "expires_at": issued.expires_at.isoformat(),
-            "email_sent": issued.email_error is None,
+            "email_sent": issued.email_sent,
         },
         status=status_code,
     )

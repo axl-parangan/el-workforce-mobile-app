@@ -4,6 +4,17 @@ The backend sends invitation and password-reset emails through Amazon SES using 
 backend. Nothing here needs a new dependency. Until SES is ready the Admin can share the invite
 link shown after "Add user" (ADR 016, amendment A1).
 
+## Before you start
+
+- **Production will not start without `PUBLIC_BASE_URL`.** It is required (no default) because
+  every invitation and reset link is built from it. Set it to the public HTTPS address of the
+  backend.
+- **Set `TRUST_X_FORWARDED_FOR=true` only when the backend runs behind a load balancer or proxy
+  you control** that appends the client address to `X-Forwarded-For`. Without it the set-password
+  throttle uses the connection address; behind a proxy that is the proxy's, so every visitor
+  would share one throttle. Never set it when the backend is reachable directly: a client could
+  then fake the header.
+
 ## Steps
 
 1. **Pick the region** (for example `ca-central-1`) and open SES there. SES settings are per
@@ -44,8 +55,8 @@ link shown after "Add user" (ADR 016, amendment A1).
 
 ## If the email does not arrive
 
-- The app shows "invite_email_failed" with the link: share the link yourself and check the server
-  log (`invitation email not sent`, with the error class, never the link).
+- The app says the email could not be sent and offers the link (`email_sent: false`): share the
+  link yourself and check the server log (`invitation email not sent`, with the error class, never the link).
 - Sandbox: the recipient must be verified. Production: check the SES sending statistics and the
   suppression list.
 - `SMTPAuthenticationError`: wrong SMTP credentials (they are not the AWS access keys).

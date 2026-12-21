@@ -214,6 +214,12 @@ production-ready:
   that date on ([ADR 014](docs/decisions/014-job-signoff.md)). Empty or unset (the
   default): the gate is off and sign-off is optional. Readiness lists unsigned groups,
   and fails (exit 1) on them only for periods the gate applies to.
+- **User invitations ([ADR 016](docs/decisions/016-user-invitations.md)):** **production won't
+  start without `PUBLIC_BASE_URL`** (the public HTTPS address; invitation links are built from
+  it). Set the `EMAIL_*` variables and `DEFAULT_FROM_EMAIL` for Amazon SES (steps in
+  [email-setup.md](docs/development/email-setup.md)). Set **`TRUST_X_FORWARDED_FOR=true` only
+  behind a load balancer or proxy you control** that appends the client address to
+  `X-Forwarded-For`; never when the backend is reachable directly.
 - Set `DJANGO_SETTINGS_MODULE=config.settings.production` (or `staging`),
   `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and the `POSTGRES_*`
   variables. TLS is expected to terminate at a proxy that sends

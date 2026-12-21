@@ -4,9 +4,9 @@
   token exists in the link and, for invitations and resends, in the response to the Admin who
   issued it. It is never logged and can't be read back: to get a new link, resend.
 - At most one usable token per (user, purpose); issuing a new one revokes the old.
-- Emails are sent on commit. A mail failure is logged (without the link) and reported as
-  ``invite_email_failed``; the account and its token stay, so the invite can be resent or its
-  link shared.
+- Emails are sent on commit. A mail failure is logged (without the link) and is not an error: the
+  result has ``email_sent`` false, and the account and its token stay, so the Admin can share the
+  link or resend.
 """
 
 from __future__ import annotations
@@ -53,13 +53,6 @@ class InviteNotResendableError(ApplicationError):
 class PasswordResetNotAllowedError(ApplicationError):
     status_code = status.HTTP_409_CONFLICT
     default_code = "password_reset_not_allowed"
-
-
-class InviteEmailFailedError(ApplicationError):
-    """The account and link exist, but the email could not be sent. ``details`` carry the link."""
-
-    status_code = status.HTTP_502_BAD_GATEWAY
-    default_code = "invite_email_failed"
 
 
 class InvalidTokenError(Exception):
@@ -256,16 +249,6 @@ def send_password_reset(*, actor: User, user: User) -> Issued:
     return issued
 
 
-def raise_if_email_failed(issued: Issued) -> None:
-    """Turn a failed send into ``invite_email_failed``, carrying the link for the Admin."""
-    if issued.email_error is not None:
-        raise InviteEmailFailedError(
-            "The account was created, but the email could not be sent. "
-            "Share the invite link yourself, or resend.",
-            details={"invite_url": issued.url, "expires_at": issued.expires_at.isoformat()},
-        )
-
-
 # --- Using a link ------------------------------------------------------------------
 
 
@@ -309,7 +292,6 @@ def set_password_from_token(raw: str, password: str) -> User:
 __all__ = [
     "AccountValidationError",
     "InvalidTokenError",
-    "InviteEmailFailedError",
     "InviteNotResendableError",
     "Issued",
     "PasswordRejectedError",
@@ -319,7 +301,6 @@ __all__ = [
     "hash_token",
     "invite_user",
     "link_for",
-    "raise_if_email_failed",
     "resend_invite",
     "revoke_usable_tokens",
     "send_password_reset",
