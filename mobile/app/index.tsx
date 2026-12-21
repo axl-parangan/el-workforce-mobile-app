@@ -1,29 +1,38 @@
-import { Redirect } from 'expo-router';
+import { useRouter } from 'expo-router';
+import { useEffect } from 'react';
 
 import { PlaceholderScreen } from '@/components/placeholder-screen';
 import { useAuth } from '@/features/auth/auth-provider';
 
-/** Entry point: sends the user to the route group that matches their session and role. */
+const HOME = {
+  admin: '/admin',
+  manager: '/manager',
+  leadhand: '/leadhand',
+  worker: '/worker',
+} as const;
+
+/**
+ * Entry point: sends the user to the route group that matches their session and role, and again
+ * whenever that changes (signing in or out leaves the router on this screen).
+ *
+ * An effect on the destination, not ``<Redirect>``: a ``Redirect`` that is already mounted is not
+ * run again when the destination changes, which left a blank screen after signing in or out on
+ * Expo Router 58.1 (the test in ``src/navigation`` runs this on every installed version).
+ */
 export default function Index() {
   const { status, user } = useAuth();
+  const router = useRouter();
+  const target =
+    status !== 'signedIn' ? '/sign-in' : user.role === 'unknown' ? null : HOME[user.role];
 
-  if (status !== 'signedIn') return <Redirect href="/sign-in" />;
+  useEffect(() => {
+    if (target) router.replace(target);
+  }, [router, target]);
 
-  switch (user.role) {
-    case 'admin':
-      return <Redirect href="/admin" />;
-    case 'manager':
-      return <Redirect href="/manager" />;
-    case 'leadhand':
-      return <Redirect href="/leadhand" />;
-    case 'worker':
-      return <Redirect href="/worker" />;
-    case 'unknown':
-      return (
-        <PlaceholderScreen
-          title="Update required"
-          description="This version of the app does not support your account role. Please update the app."
-        />
-      );
-  }
+  return target ? null : (
+    <PlaceholderScreen
+      title="Update required"
+      description="This version of the app does not support your account role. Please update the app."
+    />
+  );
 }
