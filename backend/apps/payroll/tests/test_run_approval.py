@@ -122,11 +122,11 @@ def test_a_session_rejected_after_generation_makes_the_draft_stale(draft, manage
     assert error.details["removed_session_ids"] == [draft["first"].pk]
 
 
-def test_a_rate_change_makes_the_draft_stale(draft, manager):
+def test_a_rate_change_makes_the_draft_stale(draft, make_user):
     employee = draft["employee"]
     type(employee).objects.filter(pk=employee.pk).update(hourly_rate=Decimal("26.00"))
 
-    error = refused_as_stale(draft["run"], manager)
+    error = refused_as_stale(draft["run"], make_user(role=Role.ADMIN))
 
     assert len(error.details["changed_session_ids"]) == 2
 

@@ -12,6 +12,7 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from apps.payroll.models import JobPeriodSignOff, PayrollRun, PayrollRunEvent
+from apps.payroll.redaction import strip_money
 from apps.payroll.selectors.signoffs import WARNING_NO_CLIENT_MANAGER, GroupState, brief
 from apps.payroll.services.runs import approvable_from
 from common.pay_periods import PayPeriod, period_for
@@ -86,31 +87,38 @@ def run_data(run: PayrollRun) -> dict:
     }
 
 
-def run_list_data(run: PayrollRun) -> dict:
+def run_list_data(run: PayrollRun, *, show_pay: bool = True) -> dict:
     """A list row: the run plus totals annotated by the list query."""
-    return {
-        **run_data(run),
-        "line_count": run.line_count,
-        "payable_seconds": run.total_payable_seconds or 0,
-        "final_amount": _encode(run.total_final_amount or Decimal(0)),
-    }
+    return strip_money(
+        {
+            **run_data(run),
+            "line_count": run.line_count,
+            "payable_seconds": run.total_payable_seconds or 0,
+            "final_amount": _encode(run.total_final_amount or Decimal(0)),
+        },
+        show_pay=show_pay,
+    )
 
 
-def summary_data(summary: dict) -> dict:
-    """A preview or run summary, encoded. ``excluded`` is passed through only if present."""
+def summary_data(summary: dict, *, show_pay: bool = True) -> dict:
+    """A preview or run summary, encoded. ``excluded`` is passed through only if present.
+    Without ``show_pay`` (``payroll.view_pay``) every money key is removed."""
     data = {key: value for key, value in summary.items() if key not in ("run_id", "status")}
-    return _encode(data)
+    return strip_money(_encode(data), show_pay=show_pay)
 
 
-def event_data(event: PayrollRunEvent) -> dict:
-    return {
-        "id": event.pk,
-        "action": event.action,
-        "user": person(event.user),
-        "at": _encode(event.at),
-        "reason": event.reason,
-        "summary_totals": event.summary_totals,
-    }
+def event_data(event: PayrollRunEvent, *, show_pay: bool = True) -> dict:
+    return strip_money(
+        {
+            "id": event.pk,
+            "action": event.action,
+            "user": person(event.user),
+            "at": _encode(event.at),
+            "reason": event.reason,
+            "summary_totals": event.summary_totals,
+        },
+        show_pay=show_pay,
+    )
 
 
 class SignOffSerializer(serializers.Serializer):

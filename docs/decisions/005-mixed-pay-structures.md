@@ -61,6 +61,14 @@ rate-history table.
   and Admins (`payroll.manage`) create, regenerate, approve, mark paid and
   cancel; the approver may be the creator. API:
   [docs/api/payroll.md](../api/payroll.md).
+- **Who sees money (2026-12-22):** Managers keep every payroll action and see every
+  hour figure, but **never money**: hourly rates, gross, adjustments, final amounts
+  and money totals need `payroll.view_pay` (Admins only, ADR 011). The server omits
+  those keys from every payroll payload, and the rate and money columns from the
+  Summary and Detail CSVs; the TIME LOG is hours only and the same for everyone.
+  Calculations, stored data, readiness and the approval checks are unchanged:
+  staleness (F1) still compares money internally, but its refusal details name only
+  sessions whose hours differ when the caller can't see pay.
   - Drafts may be created and regenerated for any period. **Approval waits
     for the period's end:** it is refused (`payroll_period_not_ended`) until
     00:00 America/Toronto on the Sunday after the period's last day (F2).

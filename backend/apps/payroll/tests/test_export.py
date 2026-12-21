@@ -43,9 +43,15 @@ def manager(make_user):
 
 
 @pytest.fixture
-def api(manager):
+def admin(make_user):
+    return make_user(role=Role.ADMIN)
+
+
+@pytest.fixture
+def api(admin):
+    """An Admin: sees money. Managers get the hours-only layouts (test_payroll_money_hidden)."""
     client = APIClient()
-    client.force_authenticate(manager)
+    client.force_authenticate(admin)
     return client
 
 
