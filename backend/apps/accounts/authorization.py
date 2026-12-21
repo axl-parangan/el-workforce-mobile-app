@@ -81,8 +81,11 @@ class Capability(StrEnum):
 
     # --- Payroll (ADR 005) -----------------------------------------------------------------
     # Preview, create, regenerate, approve, mark paid and cancel payroll runs; read
-    # their lines, rates and amounts.
+    # their lines and hours (money needs payroll.view_pay).
     PAYROLL_MANAGE = "payroll.manage"
+    # See money in payroll: rates, gross, adjustments, final amounts and money totals (Admins
+    # only). Without it every payroll payload and CSV omits them; hours stay.
+    PAYROLL_VIEW_PAY = "payroll.view_pay"
     # Sign off and revoke a job group's hours for a pay period (ADR 014). Admins only;
     # Managers see the sign-off status through payroll.manage.
     PAYROLL_SIGN_OFF_JOBS = "payroll.sign_off_jobs"
@@ -139,6 +142,7 @@ _ADMIN = _MANAGER | {
     Capability.ACCOUNTS_MANAGE_STAFF,
     Capability.ACCOUNTS_MANAGE_MANAGERS,
     Capability.PAYROLL_SIGN_OFF_JOBS,
+    Capability.PAYROLL_VIEW_PAY,
     Capability.INVOICING_MANAGE,
 }
 

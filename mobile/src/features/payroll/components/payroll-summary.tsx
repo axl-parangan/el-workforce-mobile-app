@@ -19,7 +19,7 @@ import {
 import { useRolePath } from '@/features/auth/capabilities';
 import { formatTime } from '@/lib/company-time';
 
-import { hoursFromSeconds, money, paidHours } from '../format';
+import { hoursAndMoney, hoursFromSeconds, money, paidHours } from '../format';
 import { SignOffControls } from './signoff-controls';
 import {
   WARNING_LABELS,
@@ -64,15 +64,19 @@ export function PayrollSummary({
       <Card testID="payroll-totals">
         <Heading>Totals</Heading>
         <KeyValue label="Payable hours" value={paidHours(totals.hours_paid)} testID="total-hours" />
-        <KeyValue label="Final pay" value={money(totals.final_amount)} testID="total-final" />
+        {totals.final_amount !== undefined ? (
+          <KeyValue label="Final pay" value={money(totals.final_amount)} testID="total-final" />
+        ) : null}
         <Body muted>
           Worked {hoursFromSeconds(totals.elapsed_seconds)} · lunch deducted{' '}
           {hoursFromSeconds(totals.lunch_deduction_seconds)} · travel{' '}
           {hoursFromSeconds(totals.travel_seconds)}
         </Body>
-        <Body muted>
-          Gross {money(totals.gross_pay)} · adjustments {money(totals.adjustment_amount)}
-        </Body>
+        {totals.gross_pay !== undefined && totals.adjustment_amount !== undefined ? (
+          <Body muted>
+            Gross {money(totals.gross_pay)} · adjustments {money(totals.adjustment_amount)}
+          </Body>
+        ) : null}
       </Card>
 
       <Segmented<View_>
@@ -139,10 +143,18 @@ function EmployeeRow({ employee }: { employee: EmployeeSummary }) {
       <ListRow
         testID={`payroll-employee-${employee.employee_id}`}
         title={employee.employee_name}
-        subtitle={`${paidHours(employee.hours_paid)} · ${employee.hourly_rates
-          .map((rate) => `$${rate}/h`)
-          .join(', ')}`}
-        right={<Text style={styles.amount}>{money(employee.final_amount)}</Text>}
+        subtitle={
+          employee.hourly_rates
+            ? `${paidHours(employee.hours_paid)} · ${employee.hourly_rates
+                .map((rate) => `$${rate}/h`)
+                .join(', ')}`
+            : paidHours(employee.hours_paid)
+        }
+        right={
+          employee.final_amount !== undefined ? (
+            <Text style={styles.amount}>{money(employee.final_amount)}</Text>
+          ) : undefined
+        }
         onPress={() => setOpen((value) => !value)}
       />
       {open ? (
@@ -151,8 +163,8 @@ function EmployeeRow({ employee }: { employee: EmployeeSummary }) {
           {employee.jobs.map((job) => (
             <Text key={job.job_id} style={styles.detailLine}>
               {job.job_number}
-              {job.client_name ? ` · ${job.client_name}` : ''} — {paidHours(job.hours_paid)} ·{' '}
-              {money(job.final_amount)}
+              {job.client_name ? ` · ${job.client_name}` : ''} —{' '}
+              {hoursAndMoney(job.hours_paid, job.final_amount)}
             </Text>
           ))}
           <Text style={styles.detailHeading}>By day</Text>
@@ -177,7 +189,7 @@ type DayLike = {
   lunch_deduction_seconds: number;
   travel_seconds: number;
   hours_paid: string;
-  final_amount: string;
+  final_amount?: string;
   sessions: DaySession[];
 };
 
@@ -203,8 +215,7 @@ function DayRow({
         <Text style={styles.detailLine}>
           {day.work_date} — worked {hoursFromSeconds(day.elapsed_seconds)}, lunch{' '}
           {hoursFromSeconds(day.lunch_deduction_seconds)}, travel{' '}
-          {hoursFromSeconds(day.travel_seconds)} → {paidHours(day.hours_paid)} ·{' '}
-          {money(day.final_amount)}
+          {hoursFromSeconds(day.travel_seconds)} → {hoursAndMoney(day.hours_paid, day.final_amount)}
         </Text>
       </Pressable>
       {day.is_prior_period ? <StatusBadge label="Earlier period" tone="info" /> : null}
@@ -376,7 +387,11 @@ function JobRow({
         testID={`job-${job.job_id}`}
         title={job.job_number}
         subtitle={`${paidHours(job.hours_paid)} · worked ${hoursFromSeconds(job.elapsed_seconds)}`}
-        right={<Text style={styles.amount}>{money(job.final_amount)}</Text>}
+        right={
+          job.final_amount !== undefined ? (
+            <Text style={styles.amount}>{money(job.final_amount)}</Text>
+          ) : undefined
+        }
         onPress={() => setOpen((value) => !value)}
       />
       <SignOffControls job={job} periodStart={periodStart} locked={locked} />
@@ -408,8 +423,7 @@ function JobEmployee({
         onPress={() => setOpen((value) => !value)}
       >
         <Text style={styles.detailHeading}>
-          {employee.employee_name} — {paidHours(employee.hours_paid)} ·{' '}
-          {money(employee.final_amount)}
+          {employee.employee_name} — {hoursAndMoney(employee.hours_paid, employee.final_amount)}
         </Text>
       </Pressable>
       {open

@@ -76,10 +76,11 @@ The map:
 | `clients.view` (2026-12-02, ADR 012): browse clients and Client Manager names, never contact details | | ✓ | ✓ | ✓ |
 | `clients.manage` (2026-12-02, ADR 012): create and edit clients and Client Managers; see Client Manager email and phone | | | ✓ | ✓ |
 | `attendance.choose_client_manager` (2026-12-17, ADR 012 Phase 4 revised): choose the Client Manager a clock-in is for, self or group | ✓ | ✓ | ✓ | ✓ |
-| `payroll.manage` (2026-12-09, ADR 005): preview, create, regenerate, approve, mark paid and cancel payroll runs; read their lines, rates and amounts; see job sign-off status | | | ✓ | ✓ |
+| `payroll.manage` (2026-12-09, ADR 005): preview, create, regenerate, approve, mark paid and cancel payroll runs; read their lines and hours (not money: see `payroll.view_pay`); see job sign-off status | | | ✓ | ✓ |
 | `invoicing.view` (2026-12-20, ADR 015): see invoices and the billing view (hours only) | | | ✓ | ✓ |
 | `invoicing.manage` (2026-12-20, ADR 015): build, refresh, issue and credit invoices | | | | ✓ |
 | `payroll.sign_off_jobs` (2026-12-19, ADR 014): sign off and revoke a job group's hours for a pay period (Admins only; Managers see the status through `payroll.manage`) | | | | ✓ |
+| `payroll.view_pay` (2026-12-22, ADR 005): see money in payroll (hourly rates, gross, adjustments, final amounts and money totals, in payloads and in the Summary and Detail CSVs). Without it the server omits those keys and columns; hours are never hidden (Admins only) | | | | ✓ |
 
 - The client capabilities are implemented (`clients.*` in Phase 1,
   `jobs.set_client` in Phase 2). The rest of ADR 012's capabilities

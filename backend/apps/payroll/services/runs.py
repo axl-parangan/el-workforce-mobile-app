@@ -45,7 +45,8 @@ from apps.payroll.models import (
     PayrollRunEvent,
     PayrollRunStatus,
 )
-from apps.payroll.selectors.runs import calculate_period, stored_comparable
+from apps.payroll.redaction import can_view_pay
+from apps.payroll.selectors.runs import MONEY_FIELDS, calculate_period, stored_comparable
 from apps.payroll.services.signoffs import require_signed_off
 from apps.payroll.start_date import require_payable_period
 from common.exceptions import ApplicationError
@@ -177,13 +178,19 @@ def regenerate(run: PayrollRun, user: User) -> PayrollRun:
     return run
 
 
-def _stale_details(run: PayrollRun) -> dict | None:
-    """How the stored draft differs from regenerating it now, or None when it matches."""
+def _stale_details(run: PayrollRun, *, show_pay: bool = True) -> dict | None:
+    """How the stored draft differs from regenerating it now, or None when it matches.
+
+    The comparison always includes the rate and gross (F1). Without ``show_pay`` the lists name
+    only sessions whose hours or dates differ, so they never reveal a rate-only change."""
     plan = calculate_period(PayPeriod(run.period_start, run.period_end), replacing=run)
     planned = {line.session_id: line.comparable() for line in plan.lines}
     stored = {line.session_id: stored_comparable(line) for line in run.lines.all()}
     if planned == stored:
         return None
+    if not show_pay:
+        planned = {pk: value[:-MONEY_FIELDS] for pk, value in planned.items()}
+        stored = {pk: value[:-MONEY_FIELDS] for pk, value in stored.items()}
     return {
         "added_session_ids": sorted(planned.keys() - stored.keys()),
         "removed_session_ids": sorted(stored.keys() - planned.keys()),
@@ -210,7 +217,7 @@ def approve(run: PayrollRun, user: User) -> PayrollRun:
                     "approvable_from": approvable_from(run.period_end).isoformat(),
                 },
             )
-        stale = _stale_details(run)
+        stale = _stale_details(run, show_pay=can_view_pay(user))
         if stale is not None:
             raise PayrollRunStaleError(
                 "Attendance or rates changed since this draft was generated. "

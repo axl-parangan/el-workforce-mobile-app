@@ -25,6 +25,15 @@ standard envelope ([README](README.md)).
   have 4 decimals; money (`gross_pay`, `adjustment_amount`, `final_amount`)
   has 2. Time components are whole **seconds** (integers).
 - **People** are `{id, name}`. No email addresses.
+- **Who sees money.** Managers run payroll but **never see money**: `payroll.view_pay`
+  (Admins only) is needed for `hourly_rate`, `hourly_rates`, `gross_pay`,
+  `adjustment_amount`, `final_amount` and every money total. Without it the server
+  **omits those keys entirely** (not null, not `"0.00"`) from every payload below: the
+  run list (`final_amount`), the preview, the run detail (employee, job, day and session
+  levels, and totals) and the run events (`summary_totals.final_amount`). Every hour,
+  second, warning, held-back item and sign-off field is unchanged. The payloads below
+  show the Admin form. Redaction lives in `apps/payroll/redaction.py`; any key ending in
+  `_amount`, `_pay`, `_rate` or `_rates` counts as money, so a new field is covered.
 
 ## Endpoints
 
@@ -380,7 +389,7 @@ No body. Each returns **200** with the run detail after the change.
 | Action | From | To | Refused with (409) |
 | --- | --- | --- | --- |
 | `regenerate/` | draft | draft (lines rebuilt) | `payroll_run_not_draft` |
-| `approve/` | draft | approved | `payroll_run_not_draft`; `payroll_period_not_ended` (`details`: `period_end`, `approvable_from`); `payroll_run_stale` (`details`: `added_session_ids`, `removed_session_ids`, `changed_session_ids`) |
+| `approve/` | draft | approved | `payroll_run_not_draft`; `payroll_period_not_ended` (`details`: `period_end`, `approvable_from`); `payroll_run_stale` (`details`: `added_session_ids`, `removed_session_ids`, `changed_session_ids`; see below) |
 | `mark-paid/` | approved | paid | `payroll_run_not_approved` |
 | `cancel/` | draft | cancelled (lines deleted) | `payroll_run_not_draft` |
 | `reopen/` | approved | draft (approval cleared, lines kept) | `payroll_run_not_approved` (draft, paid or cancelled) |
@@ -390,6 +399,11 @@ No body. Each returns **200** with the run detail after the change.
 
 Every 409 that comes from the run's status has `details: {"status": "<current status>"}`.
 Approval checks, in order: status, then the period's end, then staleness.
+
+**Staleness and money.** The check always compares rates and gross too (F1). For a caller
+without `payroll.view_pay` the `details` lists name only sessions whose hours or dates
+differ, so they never reveal a rate-only change; the error and its code are unchanged (a
+rate-only change gives three empty lists).
 Nothing changes when an action is refused.
 
 **Concurrency.** Payroll writes take one exclusive lock, so runs change one
@@ -480,6 +494,22 @@ then the extras `Lunch Deducted, Corrected, Session ID`.
   `CANCELLED` row: the header is always row 1, for drafts, previews and
   cancelled runs too (the file name carries the status, e.g.
   `…_timelog_DRAFT.csv`), so the file imports straight into the spreadsheet.
+
+### Layouts without money
+
+For a caller without `payroll.view_pay` (Managers), `summary` and `detail` **remove** the
+money columns (`hourly_rate`, `gross`, `adjustment`, `final`), not blank them. The other
+columns keep their order, the draft row stays, and the totals rows stay (hours only).
+Admins get the layouts above, with every column. `timelog` is hours only and
+**identical for everyone**.
+
+| Kind | Admin | Manager |
+| --- | --- | --- |
+| `summary` | period_start … `payable_hours`, `hourly_rate`, `gross`, `adjustment`, `final` | period_start … `payable_hours` |
+| `detail` | work_date … `payable_hours`, `hourly_rate`, `gross`, `adjustment`, `final`, `review_status`, `warnings` | work_date … `payable_hours`, `review_status`, `warnings` |
+| `timelog` | the TIME LOG columns | the same |
+
+The `payroll_preview` command is run from the server and writes the full layouts.
 
 ## Dry runs: `python manage.py payroll_preview`
 

@@ -64,7 +64,7 @@ EXPECTED = {
         C.CLIENTS_VIEW,
         C.CLIENTS_MANAGE,
         C.JOBS_SET_CLIENT,
-        # 2026-12-09 (payroll MVP): payroll runs, lines and amounts.
+        # 2026-12-09 (payroll MVP): payroll runs, lines and hours (money: Admins, 2026-12-22).
         C.PAYROLL_MANAGE,
         # 2026-12-20 (ADR 015): see invoices (hours only).
         C.INVOICING_VIEW,
@@ -75,6 +75,7 @@ EXPECTED[Role.ADMIN] = EXPECTED[Role.MANAGER] | {
     C.ACCOUNTS_MANAGE_STAFF,  # 2026-12-22 (ADR 016): only Admins invite and manage users
     C.ACCOUNTS_MANAGE_MANAGERS,
     C.PAYROLL_SIGN_OFF_JOBS,
+    C.PAYROLL_VIEW_PAY,  # 2026-12-22 (ADR 005): only Admins see payroll money
     C.INVOICING_MANAGE,  # 2026-12-20 (ADR 015): build, issue and credit invoices
 }
 

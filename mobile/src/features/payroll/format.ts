@@ -25,9 +25,14 @@ export function periodLabel(start: string, end: string): string {
   return `${start} → ${end}`;
 }
 
+/** Paid hours, then the money when the server sent it ("8.2500 h · $206.25"). Managers get hours. */
+export function hoursAndMoney(hours: string, amount: string | undefined): string {
+  return amount === undefined ? paidHours(hours) : `${paidHours(hours)} · ${money(amount)}`;
+}
+
 /** One line for confirmation dialogs and history. */
 export function totalsLine(totals: Pick<PayrollTotals, 'hours_paid' | 'final_amount'>): string {
-  return `${paidHours(totals.hours_paid)} · ${money(totals.final_amount)}`;
+  return hoursAndMoney(totals.hours_paid, totals.final_amount);
 }
 
 /** Plain-language payroll errors; everything else falls back to describeError. */

@@ -37,7 +37,13 @@ const MANAGER = [
   'jobs.set_client',
   'jobs.view_any',
 ];
-const ADMIN = [...MANAGER, 'accounts.manage_managers', 'payroll.sign_off_jobs', 'invoicing.manage'];
+const ADMIN = [
+  ...MANAGER,
+  'accounts.manage_managers',
+  'payroll.sign_off_jobs',
+  'payroll.view_pay',
+  'invoicing.manage',
+];
 
 const ROLE_CAPABILITIES = { worker: EMPLOYEE, leadhand: LEADHAND, manager: MANAGER, admin: ADMIN };
 
