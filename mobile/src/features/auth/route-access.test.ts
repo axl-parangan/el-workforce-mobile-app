@@ -13,6 +13,11 @@ const fs = require('node:fs') as {
 
 const GROUPS = ['worker', 'leadhand', 'manager', 'admin'] as const;
 const PAYROLL_ROUTES = ['payroll/index.tsx', 'payroll/preview.tsx', 'payroll/runs/[id].tsx'];
+const INVOICING_ROUTES = [
+  'invoicing/index.tsx',
+  'invoicing/invoices/[id].tsx',
+  'invoicing/periods/[start].tsx',
+];
 
 function routes(group: string): string[] {
   return fs
@@ -54,7 +59,7 @@ it('gives LeadHands crew screens and Team, but not LeadHand designation, reports
   for (const route of [
     'jobs/[id]/lead-hand.tsx',
     'reports.tsx',
-    'invoicing.tsx',
+    ...INVOICING_ROUTES,
     ...PAYROLL_ROUTES,
   ]) {
     expect(leadhand).not.toContain(route);
@@ -84,7 +89,7 @@ it.each(['manager', 'admin'])('gives %s every management screen', (group) => {
       ...routes('leadhand'),
       'jobs/[id]/lead-hand.tsx',
       'reports.tsx',
-      'invoicing.tsx',
+      ...INVOICING_ROUTES,
       ...CLIENT_ROUTES,
       ...PAYROLL_ROUTES,
       ...CORRECTION_ROUTES,

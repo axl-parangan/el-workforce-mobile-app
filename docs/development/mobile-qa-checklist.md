@@ -575,3 +575,63 @@ the gate to apply, the server's `JOB_SIGNOFF_REQUIRED_FROM` must be set to this 
   not signed off, or changed since sign-off" and ends `NOT READY` (exit 1) while the gate applies
   to the period and a group is unsigned; with the gate off it lists them as information and the
   result is unaffected.
+
+## 15. Invoicing (Managers view, Admins manage)
+
+Needs an Admin and a Manager account, a client that uses Client Managers with two active managers
+(Jane and Kim), a pay period whose attendance is on a job under that client with sessions for both
+managers, the period's **payroll run approved**, and the job groups **signed off** (section 14).
+Invoices show **hours only**: no dollar amount, rate or tax appears anywhere on these screens.
+
+- [ ] **Menu and access:** the dashboard has **Invoicing** for the Admin and the Manager (not for a
+  Crew Leader or an Employee, who also have no such route). It is no longer "Coming soon".
+- [ ] **Periods:** newest first, each with its dates, **Payroll: <status>** and "N drafts · N issued".
+  A period from before payroll started in the app is greyed ("Paid before payroll started in this
+  app") and can't be opened.
+- [ ] **Period view:** one row per client and Client Manager, sorted Client then Manager, each with a
+  badge (**No invoice**, **Draft (ready)**, **Draft (blocked)**, **Draft (out of date)**, **Issued
+  INV-…**, **Issued: differs from current hours**), the hours, and one line saying what blocks it.
+  Hours come from the server: a total may differ from the sum of its displayed lines by 0.01 h per
+  line (this is expected).
+- [ ] **Can't be invoiced:** a session with no Client Manager, a job with no client yet and an internal
+  job each appear under "Can't be invoiced" with the server's fix text, and never stop another row.
+- [ ] **Manager is read-only:** signed in as the Manager there is no Build draft, Refresh, Discard,
+  Issue or Credit button anywhere, but **Export CSV** works.
+- [ ] **Build draft (Admin):** on a row with no invoice, **Build draft** opens the draft. Its header
+  says **DRAFT**, with the payroll status; the blockers list is in plain words (payroll not approved,
+  groups not signed off or changed); jobs show a subtotal, then lines with date, employee, start and
+  finish, Work, Travel, Total and Lunch deducted. **Corrected** and **Prior period** badges appear on
+  the right lines. The invoice total is at the bottom.
+- [ ] **Refresh and Discard:** **Refresh draft** after signing another group adds its lines.
+  **Discard draft** asks first, then returns to the period.
+- [ ] **Issue:** while payroll isn't approved or a group isn't signed off, **Issue invoice** is
+  disabled and lists why. When ready, the confirmation shows the total hours and the line count and
+  says a number will be assigned and the invoice can't be changed. After **Issue** the header shows
+  the number (INV-YYYY-NNNN) and the draft actions are gone. Make the state change underneath (re-sign
+  a group on another device) and issue again from the stale screen: the server's refusal is shown.
+- [ ] **Locks:** with the invoice issued, a Client Manager correction of one of its sessions is
+  refused ("on an issued invoice… An Admin must credit the invoice first."), and so is changing the
+  job's client.
+- [ ] **Full fix flow (device):** issue an invoice for Jane. Find a session that belongs to Kim and
+  try the correction: refused. **Credit this invoice** with a reason and **Make a new draft** on: a
+  credit note (CRN-…) appears, with a link to it and to the new draft; the original reads **Credited
+  by CRN-…** with the reason, and the credit note reads **Credits INV-…** with negative hours. Now the
+  correction is allowed. Sign off both groups again (allowed on the approved run). **Refresh** Jane's
+  draft, **Build draft** for Kim, then issue both: two new numbers, every session on exactly one
+  invoice, and Jane's and Kim's totals add up to the original's.
+- [ ] **Credit without a new draft:** turn the switch off: the result says "No new draft was made."
+  Credit with the switch on when the manager has no hours left (reject their only session after
+  reopening payroll): the credit note is made and the message says the new draft couldn't be made, and
+  why. A blank reason keeps the button disabled.
+- [ ] **Differs:** reopen the payroll run of a period with an issued invoice: the row and the invoice
+  say **differs from current hours** (payroll reopened) and suggest credit and reissue. A credited
+  invoice never shows it.
+- [ ] **Export CSV:** on a draft, an issued invoice and a credit note, **Export CSV** opens the share
+  sheet with a `.csv` file named like `INV-2026-0001_acme-construction_jane-smith_2026-11-22.csv`
+  (`DRAFT_…` for a draft, `CRN-…` for a credit note); open it in a spreadsheet: the TIME LOG columns,
+  header in row 1, rows sorted Job#, Employee, Date, Start, "Prior period" in Notes, credit note hours
+  negative. Check **Android** (Gmail/Drive/Files) and **iOS** (Files/Mail/AirDrop).
+- [ ] **Offline:** with airplane mode on, the screens say "Invoicing needs an internet connection.";
+  Build draft, Refresh, Discard, Issue, Credit and Export CSV are disabled; nothing is queued.
+- [ ] **Large text:** with the system font at the largest size, the line rows (date, employee, times,
+  hours) wrap without cutting off, the badges stay readable, and the buttons stay reachable.
