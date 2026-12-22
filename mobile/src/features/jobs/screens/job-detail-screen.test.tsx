@@ -282,3 +282,31 @@ describe('the Client section (ADR 012, Phase 2e)', () => {
     expect(mockPush).toHaveBeenNthCalledWith(2, '/manager/jobs/1/client-history');
   });
 });
+
+describe('the Notes section (ADR 017)', () => {
+  it('shows "Notes (N)" and opens the notes screen when the server says the viewer may', async () => {
+    mockUser = makeUser('worker');
+    mockJob = makeJob({ id: 1, can_view_notes: true, notes_count: 3 });
+    await render(<JobDetailScreen />);
+    expect(screen.getByTestId('notes-section')).toHaveTextContent(/Notes \(3\)/);
+    await fireEvent.press(screen.getByTestId('open-notes'));
+    expect(mockPush).toHaveBeenCalledWith('/worker/jobs/1/notes');
+  });
+
+  it.each(['worker', 'leadhand', 'manager', 'admin'] as const)(
+    'hides it for a %s when the flag is false, whatever the role',
+    async (role) => {
+      mockUser = makeUser(role);
+      mockJob = makeJob({ id: 1, can_view_notes: false, notes_count: 0 });
+      await render(<JobDetailScreen />);
+      expect(screen.queryByTestId('notes-section')).toBeNull();
+    },
+  );
+
+  it('shows it to a Manager who is not assigned, because the server said so', async () => {
+    mockUser = makeUser('manager');
+    mockJob = makeJob({ id: 1, can_view_notes: true, notes_count: 0 }, { my_assignment_id: null });
+    await render(<JobDetailScreen />);
+    expect(screen.getByTestId('notes-section')).toHaveTextContent(/Notes \(0\)/);
+  });
+});

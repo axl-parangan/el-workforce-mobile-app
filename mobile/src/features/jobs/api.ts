@@ -6,6 +6,8 @@ import {
   assignResponseSchema,
   employeeOptionSchema,
   jobClientChangeSchema,
+  jobNoteSchema,
+  jobNotesSchema,
   jobSchema,
   type ClientChangeInput,
   type JobInput,
@@ -139,4 +141,33 @@ export function searchEmployees(params: { search?: string; role?: string; is_act
   return apiRequest(withQuery('/workforce/employees/', { ...params, page_size: 50 }), {
     schema: paginatedSchema(employeeOptionSchema),
   });
+}
+
+// --- Notes (ADR 017): online only; reading is cached by the hook --------------------------
+
+export function listJobNotes(jobId: number) {
+  return apiRequest(withQuery(`/jobs/${jobId}/notes/`, { page_size: 100 }), {
+    schema: jobNotesSchema,
+  });
+}
+
+export function addJobNote(jobId: number, text: string) {
+  return apiRequest(`/jobs/${jobId}/notes/`, {
+    method: 'POST',
+    body: { text },
+    schema: jobNoteSchema,
+  });
+}
+
+/** `version` is the version the edit started from; the server refuses a stale one. */
+export function editJobNote(jobId: number, noteId: number, text: string, version: number) {
+  return apiRequest(`/jobs/${jobId}/notes/${noteId}/`, {
+    method: 'PATCH',
+    body: { text, version },
+    schema: jobNoteSchema,
+  });
+}
+
+export function deleteJobNote(jobId: number, noteId: number) {
+  return apiRequest(`/jobs/${jobId}/notes/${noteId}/`, { method: 'DELETE' });
 }

@@ -7,6 +7,7 @@ import { useCachedQuery } from '@/offline/use-cached-query';
 import {
   getJob,
   listJobClientChanges,
+  listJobNotes,
   listAllAssignedJobs,
   listAllMyAssignments,
   listAllVisibleJobs,
@@ -14,7 +15,7 @@ import {
   listJobs,
   listMyAssignmentHistory,
 } from './api';
-import { assignmentSchema, jobSchema } from './schemas';
+import { assignmentSchema, jobNotesSchema, jobSchema } from './schemas';
 
 export const jobKeys = {
   all: ['jobs'] as const,
@@ -24,6 +25,7 @@ export const jobKeys = {
   detail: (id: number) => ['jobs', 'detail', id] as const,
   assignments: (jobId: number, status: string) => ['jobs', jobId, 'assignments', status] as const,
   clientChanges: (id: number) => ['jobs', 'client-changes', id] as const,
+  notes: (id: number) => ['jobs', 'notes', id] as const,
   myAssignments: ['assignments', 'mine'] as const,
   myAssignmentHistory: ['assignments', 'mine', 'history'] as const,
 };
@@ -109,5 +111,16 @@ export function useClientChanges(jobId: number, enabled = true) {
     queryKey: jobKeys.clientChanges(jobId),
     queryFn: () => listJobClientChanges(jobId),
     enabled: enabled && Number.isInteger(jobId),
+  });
+}
+
+/** A job's notes: the last list is kept on the device, so reading works offline. */
+export function useJobNotes(jobId: number) {
+  return useCachedQuery({
+    cacheKey: CacheKeys.notes(jobId),
+    queryKey: jobKeys.notes(jobId),
+    fetcher: () => listJobNotes(jobId),
+    schema: jobNotesSchema,
+    enabled: Number.isInteger(jobId),
   });
 }
