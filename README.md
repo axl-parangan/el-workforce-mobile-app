@@ -230,6 +230,7 @@ production-ready:
 - [ADR 007: Employees, user accounts, and email login](docs/decisions/007-employee-and-user-identity.md)
 - [ADR 008: Company timezone defines work dates](docs/decisions/008-company-timezone-and-work-dates.md)
 - [ADR 009: Job-based team notes](docs/decisions/009-job-team-notes.md)
+- [Demo data for local testing](docs/development/seed-demo.md) (`manage.py seed_demo`)
 - [Backend conventions](docs/development/backend-conventions.md)
 - [Authentication and roles](docs/development/authentication.md)
 - [API conventions](docs/api/README.md)
