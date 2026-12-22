@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}EL WorkForce{% endblock %}</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+           background: #f4f5f7; color: #1c1f24; line-height: 1.45; }
+    main { max-width: 26rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.4rem; margin: 1rem 0 .5rem; }
+    .card { background: #fff; border-radius: 12px; padding: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    label { display: block; font-weight: 600; margin: 1rem 0 .35rem; }
+    input[type=password] { width: 100%; box-sizing: border-box; font-size: 1rem; padding: .75rem;
+                           border: 1px solid #b9bec7; border-radius: 8px; }
+    button { width: 100%; margin-top: 1.25rem; padding: .85rem; font-size: 1rem; font-weight: 700;
+             color: #fff; background: #1f5fd1; border: 0; border-radius: 8px; }
+    ul { padding-left: 1.2rem; margin: .5rem 0; }
+    .hint { color: #5a616c; font-size: .9rem; }
+    .error { color: #b3261e; margin: .35rem 0 0; font-size: .95rem; }
+    .brand { font-weight: 800; letter-spacing: .02em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">EL WorkForce</div>
+    <div class="card">{% block content %}{% endblock %}</div>
+  </main>
+</body>
+</html>

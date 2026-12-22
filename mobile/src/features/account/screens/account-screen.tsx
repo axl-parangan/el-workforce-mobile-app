@@ -12,8 +12,10 @@ import {
   StatusBadge,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-provider';
+import { Capability, can } from '@/features/auth/capabilities';
 import { ROLE_LABELS } from '@/features/auth/schemas';
 import { SyncStatus } from '@/features/timekeeping/components/sync-status';
+import { UsersSection } from '@/features/users/screens/users-section';
 import { useOutboxCounts } from '@/offline/hooks';
 
 export const SIGN_OUT_WITH_PENDING_MESSAGE = (count: number) =>
@@ -23,6 +25,7 @@ export const SIGN_OUT_WITH_PENDING_MESSAGE = (count: number) =>
     count === 1 ? 'it' : 'them'
   }.`;
 
+/** "My account"; for Admins (who manage users) it is "Admin settings" with a Users section. */
 export function AccountScreen() {
   const { user, signOut } = useAuth();
   const counts = useOutboxCounts();
@@ -71,6 +74,7 @@ export function AccountScreen() {
           No employee record is linked to this account, so you cannot clock in.
         </Banner>
       )}
+      {can(user, Capability.accountsManageStaff) ? <UsersSection /> : null}
       <SectionHeader>Sync</SectionHeader>
       <SyncStatus showWhenClear />
       <SectionHeader>Session</SectionHeader>

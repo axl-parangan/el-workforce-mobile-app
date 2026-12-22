@@ -7,6 +7,7 @@ from common.views import HealthCheckView
 api_v1_patterns = [
     path("health/", HealthCheckView.as_view(), name="health"),
     path("auth/", include("apps.accounts.api.urls")),
+    path("accounts/", include("apps.accounts.api.user_urls")),
     path("workforce/", include("apps.workforce.api.urls")),
     path("jobs/", include("apps.jobs.api.urls")),
     path("jobs/", include("apps.workflows.urls")),
@@ -23,4 +24,5 @@ api_v1_patterns = [
 urlpatterns = [
     path(settings.ADMIN_URL, admin.site.urls),
     path("api/v1/", include((api_v1_patterns, "v1"), namespace="v1")),
+    path("account/", include("apps.accounts.web_urls")),
 ]

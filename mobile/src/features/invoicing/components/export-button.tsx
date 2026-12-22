@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { Banner, Button } from '@/components/ui';
-import { shareCsv } from '@/features/payroll/components/run-actions';
+import { shareCsv } from '@/lib/share';
 import { useNetworkStatus } from '@/hooks/use-network-status';
 
 import { exportInvoiceCsv } from '../api';

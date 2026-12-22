@@ -10,6 +10,9 @@ SECRET_KEY = "django-insecure-test-only-key-long-enough-for-hs256-signing"
 
 ALLOWED_HOSTS = ["testserver", "localhost"]
 
+EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+PUBLIC_BASE_URL = "https://workforce.example.test"
+
 # Fast hashing keeps auth-heavy tests quick. Never use outside tests.
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 

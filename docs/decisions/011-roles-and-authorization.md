@@ -21,7 +21,7 @@ Each new role would have meant editing all of them.
 | Role | Stored value | Summary |
 | --- | --- | --- |
 | Admin | `admin` | Full company-wide access. Uses the mobile app. |
-| Manager | `manager` | Company-wide operations. Uses the mobile app. Manages Employee and LeadHand accounts, but not Managers. |
+| Manager | `manager` | Company-wide operations. Uses the mobile app. Manages no accounts (Admins invite and manage users, ADR 016). |
 | LeadHand | `leadhand` | An ordinary employee with crew responsibilities on the jobs they manage. **Not** a junior Manager. |
 | Employee | `worker` | Personal access only. |
 
@@ -70,8 +70,8 @@ The map:
 | `jobs.view_any` (LeadHands from 2026-11-21) | | ✓ | ✓ | ✓ |
 | `assignments.manage` | | | ✓ | ✓ |
 | `employees.view_any` (employee list without pay, for pickers) | | | ✓ | ✓ |
-| `accounts.manage_staff` (LeadHand and Employee accounts) | | | ✓ | ✓ |
-| `accounts.manage_managers` | | | | ✓ |
+| `accounts.manage_staff` (2026-12-22, ADR 016: **Admins only**; invite and manage LeadHand and Employee accounts. Managers held it before) | | | | ✓ |
+| `accounts.manage_managers` (invite and manage Manager accounts) | | | | ✓ |
 | `jobs.set_client` (2026-12-02, ADR 012): choose a client when creating a job; change it on **client** jobs they manage, never clearing it or changing `kind`; read the client change history of jobs they manage | | ✓ | ✓ | ✓ |
 | `clients.view` (2026-12-02, ADR 012): browse clients and Client Manager names, never contact details | | ✓ | ✓ | ✓ |
 | `clients.manage` (2026-12-02, ADR 012): create and edit clients and Client Managers; see Client Manager email and phone | | | ✓ | ✓ |
@@ -196,7 +196,7 @@ These rules are enforced in `apps/accounts/services/accounts.py`:
 | --- | --- |
 | Superuser | Every role, including Admin (normally through the Django admin) |
 | Admin | Manager, LeadHand and Employee accounts |
-| Manager | LeadHand and Employee accounts |
+| Manager | None (changed 2026-12-22, ADR 016: only Admins invite and manage users) |
 | LeadHand, Employee | None |
 
 - No one manages their own account through the service.
@@ -204,8 +204,8 @@ These rules are enforced in `apps/accounts/services/accounts.py`:
 - The service never sets `is_staff` or `is_superuser`.
 - Roles are fixed when an account is created (decision D9). There is no
   role-change operation.
-- New accounts get an unusable password until the password-set link is
-  sent; email delivery is deferred.
+- New accounts get an unusable password until the invited user sets one through the emailed
+  link ([ADR 016](016-user-invitations.md)).
 - **The Django admin is superuser-only** (`config/admin_site.py`). Neither
   the application role nor `is_staff` grants access.
 

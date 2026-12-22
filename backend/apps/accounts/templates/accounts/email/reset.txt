@@ -1,0 +1,10 @@
+Hello {{ name }},
+
+{{ issuer }} sent you a link to set a new EL WorkForce password:
+{{ link }}
+
+This link works once and expires on {{ expires }}.
+
+After that, open the EL WorkForce app and sign in with {{ email }}.
+
+If you weren't expecting this, ignore it.

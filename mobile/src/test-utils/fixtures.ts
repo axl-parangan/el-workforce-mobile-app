@@ -23,7 +23,6 @@ const LEADHAND = [
 ];
 const MANAGER = [
   ...EMPLOYEE,
-  'accounts.manage_staff',
   'assignments.manage',
   'attendance.record_any',
   'attendance.review',
@@ -40,6 +39,7 @@ const MANAGER = [
 const ADMIN = [
   ...MANAGER,
   'accounts.manage_managers',
+  'accounts.manage_staff',
   'payroll.sign_off_jobs',
   'payroll.view_pay',
   'invoicing.manage',
