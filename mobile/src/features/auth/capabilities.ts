@@ -29,6 +29,7 @@ export const Capability = {
   employeesViewAny: 'employees.view_any',
   clientsView: 'clients.view',
   clientsManage: 'clients.manage',
+  accountsManageStaff: 'accounts.manage_staff',
   payrollManage: 'payroll.manage',
   payrollViewPay: 'payroll.view_pay',
   payrollSignOffJobs: 'payroll.sign_off_jobs',

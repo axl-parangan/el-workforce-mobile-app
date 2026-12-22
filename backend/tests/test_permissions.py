@@ -60,7 +60,6 @@ EXPECTED = {
         C.JOBS_VIEW_ANY,
         C.ASSIGNMENTS_MANAGE,
         C.EMPLOYEES_VIEW_ANY,
-        C.ACCOUNTS_MANAGE_STAFF,
         # 2026-12-02 (ADR 012): clients and Client Managers, with contact details.
         C.CLIENTS_VIEW,
         C.CLIENTS_MANAGE,
@@ -73,6 +72,7 @@ EXPECTED = {
 }
 # 2026-12-19 (ADR 014): only Admins sign off jobs for payroll.
 EXPECTED[Role.ADMIN] = EXPECTED[Role.MANAGER] | {
+    C.ACCOUNTS_MANAGE_STAFF,  # 2026-12-22 (ADR 016): only Admins invite and manage users
     C.ACCOUNTS_MANAGE_MANAGERS,
     C.PAYROLL_SIGN_OFF_JOBS,
     C.PAYROLL_VIEW_PAY,  # 2026-12-22 (ADR 005): only Admins see payroll money
@@ -167,7 +167,7 @@ def test_inactive_unknown_and_anonymous_users_have_no_capabilities(make_user):
     [
         (Role.WORKER, False, set()),
         (Role.LEADHAND, False, set()),
-        (Role.MANAGER, False, {Role.LEADHAND, Role.WORKER}),
+        (Role.MANAGER, False, set()),  # ADR 016: Managers manage no accounts
         (Role.ADMIN, False, {Role.MANAGER, Role.LEADHAND, Role.WORKER}),
         (Role.ADMIN, True, set(Role.values)),
     ],

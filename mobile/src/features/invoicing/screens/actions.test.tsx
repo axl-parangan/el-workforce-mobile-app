@@ -36,7 +36,7 @@ jest.mock('@/api/client', () => ({
   apiRequest: (path: string, options?: unknown) => mockRequest(path, options),
   apiDownloadText: (path: string) => mockDownload(path),
 }));
-jest.mock('@/features/payroll/components/run-actions', () => ({
+jest.mock('@/lib/share', () => ({
   shareCsv: (...args: unknown[]) => mockShare(...args),
 }));
 

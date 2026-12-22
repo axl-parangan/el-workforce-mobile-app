@@ -1,14 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { File, Paths } from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
-import { Share } from 'react-native';
 import { z } from 'zod';
 
 import { ApiError } from '@/api/errors';
 import { Banner, Body, Button, Card, Heading, TextField } from '@/components/ui';
 import { useNetworkStatus } from '@/hooks/use-network-status';
 import { confirmAction } from '@/lib/confirm';
+import { shareCsv } from '@/lib/share';
 
 import { exportRunCsv, reopenRun, runAction, type ExportKind, type RunAction } from '../api';
 import { describePayrollError, totalsLine } from '../format';
@@ -193,43 +191,6 @@ const EXPORT_LABELS: Record<ExportKind, string> = {
   detail: 'Export detail (CSV)',
   timelog: 'Export TIME LOG (CSV)',
 };
-
-const CSV_MIME = 'text/csv';
-const CSV_UTI = 'public.comma-separated-values-text';
-const BOM = '\uFEFF';
-
-/** The server's file name, made safe for the cache directory. */
-export function safeCsvName(filename: string | null, kind: ExportKind): string {
-  const base = (filename ?? `payroll_${kind}.csv`).replace(/[^A-Za-z0-9._-]/g, '_');
-  return base.toLowerCase().endsWith('.csv') ? base : `${base}.csv`;
-}
-
-/**
- * Writes the CSV (with its byte-order mark, so Excel reads accents) to the cache as
- * a real .csv file and opens the share sheet with it. When the file cannot be shared
- * (no sharing on this device, or the file could not be written) it shares the text
- * instead, as before.
- */
-export async function shareCsv(text: string, filename: string | null, kind: ExportKind) {
-  const name = safeCsvName(filename, kind);
-  try {
-    if (await Sharing.isAvailableAsync()) {
-      const file = new File(Paths.cache, name);
-      file.create({ overwrite: true });
-      await file.write(BOM + text);
-      await Sharing.shareAsync(file.uri, {
-        mimeType: CSV_MIME,
-        UTI: CSV_UTI,
-        dialogTitle: name,
-      });
-      return 'file' as const;
-    }
-  } catch {
-    // Fall through to the text share below.
-  }
-  await Share.share({ title: name, message: text });
-  return 'text' as const;
-}
 
 /** Downloads the CSV, writes it to a file and opens the share sheet with it. */
 export function ExportButtons({ run }: { run: RunDetail }) {

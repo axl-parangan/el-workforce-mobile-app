@@ -30,6 +30,17 @@ const CODE_MESSAGES: Record<string, string> = {
   client_change_reason_required:
     'This job has attendance, so a reason is required to change its client or kind. Enter one and try again.',
   job_not_assignable: 'This job does not accept new assignments.',
+  email_taken: 'An account with this email already exists.',
+  employee_has_account: 'This employee already has an account.',
+  role_not_assignable:
+    'You can’t create accounts with that role. Choose Manager, Crew Leader or Worker.',
+  invite_not_resendable:
+    'This person has already set a password, or is deactivated, so the invitation can’t be resent. Send a password reset instead.',
+  password_reset_not_allowed:
+    'A password reset needs an active person who has already set a password. Resend the invitation instead.',
+  account_management_forbidden: 'Only Admins can invite and manage users.',
+  role_not_manageable: 'You can’t manage this kind of account.',
+  cannot_manage_own_account: 'You can’t change your own account here.',
   not_eligible_lead_hand: `Only an active ${TERMS.crewLeader} can lead a job.`,
   assignment_not_active: 'This assignment is no longer active.',
   assignment_has_sessions: 'This assignment has attendance. End it instead of cancelling.',

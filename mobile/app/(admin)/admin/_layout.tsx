@@ -17,12 +17,13 @@ export default function AdminLayout() {
       <Stack.Screen name="payroll" options={{ headerShown: false }} />
       <Stack.Screen
         name="account"
-        options={screen('My Account', 'Profile, sync status and sign-out.')}
+        options={screen('Admin settings', 'Profile, users, sync status and sign-out.')}
       />
       <Stack.Screen name="jobs" options={{ headerShown: false }} />
       <Stack.Screen name="attendance" options={{ headerShown: false }} />
       <Stack.Screen name="history" options={{ headerShown: false }} />
       <Stack.Screen name="clients" options={{ headerShown: false }} />
+      <Stack.Screen name="users/new" options={{ title: 'Add user' }} />
     </Stack>
   );
 }
