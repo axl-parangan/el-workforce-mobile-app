@@ -10,6 +10,7 @@ from apps.accounts.models import User
 from apps.clients.models import ClientManager
 from apps.jobs.models import AssignmentStatus, Job, JobAssignment, JobClientChange, JobKind
 
+from .notes import note_access_for_jobs, note_counts
 from .scope import assignments_visible_to, jobs_visible_to, managed_jobs, may_change_client
 
 
@@ -94,7 +95,15 @@ def viewer_context(user: User, jobs: Iterable[Job]) -> dict:
         "my_employee_id": getattr(getattr(user, "employee", None), "pk", None),
         "client_changeable_job_ids": changeable,
         "jobs_with_sessions": jobs_with_sessions(changeable),
+        **_notes_context(user, job_ids),
     }
+
+
+def _notes_context(user: User, job_ids: list[int]) -> dict:
+    """The jobs whose notes ``user`` may open, and their note counts (two queries)."""
+    access = note_access_for_jobs(user, job_ids)
+    viewable = {job_id for job_id, a in access.items() if a.can_view}
+    return {"notes_job_ids": viewable, "notes_counts": note_counts(viewable)}
 
 
 def client_change_list(job_id: int) -> QuerySet[JobClientChange]:
