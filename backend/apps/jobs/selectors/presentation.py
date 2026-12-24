@@ -15,7 +15,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from apps.clients.models import Client
-from apps.jobs.models import Job, JobAssignment, JobClientChange, JobKind
+from apps.jobs.models import Job, JobAssignment, JobClientChange, JobKind, JobNote
 
 
 def _decimal(value) -> str | None:
@@ -126,10 +126,32 @@ def job_data(job: Job, viewer: dict) -> dict:
             if job.pk in viewer["client_changeable_job_ids"]
             else None
         ),
+        # Job notes (ADR 017): whether the viewer may open them, and how many there are. The count
+        # is 0 when they may not, so it reveals nothing.
+        "can_view_notes": job.pk in viewer["notes_job_ids"],
+        "notes_count": viewer["notes_counts"].get(job.pk, 0)
+        if job.pk in viewer["notes_job_ids"]
+        else 0,
         "created_by": _person(job.created_by),
         "updated_by": _person(job.updated_by),
         "created_at": _datetime(job.created_at),
         "updated_at": _datetime(job.updated_at),
+    }
+
+
+def note_data(note: JobNote, access) -> dict:
+    """One note as the notes API shows it. ``can_edit`` and ``can_delete`` are the caller's."""
+    edited = note.last_edited_at is not None
+    return {
+        "id": note.pk,
+        "text": note.text,
+        "author": _person(note.author),
+        "created_at": _datetime(note.created_at),
+        "last_edited_by": _person(note.last_edited_by) if edited else None,
+        "last_edited_at": _datetime(note.last_edited_at),
+        "version": note.version,
+        "can_edit": access.can_write,
+        "can_delete": access.can_delete,
     }
 
 

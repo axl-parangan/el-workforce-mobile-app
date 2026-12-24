@@ -31,8 +31,10 @@ from apps.billing.services import issue as issue_services
 from apps.clients.models import Client, ClientManager
 from apps.clients.services.client_managers import create_client_manager
 from apps.clients.services.clients import create_client
-from apps.jobs.models import Job, JobAssignment, JobClientChange
-from apps.jobs.services.assignments import assign_employees
+from apps.jobs.models import Job, JobAssignment, JobClientChange, JobNoteRevision
+from apps.jobs.models import JobNote as AppJobNote
+from apps.jobs.services import notes as note_services
+from apps.jobs.services.assignments import assign_employees, end_assignment
 from apps.jobs.services.jobs import create_job, designate_lead_hand
 from apps.payroll.models import (
     JobPeriodSignOff,
@@ -145,6 +147,8 @@ def reset_demo_data() -> dict[str, int]:
         raw(items)
         raw(AttendanceBatch.objects.filter(job__in=jobs, items__isnull=True))
         raw(JobClientChange.objects.filter(job__in=jobs))
+        raw(JobNoteRevision.objects.filter(note__job__in=jobs))
+        raw(AppJobNote.objects.filter(job__in=jobs))
         raw(JobNote.objects.filter(job__in=jobs))
         raw(JobAssignment.objects.filter(models.Q(job__in=jobs) | models.Q(employee__in=employees)))
         raw(jobs)
@@ -637,6 +641,34 @@ class DemoSeeder:
             f"manage.py payroll_readiness --period-start {c.start}",
         )
 
+    # -- notes -----------------------------------------------------------------------------
+
+    def build_notes(self) -> None:
+        """Job notes (ADR 017) on DEMO-X1: plain, edited, and one by someone no longer assigned."""
+        wendy, lee = self.people["worker"], self.people["lead"]
+        ex = self.crew("exassignee", "Ex", "Assignee")
+        self.assign(self.x1, "exassignee")
+        job = self.x1
+        add = note_services.add_note
+        add(actor=wendy.user, job=job, text="Gate code is 4411. Park on the north side.")
+        edited = add(actor=lee.user, job=job, text="Concrete pour Friday 7am.\nBring boots.")
+        note_services.edit_note(
+            actor=wendy.user,
+            note=edited,
+            text="Concrete pour Friday 7:30am (moved from 7am).\nBring boots.",
+            base_version=1,
+        )
+        add(actor=ex.user, job=job, text="Left the ladder in the storage room.")
+        end_assignment(
+            actor=self.manager, assignment=JobAssignment.objects.get(employee=ex, job=job)
+        )
+        self.scenario(
+            "Job notes: a plain note, an edited note (Edited by Wendy Worker), and a note by "
+            "someone whose assignment has ended (Ex Assignee, who can no longer open notes)",
+            "Jobs → DEMO-X1 → Notes (as demo-worker, demo-lead, or demo-manager, who may "
+            "read and delete but not add unless assigned)",
+        )
+
     # -- users -----------------------------------------------------------------------------
 
     def build_users(self) -> None:
@@ -660,5 +692,6 @@ class DemoSeeder:
             self.build_ended_period(ready)
             self.build_run_and_invoices(ready)
             self.build_current_period(current)
+            self.build_notes()
             self.build_users()
         return self.out

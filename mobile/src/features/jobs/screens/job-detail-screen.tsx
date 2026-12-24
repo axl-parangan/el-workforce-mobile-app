@@ -134,6 +134,18 @@ function JobDetails({ job }: { job: Job }) {
         ) : null}
       </Card>
 
+      {job.can_view_notes ? (
+        <Card testID="notes-section">
+          <Heading>Notes ({job.notes_count})</Heading>
+          <Button
+            label="Open notes"
+            variant="secondary"
+            testID="open-notes"
+            onPress={() => router.push(to(`/jobs/${job.id}/notes`))}
+          />
+        </Card>
+      ) : null}
+
       <Card>
         {job.viewer.manages_job ? (
           <Body>You lead this job.</Body>
