@@ -30,6 +30,9 @@ const CODE_MESSAGES: Record<string, string> = {
   client_change_reason_required:
     'This job has attendance, so a reason is required to change its client or kind. Enter one and try again.',
   job_not_assignable: 'This job does not accept new assignments.',
+  note_not_editable: 'You can’t change this note. Your access to this job’s notes may have ended.',
+  note_edit_conflict: 'Someone else changed this note.',
+  note_deleted: 'This note was deleted.',
   email_taken: 'An account with this email already exists.',
   employee_has_account: 'This employee already has an account.',
   role_not_assignable:

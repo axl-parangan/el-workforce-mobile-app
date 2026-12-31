@@ -32,6 +32,9 @@ standard pagination.
 | PUT | `jobs/{id}/lead-hand/` | ✓ | ✓ | 403 | 403 |
 | PUT | `jobs/{id}/client/` | ✓ any job | ✓ any job | client jobs they **manage**; cannot clear the client or change the kind | 403 |
 | GET | `jobs/{id}/client-changes/` | ✓ any job | ✓ any job | jobs they **manage** (404 otherwise) | 403 |
+| GET | `jobs/{id}/notes/` | ✓ every job | ✓ every job | jobs they are **assigned** to (404 otherwise) | jobs they are **assigned** to (404 otherwise) |
+| POST, PATCH | `jobs/{id}/notes/`, `…/notes/{note_id}/` | only if assigned to the job | only if assigned to the job | assigned (incl. jobs they lead) | assigned |
+| DELETE | `jobs/{id}/notes/{note_id}/` | ✓ every job (moderation) | ✓ every job (moderation) | assigned | assigned |
 | GET | `jobs/{id}/assignments/` | ✓ | ✓ | jobs they manage | 403 |
 | POST | `jobs/{id}/assignments/` | ✓ | ✓ | 403 | 403 |
 | POST | `jobs/{id}/assignments/self/` | 403 | 403 | ✓ themselves only, as ordinary crew | 403 |
@@ -462,6 +465,74 @@ changes, from the audit rows.
   timezone. `reason` is `""` when none was given.
 - **No Client Manager names, emails or phone numbers, and no pay data,
   appear in any history response.**
+
+## Job notes
+
+Separate plain-text entries on a job ([ADR 017](../decisions/017-job-notes.md)): 1 to 2,000
+characters after stripping, line breaks kept. No markdown, links, attachments or notifications.
+
+**Who.** "Assigned" is exactly an **active** assignment of the caller's own employee record
+(`scope.assigned_jobs`); a Crew Leader who leads a job has one.
+
+| Caller | See | Add and edit | Delete |
+| --- | --- | --- | --- |
+| Assigned to the job (any role) | ✓ | ✓ any note on the job | ✓ |
+| Manager or Admin, not assigned | ✓ every job | ✗ (403 `note_not_editable`) | ✓ (moderation) |
+| Manager or Admin, assigned | ✓ | ✓ | ✓ |
+| Anyone else: ended assignment, a Crew Leader who can see the job (`jobs.view_any`) but is not assigned, another job's crew | **404**, as for an invisible job | 404 | 404 |
+
+Access is re-checked on every request, so it ends with the assignment.
+
+### `GET jobs/{id}/notes/`
+
+Paginated (newest first by `created_at`, then id; `?page_size=` up to 100), plus `can_add`:
+
+```json
+{"count": 2, "next": null, "previous": null, "can_add": true,
+ "results": [
+  {"id": 8, "text": "Concrete pour Friday 7:30am.\nBring boots.",
+   "author": {"id": 4, "name": "Lee Lead"},
+   "created_at": "2026-12-21T09:00:00-05:00",
+   "last_edited_by": {"id": 3, "name": "Wendy Worker"}, "last_edited_at": "2026-12-21T09:30:00-05:00",
+   "version": 2, "can_edit": true, "can_delete": true}]}
+```
+
+`last_edited_by` and `last_edited_at` are null until the first edit. `can_edit` and `can_delete`
+are the caller's. A deleted note is not listed.
+
+### `POST jobs/{id}/notes/` `{"text": "..."}`
+
+**201** with the note. 400 `validation_error` (details on `text`) for empty, whitespace-only or
+over-long text; 403 `note_not_editable` for a Manager or Admin who is not assigned.
+
+### `PATCH jobs/{id}/notes/{note_id}/` `{"text": "...", "version": 2}`
+
+`version` is the version the edit started from. **200** with the note (version + 1). Refusals, in
+order: 403 `note_not_editable`, 409 `note_deleted`, **409 `note_edit_conflict`**:
+
+```json
+{"error": {"code": "note_edit_conflict", "message": "Someone else changed this note.",
+ "details": {"text": "<current text>", "version": 3, "edited_by": {"id": 3, "name": "Wendy Worker"},
+             "edited_at": "2026-12-21T09:40:00-05:00"}}}
+```
+
+Nothing is overwritten. An edit that leaves the text unchanged writes no new version.
+
+### `DELETE jobs/{id}/notes/{note_id}/`
+
+**204.** A soft delete: the note disappears from the list and can no longer be edited (409
+`note_deleted`). There is no restore. Assigned users and Managers and Admins (moderation) may.
+
+### The job object
+
+`GET jobs/{id}/` (and the list) carry `can_view_notes` and `notes_count` (visible notes; `0` when
+`can_view_notes` is false).
+
+### Audit
+
+Every change appends a `JobNoteRevision` (note, action, text, edited_by, edited_at, version): the
+creation, each edit, and the deletion. Revisions are append-only, with model and queryset guards
+and a read-only admin.
 
 ## Assignments
 

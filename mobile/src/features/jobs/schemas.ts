@@ -68,6 +68,9 @@ export const jobSchema = z.object({
   site: z.string().optional().catch('').default(''),
   /** Whether a reason is needed to change the client or kind (null: the viewer can't change it). */
   client_change_requires_reason: z.boolean().nullable().optional().catch(null).default(null),
+  /** Job notes (ADR 017): whether the viewer may open them (the server decides), and how many. */
+  can_view_notes: z.boolean().optional().catch(false).default(false),
+  notes_count: z.number().int().optional().catch(0).default(0),
   created_by: personSchema,
   updated_by: personSchema,
   created_at: z.string(),
@@ -160,3 +163,35 @@ export type JobClientChange = z.infer<typeof jobClientChangeSchema>;
 
 /** The full target state of `PUT jobs/{id}/client/`. */
 export type ClientChangeInput = { kind: JobKind; client_id: number | null; reason: string };
+
+/** One job note (`GET jobs/{id}/notes/`). `can_edit` and `can_delete` are the caller's. */
+export const jobNoteSchema = z.object({
+  id: z.number().int(),
+  text: z.string(),
+  author: personSchema,
+  created_at: z.string(),
+  last_edited_by: personSchema.nullable().optional().default(null),
+  last_edited_at: z.string().nullable().optional().default(null),
+  version: z.number().int(),
+  can_edit: z.boolean(),
+  can_delete: z.boolean(),
+});
+export type JobNote = z.infer<typeof jobNoteSchema>;
+
+export const jobNotesSchema = z.object({
+  count: z.number().int(),
+  can_add: z.boolean(),
+  results: z.array(jobNoteSchema),
+});
+export type JobNotes = z.infer<typeof jobNotesSchema>;
+
+/** `details` of a 409 `note_edit_conflict`: the note as it is now. */
+export const noteConflictSchema = z.object({
+  text: z.string(),
+  version: z.number().int(),
+  edited_by: personSchema.nullable().optional().default(null),
+  edited_at: z.string().nullable().optional().default(null),
+});
+export type NoteConflict = z.infer<typeof noteConflictSchema>;
+
+export const MAX_NOTE_LENGTH = 2000;

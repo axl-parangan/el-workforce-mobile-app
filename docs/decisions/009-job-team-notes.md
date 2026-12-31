@@ -1,6 +1,6 @@
 # ADR 009: Team notes are job-based shared notes
 
-- Status: **Partly superseded** (2026-11-10, see the update below); services pending
+- Status: **Superseded by [ADR 017](017-job-notes.md)** for notes (2026-12-23); earlier: partly superseded 2026-11-10
 - Date: 2026-11-06 (revised: worker note creation is a company setting)
 
 ## Context

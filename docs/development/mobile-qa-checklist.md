@@ -710,3 +710,33 @@ verify that address first, or rely on **Share invite link**.
   Admin rows and your own row offer no actions.
 - [ ] **Offline:** with airplane mode on, Add user and every action are disabled with "Managing
   users needs an internet connection."
+
+## 18. Job notes (ADR 017)
+
+Use the `seed_demo` data (job DEMO-X1 has notes) or two real phones on one job. What each person may
+do comes only from the server; nothing is decided in the app.
+
+- [ ] **Entry:** an assigned user's job detail shows **Notes (N)**; **Open notes** opens the list,
+  newest first, each note with its author, time and (when edited) "Edited by <name> at <time>".
+  A Crew Leader who can see the job but is not assigned has no Notes section.
+- [ ] **Add:** **Add note** shows a counter up to 2,000 and stops typing there. An empty or
+  whitespace-only note can't be added. Line breaks are kept.
+- [ ] **Conflict (two phones, same job and note):** both open the notes; phone A edits and saves;
+  phone B (still on the old text) edits and saves. B sees "Someone else changed this note" with A's
+  text and B's. **Re-apply my edit** saves on top of A's version; **Discard my edit** drops it.
+  Nothing is overwritten silently.
+- [ ] **Delete:** **Delete** asks for confirmation; the note leaves everyone's list after a
+  refresh. A phone still showing it that then taps Edit sees "This note was deleted." and the list
+  refreshes.
+- [ ] **Assignment ends:** a Manager ends one person's assignment on the job. On that person's
+  phone, the next refresh shows "You no longer have access to this job’s notes." and Notes
+  disappears from the job (for an Employee the job itself disappears). Their old notes stay, under
+  their name, for the people still assigned.
+- [ ] **Manager (not assigned):** reads every job's notes and has **Delete** only: no Add, no Edit.
+  Delete works. When assigned to the job, the same Manager can add and edit.
+- [ ] **Refused write:** end a person's assignment while their notes screen is open: their next
+  Edit or Add shows the message and the list refreshes.
+- [ ] **Offline:** with airplane mode on, the notes list still opens from the last time it was
+  online ("Offline: showing notes from <time>."). Add note, Edit and Delete are disabled with
+  "Changing notes needs an internet connection." Nothing is queued: after reconnecting, nothing
+  appears that was typed offline.

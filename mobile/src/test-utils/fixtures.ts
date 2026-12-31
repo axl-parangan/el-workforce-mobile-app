@@ -81,6 +81,8 @@ export function makeJob(overrides: Partial<Job> = {}, viewer: Partial<Job['viewe
     client_pending: false,
     site: '',
     client_change_requires_reason: null,
+    can_view_notes: false,
+    notes_count: 0,
     created_by: null,
     updated_by: null,
     created_at: '2026-11-01T08:00:00-04:00',

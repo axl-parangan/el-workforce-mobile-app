@@ -14,7 +14,7 @@ from django.utils import timezone
 from apps.accounts.models import Role, User
 from apps.billing.models import Invoice, InvoiceKind, InvoiceStatus
 from apps.clients.models import Client
-from apps.jobs.models import Job
+from apps.jobs.models import Job, JobNote, JobNoteRevision
 from apps.payroll.models import PayrollRun, PayrollRunStatus
 from apps.payroll.selectors.runs import preview_period
 from apps.payroll.selectors.signoffs import group_states
@@ -162,6 +162,7 @@ def test_the_guide_lists_logins_and_every_scenario(dev):
         "credited",
         "deactivated user",
         "client-pending job",
+        "Job notes",
     ):
         assert scenario in text, scenario
     assert "SKIPPED" not in text
@@ -256,6 +257,21 @@ def test_the_payroll_and_billing_scenarios_exist(dev):
     ]
 
 
+def test_the_demo_job_has_notes_including_an_edited_one_and_one_by_an_ex_assignee(dev):
+    from apps.jobs.models import AssignmentStatus, JobAssignment, JobNote, JobNoteRevision
+
+    seed()
+    notes = list(JobNote.objects.filter(job__job_number="DEMO-X1").order_by("created_at", "id"))
+    assert len(notes) == 3
+    assert [bool(n.last_edited_at) for n in notes] == [False, True, False]
+    assert notes[1].version == 2
+    ex = notes[2].author
+    assert not JobAssignment.objects.filter(
+        employee__user=ex, job=notes[2].job, status=AssignmentStatus.ACTIVE
+    ).exists()
+    assert JobNoteRevision.objects.count() == 4  # three creations and one edit
+
+
 def test_readiness_says_not_ready_for_the_expected_reasons(dev):
     seed()
     ended, current = periods()
@@ -305,6 +321,8 @@ def test_reset_deletes_only_demo_data(dev, real_data):
     assert "Deleted demo data" in text
     assert demo_counts() == (0, 0, 0)
     assert PayrollRun.objects.count() == 0
+    assert not JobNote.objects.exists()
+    assert not JobNoteRevision.objects.exists()
     assert Invoice.objects.count() == 0
     assert not WorkSession.objects.exclude(assignment__employee=employee).exists()
     assert Employee.objects.filter(pk=employee.pk).exists()

@@ -13,12 +13,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.authorization import Capability
-from apps.jobs.models import Job
+from apps.jobs.models import Job, JobNote
 from apps.jobs.selectors import jobs as selectors
+from apps.jobs.selectors import notes as note_selectors
 from apps.jobs.selectors import presentation
 from apps.jobs.selectors.scope import assignments_visible_to, can_view_crew, client_history_jobs
 from apps.jobs.services import assignments as assignment_services
 from apps.jobs.services import jobs as job_services
+from apps.jobs.services import notes as note_services
 from common.permissions import requires
 
 from . import serializers as s
@@ -287,3 +289,75 @@ class AssignmentCancelView(APIView):
             actor=request.user, assignment=assignment
         )
         return _assignment_response(request, assignment)
+
+
+# --- Notes (ADR 017) -----------------------------------------------------------------------
+
+
+def _note_access_or_404(request: Request, job_id: int):
+    """The caller's rights on this job's notes; no access at all is the same 404 as a job the
+    caller cannot see. Computed on every request, so it ends with the assignment."""
+    access = note_selectors.note_access(request.user, job_id)
+    if not access.can_view:
+        raise Http404
+    return access
+
+
+def _note_or_404(job_id: int, note_id: int) -> JobNote:
+    note = (
+        JobNote.objects.select_related("author__employee", "last_edited_by__employee")
+        .filter(pk=note_id, job_id=job_id)
+        .first()
+    )
+    if note is None:
+        raise Http404
+    return note
+
+
+def _note_response(request: Request, note: JobNote, status_code=status.HTTP_200_OK) -> Response:
+    note = _note_or_404(note.job_id, note.pk)
+    access = note_selectors.note_access(request.user, note.job_id)
+    return Response(presentation.note_data(note, access), status=status_code)
+
+
+class JobNotesView(generics.ListAPIView):
+    """``GET`` a job's notes (newest first, plus ``can_add``); ``POST {text}`` adds one."""
+
+    permission_classes = (CanViewJobs,)
+
+    def list(self, request: Request, pk: int, *args, **kwargs) -> Response:
+        access = _note_access_or_404(request, pk)
+        page = self.paginate_queryset(note_selectors.notes_for_job(pk))
+        response = self.get_paginated_response(
+            [presentation.note_data(note, access) for note in page]
+        )
+        response.data["can_add"] = access.can_write
+        return response
+
+    def post(self, request: Request, pk: int) -> Response:
+        _note_access_or_404(request, pk)
+        data = _validated(s.NoteTextSerializer, request.data)
+        job = Job.objects.get(pk=pk)
+        note = note_services.add_note(actor=request.user, job=job, text=data["text"])
+        return _note_response(request, note, status.HTTP_201_CREATED)
+
+
+class JobNoteDetailView(APIView):
+    """``PATCH {text, version}`` edits a note; ``DELETE`` soft-deletes it."""
+
+    permission_classes = (CanViewJobs,)
+
+    def patch(self, request: Request, pk: int, note_id: int) -> Response:
+        _note_access_or_404(request, pk)
+        note = _note_or_404(pk, note_id)
+        data = _validated(s.NoteEditSerializer, request.data)
+        note = note_services.edit_note(
+            actor=request.user, note=note, text=data["text"], base_version=data["version"]
+        )
+        return _note_response(request, note)
+
+    def delete(self, request: Request, pk: int, note_id: int) -> Response:
+        _note_access_or_404(request, pk)
+        note = _note_or_404(pk, note_id)
+        note_services.delete_note(actor=request.user, note=note)
+        return Response(status=status.HTTP_204_NO_CONTENT)

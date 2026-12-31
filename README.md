@@ -250,3 +250,4 @@ production-ready:
 - [ADR 014: Job sign-off](docs/decisions/014-job-signoff.md)
 - [ADR 015: Invoicing](docs/decisions/015-invoicing.md) (backend complete; mobile screens next)
 - [ADR 016: User invitations](docs/decisions/016-user-invitations.md)
+- [ADR 017: Job notes](docs/decisions/017-job-notes.md)

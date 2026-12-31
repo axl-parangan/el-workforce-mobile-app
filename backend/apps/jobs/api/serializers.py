@@ -159,3 +159,17 @@ class AssignmentFilterSerializer(serializers.Serializer):
 
     def validate_status(self, value):
         return None if value == "all" else value
+
+
+# --- Notes: input ---------------------------------------------------------------------------
+
+
+class NoteTextSerializer(_StrictSerializer):
+    """The text is checked (stripped, 1 to 2,000 characters) by the service, which answers
+    ``validation_error`` with the details on ``text``."""
+
+    text = serializers.CharField(trim_whitespace=False, allow_blank=True, max_length=None)
+
+
+class NoteEditSerializer(NoteTextSerializer):
+    version = serializers.IntegerField(min_value=1)

@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from common.admin import ReadOnlyModelAdmin
 
-from .models import Job, JobAssignment, JobClientChange
+from .models import Job, JobAssignment, JobClientChange, JobNote, JobNoteRevision
 
 
 class JobAssignmentInline(admin.TabularInline):
@@ -79,3 +79,36 @@ class JobClientChangeAdmin(ReadOnlyModelAdmin):
     list_display = ("changed_at", "job", "old_kind", "new_kind", "old_client", "new_client")
     list_filter = ("new_kind",)
     search_fields = ("job__job_number", "job__name", "reason")
+
+
+class JobNoteRevisionInline(admin.TabularInline):
+    model = JobNoteRevision
+    extra = 0
+    can_delete = False
+    fields = ("version", "action", "text", "edited_by", "edited_at")
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+
+@admin.register(JobNote)
+class JobNoteAdmin(ReadOnlyModelAdmin):
+    """Inspection only: notes change through apps/jobs/services/notes.py (ADR 017)."""
+
+    list_display = ("job", "author", "created_at", "version", "last_edited_at", "deleted_at")
+    list_filter = (("deleted_at", admin.EmptyFieldListFilter),)
+    search_fields = ("text", "job__job_number", "author__email")
+    inlines = (JobNoteRevisionInline,)
+
+
+@admin.register(JobNoteRevision)
+class JobNoteRevisionAdmin(ReadOnlyModelAdmin):
+    """Append-only history of every note change (ADR 017)."""
+
+    list_display = ("note", "version", "action", "edited_by", "edited_at")
+    list_filter = ("action",)
+    search_fields = ("text", "note__job__job_number")

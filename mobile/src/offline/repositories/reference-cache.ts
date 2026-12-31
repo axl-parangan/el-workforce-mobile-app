@@ -10,6 +10,7 @@ export const CacheKeys = {
   attendanceStatus: 'timekeeping.status',
   crew: (jobId: number) => `crew.${jobId}`,
   job: (jobId: number) => `job.${jobId}`,
+  notes: (jobId: number) => `notes.${jobId}`,
 } as const;
 
 export async function readSnapshot(

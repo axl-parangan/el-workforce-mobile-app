@@ -28,6 +28,8 @@ JOB_KEYS = {
     "client_pending",
     "site",
     "client_change_requires_reason",  # Phase 2b-2
+    "can_view_notes",  # ADR 017
+    "notes_count",
     "created_by",
     "updated_by",
     "created_at",
@@ -63,6 +65,7 @@ def test_job_data_shape_and_values(make_job, make_user, acme):
     assert (data["kind"], data["client_pending"], data["site"]) == ("client", False, "Tower B")
     assert data["viewer"] == {"manages_job": False, "is_lead_hand": False, "my_assignment_id": None}
     assert data["client_change_requires_reason"] is None  # an Employee may not change clients
+    assert (data["can_view_notes"], data["notes_count"]) == (False, 0)  # not assigned
     assert data["created_at"].endswith(("-05:00", "-04:00"))  # company timezone, as before
 
 
